@@ -34,4 +34,8 @@ static inline int vka_tbuf_path(int storage, uint64_t bytes, int placed, int ali
     if (copyable && (!viewable || copy_sw)) return VKTB_CPU;
     return viewable ? VKTB_PLACE : VKTB_NONE;
 }
+// PEANUTS: A copy of the CPU's bytes kept for the submission (vka_draw.c g_tbc) may be bound again only in the submission that made it: its scratch memory retires with that
+// submission's fence. sub: a count of the submissions recorded (vka_draw_sub_begin), not vka_fence_last() + 1, which stays the same over the submissions whose fences
+// the worker reserved ahead (Hogwarts Legacy: three a frame; a copy of the first was bound in the next two from memory handed out again: plants and ground black for single frames)
+static inline int vka_tbuf_copy_live(uint64_t made_sub, uint64_t cur_sub) { return made_sub == cur_sub; }
 #endif
