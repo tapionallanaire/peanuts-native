@@ -2798,3 +2798,7 @@ Left as they were: the hunks the check also flags that were unmarked before 0.1.
 `dm/games/0100A6301214E000/game.tsv`, `dm/games/game.py`, `hle_nvn.c` `nvnWindowGetPresentInterval`, `vka_tex.c` (one line), `dm/host/dm.h`,
 `hle_fpslock.c` `limit_raw`, `loader.c` (two lines), `dm/host/tests/t_android_smap.c`, `dm/tools/docs_patches.py`, and the tests `test_android_soc.py`,
 `test_fpslocker_plan.py`, `test_game_profile.py`, `test_option_patch.py`, `test_vka_tex_registration.py`.
+
+### Trails beyond the Horizon
+
+`dm/gfx/tools/shader_split.py` reads indexed NVN members in PH3 v1200 archives; `dm/tools/tests/test_split_p3a.py` exercises the reader. This is an upstream-candidate format reader rather than a title-specific renderer change. The [1.0.6 profile](../dm/games/01007B102141A000/README.md) records the shader inputs and virtual memory layout.
