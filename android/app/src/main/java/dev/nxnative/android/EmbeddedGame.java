@@ -52,6 +52,7 @@ public final class EmbeddedGame {
         try {
             return new JSONObject().put("state", cancelled ? "cancelled" : j.state()).put("updated", j.updated())
                     .put("alive", live).put("cancelled", cancelled).put("promoted", published)
+                    .put("capture_pending", live && !cancelled && EmbeddedShaderCapture.pending(j))
                     .put("publication_started", j.control().publicationStarted())
                     .put("progress", Math.max(0, Math.min(1000, Math.round(j.overall() * 1000))))
                     .put("status", cancelled ? (live ? "Stopping preparation" : "Preparation cancelled") : j.statusText(live))
@@ -59,6 +60,11 @@ public final class EmbeddedGame {
                     .put("error_detail", validationError.isEmpty() ? j.errorDetail() : validationError)
                     .put("title_id", j.titleId()).put("version", j.version()).toString();
         } catch (JSONException e) { throw new IOException("Cannot read preparation status.", e); }
+    }
+
+    /** Called only by the resumed compilation screen, with the same explicit driver selection as Play. */
+    public static boolean launchPendingCapture(Activity activity, String path, String driver) throws IOException {
+        return EmbeddedShaderCapture.launchPending(activity, path, driver);
     }
 
     public static void startPreparation(Context c, String path) throws IOException {
@@ -894,7 +900,7 @@ public final class EmbeddedGame {
         catch (JSONException e) { throw new IOException("The preparation snapshot identity is incomplete.", e); }
     }
 
-    private static Pack checkedPack(Context c, File directory, File input, String title, long version, Map<String, String> modules) throws IOException {
+    static Pack checkedPack(Context c, File directory, File input, String title, long version, Map<String, String> modules) throws IOException {
         Pack p = Pack.read(directory, true);
         EmbeddedInput.checkPack(p, input, title, version, modules, Profile.of(title).buildMap().get(version));
         String problem = PackCheck.blocking(c, p, input);

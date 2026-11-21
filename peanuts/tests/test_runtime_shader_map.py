@@ -25,6 +25,10 @@ public final class RuntimeShaderMapTest {
         try {
             if (args.length > 2 && args[2].equals("capture-keys")) System.out.println("[" + RuntimeShaderMap.captureKeys(new FileInputStream(args[0]), args[1]) + "]");
             else if (args.length > 3 && args[3].equals("runtime-files")) System.out.println(RuntimeShaderMap.missingRuntime(new File(args[0]), new File(args[2])));
+            else if (args.length > 3 && args[3].equals("bootstrap")) {
+                RuntimeShaderMap.requireCaptureBootstrap(new FileInputStream(args[0]), args[1], 327680, new File(args[2]));
+                System.out.println("capture only");
+            }
             else if (args.length > 3 && args[3].startsWith("coverage=")) {
                 RuntimeShaderMap.Coverage c = RuntimeShaderMap.coverage(new FileInputStream(args[0]), args[1], Long.parseLong(args[3].substring(9)), new File(args[2]));
                 System.out.println(c.text());
@@ -45,7 +49,7 @@ public final class RuntimeShaderMapTest {
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def detect(self, entries, title, library=None, static=False, builds=None, coverage_version=None):
+    def detect(self, entries, title, library=None, static=False, builds=None, coverage_version=None, bootstrap=False):
         archive = self.root / 'tools.zip'
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
             for name, text in entries.items():
@@ -53,6 +57,8 @@ public final class RuntimeShaderMapTest {
         args = ['java', '-cp', str(self.root), 'dev.peanuts.build.RuntimeShaderMapTest', str(archive), title]
         if library is not None:
             args.append(str(library))
+        if bootstrap:
+            args.append("bootstrap")
         if static:
             args.append("static")
         if coverage_version is not None:
@@ -137,8 +143,14 @@ public final class RuntimeShaderMapTest {
         # No job.json is needed: the incomplete library itself is sufficient evidence.
         lib = self.library(title, [(key, 1) for key in sorted(static)])
         self.assertEqual(self.detect(entries, title, lib), '9')
+        entries[f'dm/games/{title}/game.tsv'] = (REPO / f'dm/games/{title}/game.tsv').read_text()
+        self.assertEqual(self.detect(entries, title, lib, bootstrap=True), 'capture only')
+        self.assertIn('9 required IDs missing', self.detect(entries, title, lib, coverage_version=327680))
+        swapped = (static - {min(static)}) | {min(runtime)}
+        self.assertTrue(self.detect(entries, title, self.library(title, [(k, 1) for k in swapped]), bootstrap=True).startswith('error:'))
         lib = self.library(title, [(key, 1) for key in sorted(static | runtime)])
         self.assertEqual(self.detect(entries, title, lib), '0')
+        self.assertEqual(self.detect(entries, title, lib, coverage_version=327680), '1372/1372 native shaders (complete)')
 
     def test_entry_without_modules_is_still_missing(self):
         title = '0100000000000001'

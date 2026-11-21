@@ -10,6 +10,17 @@
             android:exported="false"
             android:process=":peanuts_pack"
             android:foregroundServiceType="dataSync" />
+        <activity
+            android:name="dev.nxnative.android.EmbeddedShaderCapture$Boot"
+            android:exported="false"
+            android:process=":peanuts_capture"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.nativecapture"
+            android:excludeFromRecents="true"
+            android:enableOnBackInvokedCallback="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
         <!-- A native crash must not also finish the embedding activity in its task. -->
         <activity
             android:name="dev.nxnative.android.GameActivity"

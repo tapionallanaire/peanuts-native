@@ -91,6 +91,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        // Embedded capture has its own non-exported activity. Extras must never turn ordinary Play into an unbound save launch.
+        if (BuildConfig.NX_EMBEDDED && dev.peanuts.build.ShaderCapture.active(this)) { finish(); return; }
         String id = String.valueOf(getIntent().getStringExtra("title_id"));
         // The run's exit record and the uncaught-exception handler (ExitWatch): first, so even a failure below reaches the launcher's notice. A new record only for a new run
         ExitWatch.game(this, id, getIntent().getStringExtra("name"), saved == null && !hostRunning);
@@ -99,7 +101,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             fail("The native game process was stopped. Start it again from the launcher.");
             return;
         }
-        if (BuildConfig.NX_EMBEDDED && !dev.peanuts.build.ShaderCapture.active(this)) {
+        if (BuildConfig.NX_EMBEDDED) {
             setContentView(new FrameLayout(this));
             new Thread(() -> {
                 try {
@@ -697,14 +699,19 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         catch (IOException | SecurityException e) { return new ArrayList<>(); }
     }
 
+    static List<Readiness.Check> startupChecks(Profile p, Map<String, String> facts) {
+        List<Readiness.Check> checks = new ArrayList<>();
+        Readiness.Check status = Readiness.status(p != null ? p.status : null);
+        if (status != null) checks.add(status);
+        checks.addAll(Readiness.evaluate(facts, Readiness.parseReqs(p != null ? p.reqs : null)));
+        return checks;
+    }
+
     private void readinessDecide(String id, String vulkan) {
         Profile p = Profile.of(id);
         Map<String, String> f = Readiness.merge(vulkan, ReadinessActivity.ramGib(this), Build.VERSION.SDK_INT);
         if (probedChoice != null) Prefs.rememberFacts(this, probedChoice, vulkan);   // what the recommended settings match on (Recommend), for this driver
-        List<Readiness.Check> l = new ArrayList<>();
-        Readiness.Check st = Readiness.status(p != null ? p.status : null);
-        if (st != null) l.add(st);
-        l.addAll(Readiness.evaluate(f, Readiness.parseReqs(p != null ? p.reqs : null)));
+        List<Readiness.Check> l = startupChecks(p, f);
         rFacts = f;
         rChecks = l;
         readinessLine = Readiness.summary(id, f, l);

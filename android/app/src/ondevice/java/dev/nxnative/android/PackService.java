@@ -432,6 +432,9 @@ public final class PackService extends Service {
                 j.deleteResults(this);
                 Job.deleteTree(new File(j.dir(), "lib"));
             }
+            File captureWork = j.embedded() && !engine.simulated() && EmbeddedCaptureSplit.supported(j.titleId(), j.version())
+                    ? new File(j.control().workerFile().getParentFile(), "shader-capture") : null;
+            if (captureWork != null) CompiledFiles.plain(captureWork);
             ranNow.clear();
             dropMissing(j, "before it goes on");
             j.state("running", null, null);
@@ -453,7 +456,7 @@ public final class PackService extends Service {
                     break;
                 }
                 failure = null;
-                String fail = step(j, i);
+                String fail = step(j, i, captureWork);
                 if (j.embedded() && EmbeddedGame.cancelled(j)) stopReason = "cancelled";
                 j.ended(s);
                 if (stopReason != null) { j.stepState(s, "pending"); break; }
@@ -490,6 +493,7 @@ public final class PackService extends Service {
                 Job.deleteTree(j.ueShaders(this));   // PEANUTS: an Unreal game's decoded archives (Job.ueShaders)
                 j.deleteResults(this);
                 Job.deleteTree(new File(j.dir(), "lib"));
+                if (captureWork != null) Job.deleteTree(captureWork);
             }
             save(j, true);
         } catch (Exception e) {
@@ -554,8 +558,56 @@ public final class PackService extends Service {
         }
     }
 
+    private static final String CAPTURE_READY = "strict-split.ready";
+
     /** Runs step i; null when it is done, else why it failed */
-    private String step(Job j, int i) throws IOException {
+    private String step(Job j, int i, File captureWork) throws IOException {
+        File split = new File(j.dir(), "split");
+        if (captureWork == null || i != Job.SHADERS || new File(captureWork, CAPTURE_READY).isFile() || !Outputs.complete(split))
+            return toolStep(j, i, captureWork, null);
+
+        File map = new File(PackNative.repo(), "dm/games/" + j.titleId() + "/shader_map.tsv");
+        List<String> missing;
+        try { missing = EmbeddedCaptureSplit.bootstrapKeys(map, new File(split, "shader_map.tsv")); }
+        catch (IOException e) { invalidateSplit(j, split); throw e; }
+        if (missing == null) return toolStep(j, i, captureWork, null); // normal strict match or its normal error
+
+        // Both provisional tools run INSIDE the unfinished shaders step. A kill, pause or error can
+        // never record the provisional library/pack as a completed step for a later Resume to publish.
+        stepLog(j, "building the private capture boot without the nine profile-declared boot shaders: " + missing);
+        String fail = toolStep(j, i, captureWork, missing);
+        if (fail != null) return fail;
+        fail = toolStep(j, Job.PACK, captureWork, null);
+        if (fail != null) return fail;
+
+        j.stepNote("shaders", "Starting the game privately to compile its nine boot shaders");
+        save(j, true);
+        try {
+            EmbeddedShaderCapture.run(this, j, captureWork, () -> stopReason != null || autoReason != null || EmbeddedGame.cancelled(j));
+        } catch (IOException e) {
+            if (stopReason != null || autoReason != null || EmbeddedGame.cancelled(j)) return "interrupted";
+            throw e;
+        }
+        // Invalidate every cache that could replay the provisional split, translation, or staged
+        // package (including the delta source). Save the pending chain BEFORE enabling the trusted
+        // capture input, so a killed worker can only redo the bootstrap or resume the strict chain.
+        for (File f : new File[] {split, j.splitScan(this), j.results(this), j.shaderCache(), new File(j.pack(), "shaders")}) {
+            CompiledFiles.plain(f);
+            Job.deleteTree(f);
+            if (!Files.notExists(f.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) throw new IOException("Cannot clear provisional shaders: " + f);
+        }
+        for (String s : new String[] {"split", "shaders", "pack"}) {
+            j.stepProgress(s, 0, 0, "");
+            j.stepState(s, "pending");
+            ranNow.remove(s);
+        }
+        j.save();
+        PackZip.writeSynced(new File(captureWork, CAPTURE_READY), new byte[]{1});
+        stepLog(j, "the nine boot shaders were captured; splitting, translating and packing again with full coverage required");
+        return "interrupted"; // work() restarts at the now-pending split; the durable ready marker forbids a second bootstrap
+    }
+
+    private String toolStep(Job j, int i, File captureWork, List<String> bootstrapMissing) throws IOException {
         String s = Job.STEPS[i];
         if (s.equals("identify")) {
             if (j.embedded()) {
@@ -635,7 +687,7 @@ public final class PackService extends Service {
                 String empty = emptySplit(j, split);
                 if (empty != null) return empty;
                 // PEANUTS end
-                String bad = j.tryAnyway() ? null : splitMatchesProfile(j, split);
+                String bad = j.tryAnyway() || bootstrapMissing != null ? null : splitMatchesProfile(j, split);
                 if (bad != null) return bad;
                 tool = "dm/gfx/tools/vk_android_build.py";
                 argv = new String[] {"--target", "vulkan", new File(split, "pkg").getPath(), lib.getPath()};
@@ -643,14 +695,16 @@ public final class PackService extends Service {
                 selected = selection(j);
                 // a split without some of the profile's optional shaders (shader_optional.tsv, splitMatchesProfile): the key list is the map's (or the selection's) other
                 // keys, so vk_android_build.py with DMSH_VK_REQUIRE_ALL=1 neither stops on them nor passes a shader that did not build
-                List<String> absent = j.tryAnyway() || engine.simulated() ? null : ShaderLibs.absentOptional(new File(PackNative.repo(), "dm/games/" + j.titleId()), new File(split, "shader_map.tsv"), j.version());
+                List<String> absent = bootstrapMissing != null ? bootstrapMissing
+                        : j.tryAnyway() || engine.simulated() ? null : ShaderLibs.absentOptional(new File(PackNative.repo(), "dm/games/" + j.titleId()), new File(split, "shader_map.tsv"), j.version());
                 if (absent == null && !j.embedded() && !j.tryAnyway() && !engine.simulated()) absent = dev.peanuts.build.RuntimeShaderMap.missingRuntime(
                         new File(PackNative.repo(), "dm/games/" + j.titleId() + "/shader_map.tsv"), new File(split, "shader_map.tsv"));   // PEANUTS
                 if (absent != null) {
                     if (selected == null) selected = new java.util.ArrayList<>(new java.util.TreeSet<>(ShaderLibs.mapKeys(new File(PackNative.repo(), "dm/games/" + j.titleId() + "/shader_map.tsv"))));
                     selected.removeAll(absent);
                     // PEANUTS: the Vulkan builder also expands vertex/pixel pairs from the multi-version profile.
-                    File excluded = new File(od, "absent-shaders.tsv");
+                    File excluded = new File(bootstrapMissing == null ? od : captureWork, "absent-shaders.tsv");
+                    if (bootstrapMissing != null) PackZip.directory(captureWork);
                     Files.write(excluded.toPath(), absent, StandardCharsets.UTF_8);
                     absentFile = excluded.getPath();
                     keysFrom = "shader_map.tsv without " + absent.size() + " absent shaders";   // PEANUTS: optional or boot-generated outputs
@@ -755,6 +809,10 @@ public final class PackService extends Service {
         PackEngine.setenv("DM_SPLIT_WORKER", pyLib == null ? "" : "/system/bin/linker64 " + new File(PackNative.repo().getParentFile(), "python/bin/nxpack_worker").getPath());   // PEANUTS
         PackEngine.setenv("LD_LIBRARY_PATH", pyLib == null ? "" : new File(pyLib).getParent());   // PEANUTS: read by the workers' linker only (this process's read it at its start)
         PackEngine.setenv("DM_SPLIT_RESUME", splitScan.getPath());   // the split's kept scan results (only shader_split.py reads it)
+        // Never let an embedded split discover copied captures beside the input, or inherit another
+        // job's path. Only a completed private capture authorizes the second split's input.
+        PackEngine.setenv("DM_GLSLC_CAPTURE", !j.embedded() ? "" : captureWork != null && s.equals("split") && new File(captureWork, CAPTURE_READY).isFile()
+                ? new File(captureWork, "glslc_capture").getPath() : "/dev/null");
         // a profile with a selected set: the split keeps the code of only those shaders (and their pixel shaders), as the shaders step builds only them; a full
         // package of Pokopia held 4.3 GB and its scan ran out of memory (docs/reference/memory.md, A shader split that keeps every shader's code in memory)
         PackEngine.setenv("DM_SPLIT_SELECTED", s.equals("split") && selection(j) != null ? "1" : "0");

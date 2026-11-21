@@ -22,10 +22,16 @@ public final class ShaderCapture {
     private ShaderCapture() {}
 
     static Intent intent(android.content.Context c, String title, File game, File pack, File dir, File save, String keys) {
-        return new Intent().setClassName(c.getPackageName(), "dev.nxnative.android.GameActivity")
+        Intent intent = new Intent().setClassName(c.getPackageName(), "dev.nxnative.android.GameActivity")
                 .putExtra("title_id", title).putExtra("name", game.getName()).putExtra("game", game.getPath())
-                .putExtra("pack", pack.getPath()).putExtra(DIR, dir.getPath()).putExtra(SAVE, save.getPath()).putExtra(KEYS, keys == null ? "" : keys)
-                .putExtra("no_pause", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                .putExtra("pack", pack.getPath()).putExtra("no_pause", true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        configure(intent, dir, save, keys);
+        return intent;
+    }
+
+    public static void configure(Intent intent, File dir, File save, String keys) {
+        intent.putExtra(DIR, dir.getPath()).putExtra(SAVE, save.getPath()).putExtra(KEYS, keys == null ? "" : keys);
     }
 
     public static boolean active(Activity a) { return a.getIntent().hasExtra(DIR); }
@@ -55,6 +61,10 @@ public final class ShaderCapture {
 
     /** Keep the rendering surface alive underneath an opaque preparation screen. */
     public static void cover(Activity a, FrameLayout root) {
+        cover(a, root, () -> cancel(a));
+    }
+
+    public static void cover(Activity a, FrameLayout root, Runnable onCancel) {
         if (!active(a)) return;
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -72,7 +82,7 @@ public final class ShaderCapture {
         box.addView(text);
         Button cancel = new Button(a);
         cancel.setText("Cancel");
-        cancel.setOnClickListener(v -> cancel(a));
+        cancel.setOnClickListener(v -> onCancel.run());
         box.addView(cancel, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         root.addView(box, new FrameLayout.LayoutParams(-1, -1));
     }

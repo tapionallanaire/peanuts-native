@@ -48,5 +48,32 @@ public class CaptureEnvTest {
             subprocess.run(['java', '-cp', td, 'CaptureEnvTest'], check=True)
 
 
+    @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'JDK required')
+    def test_capture_accepts_only_whole_content_named_compiler_outputs(self):
+        src = ROOT / 'android/app/src/ondevice/java/dev/nxnative/android/CapturedGlslc.java'
+        with tempfile.TemporaryDirectory(prefix='capture-output-') as td:
+            td = Path(td)
+            blob = bytearray(80)
+            blob[:4] = bytes.fromhex('91688619')
+            blob[0x44:0x48] = len(blob).to_bytes(4, 'little')
+            digest = 0xcbf29ce484222325
+            for byte in blob:
+                digest = ((digest ^ byte) * 0x100000001b3) & 0xffffffffffffffff
+            path = td / f'{digest:016x}.glslc'
+            harness = td / 'Check.java'
+            harness.write_text('''package dev.nxnative.android;
+import java.io.File;
+class Check { public static void main(String[] args) throws Exception {
+    if (CapturedGlslc.complete(new File(args[0])) != Boolean.parseBoolean(args[1]))
+        throw new AssertionError(args[0]);
+} }''')
+            subprocess.run(['javac', '-d', str(td), str(src), str(harness)], check=True)
+            for content, result in ((blob[:32], False), (blob[:-1], False), (blob, True),
+                                    (blob[:-1] + b'!', False), (blob + b'!', False)):
+                path.write_bytes(content)
+                subprocess.run(['java', '-cp', str(td), 'dev.nxnative.android.Check',
+                                str(path), str(result)], check=True)
+
+
 if __name__ == '__main__':
     unittest.main()

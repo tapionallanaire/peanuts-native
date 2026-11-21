@@ -130,6 +130,17 @@ public final class RuntimeShaderMap {
 
     /** Validate required shaders for the selected registered build; only the reviewed Hogwarts pair may fail translation. */
     public static Coverage coverage(InputStream tools, String titleId, long version, File library) throws IOException {
+        return coverage(tools, titleId, version, library, false);
+    }
+
+    /** Admission only for the isolated compiler boot; never use this to admit a play session. */
+    public static void requireCaptureBootstrap(InputStream tools, String titleId, long version, File library) throws IOException {
+        if (!"010055D009F78000".equals(titleId) || version != 327680)
+            throw new IOException("This game build has no embedded shader capture profile.");
+        coverage(tools, titleId, version, library, true);
+    }
+
+    private static Coverage coverage(InputStream tools, String titleId, long version, File library, boolean captureBoot) throws IOException {
         String root = "dm/games/" + titleId + "/";
         java.util.Map<String, String> tables = new java.util.HashMap<>();
         try (ZipInputStream zip = new ZipInputStream(tools)) {
@@ -156,11 +167,13 @@ public final class RuntimeShaderMap {
         for (String line : tables.getOrDefault("shader_optional.tsv", "").split("\n"))
             if (!line.isEmpty() && !line.startsWith("#")) mayLack.add(line.split("\t", 2)[0]);
         Set<Long> keys = new HashSet<>();
+        Set<Long> bootKeys = captureBoot ? new HashSet<>() : null;
         for (String line : map.split("\n")) {
             String[] c = line.split("\t");
             if (c.length < 5 || !c[0].endsWith(".bin")) continue;
             if (!c[3].matches("[0-9a-f]{16}")) throw new IOException("Invalid shader profile key: " + c[3]);
             if (!mayLack.contains(c[3])) keys.add(Long.parseUnsignedLong(c[3], 16));
+            if (captureBoot && c[4].startsWith("/glslc_capture/")) bootKeys.add(Long.parseUnsignedLong(c[3], 16));
         }
         if (keys.isEmpty()) throw new IOException("The selected shader profile has no required keys.");
         Set<String> approved = new HashSet<>();
@@ -194,6 +207,11 @@ public final class RuntimeShaderMap {
         }
         int total = keys.size();
         missingCompleteKeys(keys, titleId, library);
+        if (captureBoot) {
+            if (total != 1372 || bootKeys.size() != 9 || !keys.equals(bootKeys))
+                throw new IOException("Capture requires all 1363 static shaders and exactly nine missing runtime shaders.");
+            for (long k : bootKeys) approved.add(String.format(java.util.Locale.ROOT, "%016x", k));
+        }
         java.util.List<String> omissions = new java.util.ArrayList<>();
         for (long key : keys) omissions.add(String.format(java.util.Locale.ROOT, "%016x", key));
         java.util.Collections.sort(omissions);
