@@ -373,3 +373,8 @@ dm/games/0100F6701FED4000/shader_facts.tsv	Generated shader split metadata; pres
 dm/games/0100F6701FED4000/shader_map.tsv	Generated shader split metadata; preserve the input digest.
 dm/games/0100F6701FED4000/shader_pairs.tsv	Generated shader split metadata; preserve the input digest.
 dm/games/0100F6701FED4000/pso_pairs.tsv	Generated shader split metadata; preserve the input digest.
+dm/games/01007B102141A000/shader_map.tsv	Generated shader key and source offset map; preserve the input digest.
+dm/games/01007B102141A000/shader_facts.tsv	Generated compute launch dimensions; preserve the input digest.
+dm/games/01007B102141A000/shader_pairs.tsv	Generated vertex and pixel key pairs; preserve the input digest.
+dm/games/01007B102141A000/pso_pairs.tsv	Generated supplemental pair list; preserve the input digest.
+dm/games/01007B102141A000/shader_files.tsv	Generated shader-bearing file inventory for the targeted split.
