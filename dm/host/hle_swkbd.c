@@ -155,7 +155,7 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
     const uint8_t *work; memcpy(&work, arg + g_swkbd_layout.work, 8);   // PEANUTS: the SDK's offset
     if (ilen > 0 && work) swkbd_u16_to_u8((const uint16_t *)(work + ioff), (size_t)ilen, init, sizeof init);
 
-    const char *script = getenv("DM_KBD");
+    const char *script = dm_env("DM_KBD");
     // The guest clock keeps running while the keyboard is up, as on the Switch: the applet blocks the calling thread and the game's other threads go on in real time. d2r-mobile froze it here
     // (monsters should not attack while the player typed), which left the threads that wait on the clock spinning: Octopath Traveler 0's sound stuttered and the input box lagged on an iPhone
     // (5,035 wakeups a second while the box was up, about 1,800 otherwise; 7,936 on the Mac with the box held 8 s). The iOS input box froze it a second time around its own wait (front_ios.m),
@@ -275,7 +275,7 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard4CalcEv", "inline keyboard per-frame upda
     if (!ask) return i >= 0 ? g_ikb[i].state : 0;
     char text[502 * 3 + 1]; int r = 0;
     if (enter) {   // as swkbd_show: DM_KBD answers without a box; the guest clock stands still while the box is up
-        const char *script = getenv("DM_KBD");
+        const char *script = dm_env("DM_KBD");
         if (script) { snprintf(text, sizeof text, "%s", script); r = 1; }
         else { guest_clock_freeze_for(2, 1); r = front_text_input("", "", "", "", max, text, sizeof text); guest_clock_freeze_for(2, 0); }
     }

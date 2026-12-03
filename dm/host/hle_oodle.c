@@ -184,7 +184,7 @@ static void write_all(int fd, const void *p, size_t n) {
 // host. LZ5 at the second: LZ5_decompress_safe takes 512 KB of work memory from the game's malloc on every call, a StandardAllocator that nninitStartup sets up (DRAGON QUEST XI S main+0x4530440),
 // and returns -1 before that
 void dm_oodle_serve_maybe(int late) {
-    if (!getenv("DM_OODLE_SERVE")) return;
+    if (!dm_env("DM_OODLE_SERVE")) return;
     dec_find("DM_OODLE_SERVE");
     if (late != (g_dec.lz5 != NULL)) return;
     enum { SLACK = 0x10000 };

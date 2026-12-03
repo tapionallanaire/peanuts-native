@@ -48,13 +48,13 @@ static int known_of(int device) { for (int i = 0; i < 32; i++) if (g_known[i].na
 static void touch_once(void) { if (!g_touch_init) { nxin_touch_init(&g_touch); g_touch_init = 1; } }
 static const void *owner(int device) { return (const void *)(intptr_t)((int64_t)device + 0x100000000ll); }   // never NULL, even for device 0
 static float deadzone(void) {
-    if (g_dz < 0) { const char *e = getenv("DM_PAD_DEADZONE"); g_dz = e ? (float)atof(e) : 0.1f; }
+    if (g_dz < 0) { const char *e = dm_env("DM_PAD_DEADZONE"); g_dz = e ? (float)atof(e) : 0.1f; }
     return g_dz;
 }
 // PEANUTS(upstream-candidate) begin
 static void anti_deadzone(float *l, float *r) {
     if (g_adz_l < 0) {
-        const char *e = getenv("DM_PAD_ANTI_DEADZONE");
+        const char *e = dm_env("DM_PAD_ANTI_DEADZONE");
         float a = 0, b = 0;
         if (e && *e) {
             int n = sscanf(e, "%f,%f", &a, &b);
@@ -88,7 +88,7 @@ static void publish_fingers(void) {   // under g_mu
 static nxin_map g_map; static int g_map_on = -1;   // DM_PAD_MAP (the launcher's Button mapping), read once
 static const nxin_map *pad_map(void) {   // under g_mu
     if (g_map_on < 0) {
-        const char *e = getenv("DM_PAD_MAP"); char bad[64];
+        const char *e = dm_env("DM_PAD_MAP"); char bad[64];
         g_map_on = e && *e && nxin_map_parse(&g_map, e, bad, sizeof bad) > 0;
         if (e && *e) LOG("input: DM_PAD_MAP %s: %d button(s) remapped", e, __builtin_popcount(g_map.set));
         if (e && *e && *bad) LOG("[RED] input: DM_PAD_MAP: \"%s\" is not <Android button>=<Switch button> (names in docs/env_switches.tsv): left out", bad);
@@ -148,7 +148,7 @@ static int take(int device, const char *name, int labelled) {   // under g_mu
     int p = pad_slot_take(&g_slots, owner(device), name);
     if (p < 0) { if (!had) LOG("[RED] input: device %d (%s): every player is taken", device, name ? name : "?"); return -1; }
     if (!had) {
-        const char *e = getenv("DM_PAD_LABELLED");
+        const char *e = dm_env("DM_PAD_LABELLED");
         g_labelled[p] = e ? atoi(e) : labelled; memset(&g_pad[p], 0, sizeof g_pad[p]); g_pad[p].map = pad_map();   // 1: all four face buttons by label; 2: A and B by label, X and Y by position
         g_since[p] = now_ns();
         dm_pad_players(pad_slot_mask(&g_slots));
@@ -455,7 +455,7 @@ static void *motion_thread(void *arg) {
         if (gyro) ASensorEventQueue_registerSensor(q, gyr, 5000, 0);
         LOG("input: phone sensors on: accelerometer for shakes%s", gyro ? ", gyroscope as player 1's six-axis sensor" : gyr ? " (gyroscope off by DM_MOTION / DM_PHONE_MOTION)" : " (no gyroscope)");
     }
-    nxin_shake sh = {0}; const char *e = getenv("DM_SHAKE_G"); sh.thr = e && atof(e) > 0 ? (float)atof(e) : 1.5f;
+    nxin_shake sh = {0}; const char *e = dm_env("DM_SHAKE_G"); sh.thr = e && atof(e) > 0 ? (float)atof(e) : 1.5f;
     float a[3] = {0, 0, 9.80665f}; int have_a = 0;
     // PEANUTS: the gyroscope's delivery, logged every 10 s: how many samples, their spacing by the sensor's clock, and how long after its measurement a sample got here (10 s after the start, then every minute)
     struct { uint64_t t0, last, n, late_max, gap_max, late_sum, every; } ms = {.every = 10000000000ull};   // the first line after 10 s, then one a minute

@@ -639,12 +639,12 @@ static void drs_clamp(ucontext_t *uc) {
     // 2 s and halves after 10 s without one. DM_DRS_BACKOFF=0: the controller's steps as they come
     // Slack: a smaller size only once the game's measured frame rate (nxhost_fps, a 1 s window) is DM_DRS_SLACK % (default 15) under the cap chosen: at 60, below 51 fps; the
     // game's own GPU budget alone stepped down at frame rates the player could not tell from 60 (2026-11-06)
-    {   static int slack = -1; if (slack < 0) { const char *e = getenv("DM_DRS_SLACK"); slack = e ? atoi(e) : 15; }
+    {   static int slack = -1; if (slack < 0) { const char *e = dm_env("DM_DRS_SLACK"); slack = e ? atoi(e) : 15; }
         float v[1]; int cap = drs_cap();
         if (slack > 0 && out > cur + 0.001f && &nxhost_fps && nxhost_fps(v, 1) && v[0] >= cap * (100 - slack) / 100.0f) out = cur;
     }
     static float base = -1, wait_s; static double last_down, last_up, calm_since;
-    if (base < 0) { const char *e = getenv("DM_DRS_BACKOFF"); base = e ? (float)atof(e) : 1.0f; wait_s = base; }
+    if (base < 0) { const char *e = dm_env("DM_DRS_BACKOFF"); base = e ? (float)atof(e) : 1.0f; wait_s = base; }
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); double now = (double)ts.tv_sec + ts.tv_nsec / 1e9;
     if (base > 0 && cur >= lo && cur <= hi + 0.001f) {
         if (out > cur + 0.001f) {   // smaller: at once; a step up taken back soon doubles the wait

@@ -123,7 +123,7 @@ static uint64_t native_size(uint32_t w, uint32_t h) { return ((uint64_t)native_s
 // Frame-parallel dav1d (profile av1_decoder dav1d, mav1_async): its pictures are converted to RGBA on the decode thread (into user_priv), so the buffer release, which Fire Emblem
 // Fortune's Weave makes on its main thread, only copies them into the pool (Pad 3, 2560x1440: md_rgba 7-13 ms against a 2 ms copy). DM_AV1_RGBA_EARLY=0 converts at the release.
 // Costs 4 w h bytes per picture waiting for a buffer (14.7 MB at 2560x1440)
-static int rgba_early(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_AV1_RGBA_EARLY"); v = !(e && *e == '0'); } return v; }
+static int rgba_early(void) { static int v = -1; if (v < 0) { const char *e = dm_env("DM_AV1_RGBA_EARLY"); v = !(e && *e == '0'); } return v; }
 static void cv_img_free(vpx_image_t *im) { if (!im) return; free(im->user_priv); im->user_priv = NULL; vpx_img_free(im); }
 // The pool's memory is the game's, under the GPU replay's write tracking (nvn_dirty.c, Android): its pages are read-only after each upload of the texture made over it, and a write
 // faults once per page. A 2560x1440 picture took about 2,500 faults and 16-17 ms a frame on the releasing thread (Fire Emblem Fortune's Weave, Pad 3: 8.3 million faults in one
@@ -573,7 +573,7 @@ static void cv_deliver(cv_dec *d, vpx_image_t **pic, const int64_t *pts, int n, 
 // movie player's: Ocarina of Time's AV1 opening (dav1d, Galaxy S25 at 2 GHz) took 47 ms a packet at the median and up to 234 ms, and while the player sat in Submit it took
 // none of the 8 pictures already waiting: the gaps between its pictures reached 241-395 ms, each as long as the slowest decode before it (DM_CODEC_STATS). Now Submit copies the
 // packet and returns; this thread decodes it, while its pictures have room (CV_HOLD), and hands them to released buffers. The packets queue apart: up to CV_QMAX (drain, cv_load)
-static int cv_thread_on(void) { const char *e = getenv("DM_CODEC_THREAD"); return !(e && *e == '0'); }   // read at each Initialize (t_codec_video.c takes both paths)
+static int cv_thread_on(void) { const char *e = dm_env("DM_CODEC_THREAD"); return !(e && *e == '0'); }   // read at each Initialize (t_codec_video.c takes both paths)
 static void cv_qdrop(cv_dec *d) {   // packets not yet taken by the decode thread; decoder lock held
     for (cv_pkt *p = d->q, *nx; p; p = nx) { nx = p->next; free(p); d->nq--; }
     d->q = NULL; d->qtail = &d->q;

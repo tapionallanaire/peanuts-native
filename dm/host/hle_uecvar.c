@@ -21,7 +21,7 @@ void dm_ue_cvar_tick(void) {
     if (!state) return;
     if (state < 0) {
         state = 0;
-        const char *e = getenv("DM_UE_TEXTURE_POOL");
+        const char *e = dm_env("DM_UE_TEXTURE_POOL");
         target = e ? atoi(e) : PLAT_IOS ? 0 : DM_GAME_UE_TEXTURE_POOL; src = e ? "DM_UE_TEXTURE_POOL" : "game profile ue_texture_pool";
         if (target <= 0) { if (DM_GAME_UE_TEXTURE_POOL) LOG("main: Unreal r.Streaming.PoolSize left as the game sets it (%s)", e ? src : "iOS without DM_UE_TEXTURE_POOL"); return; }
         obj_off = dm_ue_cvar("r.Streaming.PoolSize");

@@ -254,7 +254,7 @@ static romfs_img *img_open(const char *path) {
     // PEANUTS begin: a dump spec (peanuts_nsp.h) opens as an image too. The dumps must be the running game's: its application ID and its main module's build ID
     // are checked there. Whatever cannot be read this way is one red line here and no mount (the callers fail as for a .nup that does not open)
     if (pn_nsp_is_spec(path)) {
-        static uint64_t pid; if (!pid) { const char *e = getenv("DM_PROGRAM_ID"); pid = e ? strtoull(e, NULL, 16) : DM_GAME_PROGRAM_ID; }
+        static uint64_t pid; if (!pid) { const char *e = dm_env("DM_PROGRAM_ID"); pid = e ? strtoull(e, NULL, 16) : DM_GAME_PROGRAM_ID; }
         char why[400] = ""; romfs_img *m = pn_nsp_open(path, pid, dm_main_build(), why, sizeof why);
         if (m) LOG("fs dumps %s: %llu entries, read where they are (%s)", path, (unsigned long long)m->n, pn_nsp_describe(m));
         else LOG("[RED] fs dumps %s: %s (errno=%d)", path, why, errno);
@@ -1603,7 +1603,7 @@ static int lb_patch_archive(uint8_t *a, size_t n, int pairs) {   // the button f
 static int labels_on(void) {
     static int on = -1;
     if (on < 0) {
-        const char *e = getenv("DM_XBOX_LABELS"), *pl = getenv("DM_PAD_LABELLED"); int lab = pl ? atoi(pl) : 0;
+        const char *e = dm_env("DM_XBOX_LABELS"), *pl = dm_env("DM_PAD_LABELLED"); int lab = pl ? atoi(pl) : 0;
         on = e && atoi(e) > 0 ? (lab == 1 ? 0 : lab == 2 ? 2 : 3) : 0;
         if (on) LOG("Xbox button labels on (DM_XBOX_LABELS): font archives are patched as the game opens them (%s)", on == 2 ? "X / Y; A and B go by label" : "A / B and X / Y");
     }

@@ -457,7 +457,7 @@ int nro_refused(const uint8_t sha256[32]) {
 }
 static FILE *open_nros(const char *dir) {
     char path[1024]; snprintf(path, sizeof path, "%s/nro.tsv", dir);
-    const char *off = getenv("DM_NRO");
+    const char *off = dm_env("DM_NRO");
     if (off && !atoi(off)) { LOG("NRO: loading off (DM_NRO=0): every LoadModule fails"); return NULL; }
     return fopen(path, "r");
 }
@@ -997,7 +997,7 @@ static size_t module_span(module_t *m, const char *dir) {   // what map_image ma
     return fpslocker_reserve(m, image) + (m->patch_off < 0 ? (size_t)-m->patch_off : 0);
 }
 static void arena_reserve(module_t *mods, int n, const char *dir) {
-    const char *e = getenv("DM_MODULE_ARENA"); if (e && !strcmp(e, "0")) { if (g_hook_pack) { g_hook_pack = 0; LOG("[RED] DM_MODULE_ARENA=0: no shared module memory, the hook module's hooks do not take effect"); } return; }   // PEANUTS: the hook-pack part
+    const char *e = dm_env("DM_MODULE_ARENA"); if (e && !strcmp(e, "0")) { if (g_hook_pack) { g_hook_pack = 0; LOG("[RED] DM_MODULE_ARENA=0: no shared module memory, the hook module's hooks do not take effect"); } return; }   // PEANUTS: the hook-pack part
     size_t total = 0; for (int i = 0; i < n; i++) total += module_span(&mods[i], dir);
     // PEANUTS: 1 MiB more after the last module, for a companion's helper code (dm_module_arena_tail): with the modules back to back and other mappings
     // on both sides of the arena, no other page within a branch's reach of main is free (Pokemon Sword: main first, three modules after it)
@@ -1029,7 +1029,7 @@ static uint8_t *module_mmap(const char *name, size_t len, int nro) {   // the ne
 #include "option_patch.h"
 static void option_apply_patches(module_t *m) {
     if (strcmp(m->name, "main") || m->nro) return;
-    const char *spec = getenv("DM_OPTION_PATCHES");
+    const char *spec = dm_env("DM_OPTION_PATCHES");
     if (!spec || !*spec) return;
     int n = dm_option_patch(spec, m->build_id, m->base, m->text_end);
     if (n < 0) die("Option code patches failed expected-byte/text check (%d); no option writes applied", n);
@@ -1041,11 +1041,11 @@ static uint64_t fpslocker_reserve(module_t *m,uint64_t size) {
     if (strcmp(m->name,"main")) return size;
     // arena_reserve sizes the same allocation before map_image consumes it.
     if (m->fpslocker_plan) return size + (m->fpslocker_code_off ? 2 * FPW_AUX_PAGE : 0);
-    const char *spec=getenv("DM_FPSLOCKER_PLAN");if (!spec || !*spec) return size;
+    const char *spec=dm_env("DM_FPSLOCKER_PLAN");if (!spec || !*spec) return size;
     struct fpw_plan *p=calloc(1,sizeof *p);if (!p) die("FPSLocker plan allocation");
     int n=fpw_plan_parse(spec,m->build_id,p);if (n<0) die("FPSLocker plan is malformed");
     if (!n) { free(p);die("FPSLocker code plan does not match main build %s",m->build_id); }
-    int owned=getenv("DM_FPSLOCKER_OWNED") && !strcmp(getenv("DM_FPSLOCKER_OWNED"),"1");
+    int owned=dm_env("DM_FPSLOCKER_OWNED") && !strcmp(dm_env("DM_FPSLOCKER_OWNED"),"1");
     m->fpslocker_plan=p;m->fpslocker_active=!owned;m->fpslocker_clock=p->clock;
     if (!owned && p->aux) { m->fpslocker_code_off=size;m->fpslocker_data_off=size+FPW_AUX_PAGE;size+=2*FPW_AUX_PAGE; }
     return size;
@@ -1054,7 +1054,7 @@ static uint64_t fpslocker_reserve(module_t *m,uint64_t size) {
 #include "aspect_plan.h"
 static void aspect_apply_plan(module_t *m) {
     if (strcmp(m->name,"main") || m->nro) return;
-    const char *spec=getenv("DM_ASPECT_PLAN");if (!spec || !*spec) return;
+    const char *spec=dm_env("DM_ASPECT_PLAN");if (!spec || !*spec) return;
     double shape=asp_shape(getenv("DM_VK_PICTURE_ASPECT"));if (!shape) return;   // 16:9 or no shape: the game as shipped
     struct asp_plan p;int n=asp_plan_parse(spec,m->build_id,&p);
     if (n<0) die("Aspect plan is malformed");
