@@ -7,6 +7,8 @@ before a reviewer has to send the PR back for them. Run it from a checkout of th
 The base is the remote's dev (upstream/dev, else origin/dev, else dev); --base picks another, such as the head of the PR this one stacks on.
 --body <file> (or - for stdin) checks a stacked PR's description for "Depends on: #<n>".
 --impact prints only the non-blocking impact analysis for shared-code changes (always exits 0 unless git fails).
+--digests <file> folds local shader digest counts (from peanuts/scripts/shader_digest.py compare --json) into the impact report.
+--gates prints the gate-by-game baseline adoption matrix and retirement list (always exits 0 unless git fails).
 
 Must fix (exit 1):
   base        behind <base> and conflicting with it (behind without a conflict is a warning), carrying another branch's unmerged commits (a PR head)
@@ -28,14 +30,18 @@ a runtime change without a docs entry, a shader_split.py change beside a profile
 (GitHub's web-flow committer, GitHub <noreply@github.com>, is fine). Then a list of what no script can check (device runs, drivers, gameplay), to say in
 the PR.
 
-Usage:  pr_ready.py [--base <ref>] [--body <file>] [--impact] [<head>]
+Usage:  pr_ready.py [--base <ref>] [--body <file>] [--impact] [--digests <file>] [--gates] [<head>]
 Exit 0 when nothing must be fixed, 1 when something must, 2 on a usage or git error.
 """
 import argparse
+from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pr_impact
 
 BINARY = re.compile(r'\.(bin|so|a|apk|aab|dll|dylib|exe|lib|nup|seed|metallib|spv|zip|jar|keys|nsp|xci|nca)$', re.I)
 OWNED = re.compile(r'^(peanuts/docs/README\.github\.md|peanuts/games\.(json|tsv)|android/app/src/peanuts/res/raw/peanuts_games\.json|peanuts/release-titles\.txt|'
@@ -444,40 +450,9 @@ def load_profiles(rev):
     return [(tid, gname, keys, text_l, is_rel) for tid, gname, keys, text_l, is_rel, _ in out]
 
 
-def impact_analysis(base, head):
-    """Non-blocking impact summary for shared-code changes, suggesting 1 game to regression-check before opening."""
-    status = dict(reversed(l.split('\t', 1)) for l in git('diff', '--no-renames', '--name-status', f'{base}...{head}').splitlines())
-    paths = [p for p, st in status.items() if st != 'D']
-    shared = sorted(p for p in paths if EVERY_GAME.match(p) and not TESTS.search(p))
-    if not shared: return []
-    own = {PROFILE.match(p).group(1) for p in paths if PROFILE.match(p)}
-    all_profs = load_profiles(head)
-    areas, affected, narrowest = [], {}, None
-    for p in shared:
-        rule = next((r for r in IMPACT_RULES if r[0].search(p)), None)
-        label = rule[1] if rule else 'every game'
-        if label not in areas: areas.append(label)
-        if all_profs:
-            matched = [pr for pr in all_profs if rule[2](pr[2], pr[3])] if rule else list(all_profs)
-            if not matched: matched = list(all_profs)
-            for pr in matched: affected[pr[0]] = pr
-            if narrowest is None or len(matched) < len(narrowest): narrowest = matched
-    lines = [f'touched shared code ({len(shared)} file(s)): {", ".join(shared[:5])}{", ..." if len(shared) > 5 else ""} ({"; ".join(areas)})']
-    if all_profs:
-        rel_n = sum(1 for pr in affected.values() if pr[4])
-        src_n = len(affected) - rel_n
-        lines.append(f'affected profiles: {rel_n} release, {src_n} source-built ({len(affected)} total)')
-        pool = narrowest or list(affected.values())
-        cand = (next((pr for pr in pool if pr[4] and pr[0] not in own), None)
-                or next((pr for pr in pool if pr[0] not in own), None)
-                or next((pr for pr in pool if pr[4]), None)
-                or pool[0])
-        lines.append(f'suggested regression check (1 game): {cand[1]} ({cand[0]})')
-    else:
-        lines.append('suggested regression check (1 game): pick 1 unaffected release game that exercises the changed path')
-    lines.append('follow your changes through that game (or another affected release game you have on hand) and post the regression findings in the PR'
-                 ' (code path exercised, what you ran, and whether anything changed)')
-    return lines
+def impact_analysis(base, head, digests=None):
+    """Non-blocking impact summary for shared-code changes, gate flips, and local shader digests."""
+    return pr_impact.format_pr_ready_lines(pr_impact.analyze(base, head, digests_path=digests))
 
 
 def report(base, head, mb, nfiles, fix, warn, impact):
@@ -498,15 +473,20 @@ def main(argv):
     ap.add_argument('--base', help='the branch the PR targets (default: upstream/dev, else origin/dev, else dev)')
     ap.add_argument('--body', help='PR description file (or - for stdin), checked for "Depends on: #<n>" when the branch is stacked')
     ap.add_argument('--impact', action='store_true', help='run only the non-blocking impact analysis for shared-code changes (always exits 0)')
+    ap.add_argument('--digests', help='optional JSON report from peanuts/scripts/shader_digest.py compare --json')
+    ap.add_argument('--gates', action='store_true', help='print the gate-by-game adoption matrix and retirement list (always exits 0)')
     ap.add_argument('head', nargs='?', default='HEAD')
     try: args = ap.parse_args(argv[1:])
     except SystemExit as e: return 2 if e.code else 0
     head = args.head
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # the findings quote the characters they flag
     try:
+        if args.gates:
+            print(pr_impact.format_gate_matrix(pr_impact.gate_matrix(pr_impact.load_switches(head), pr_impact.load_profiles(head))))
+            return 0
         base = args.base or default_base()
         if args.impact:
-            impact = impact_analysis(base, head)
+            impact = impact_analysis(base, head, digests=args.digests)
             if impact:
                 print('impact analysis (non-blocking):')
                 for l in impact: print('  ' + l)
@@ -524,7 +504,7 @@ def main(argv):
         f2, warn, nfiles = diff_findings(base, head)
         w3 = author_findings(base, head)
         f4, w4 = script_findings(base, head, mb)
-        impact = impact_analysis(base, head)
+        impact = impact_analysis(base, head, digests=args.digests)
         fix += f2 + f4; warn = w1 + warn + w3 + w4
     except RuntimeError as e:
         print(f'pr_ready: {e}', file=sys.stderr); return 2
