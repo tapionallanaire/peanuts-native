@@ -395,6 +395,15 @@ static int init_once(void) {
         if (e && *e) V.vin_dyn = strcmp(e, "0") != 0; else if (V.qcom_old) V.vin_dyn = 0;
         if (!V.vin_dyn) VLOG("vertex input dynamic state: off (%s; DM_VK_VIN_DYN=1: on), the vertex input goes into the pipeline", e && *e ? "DM_VK_VIN_DYN=0" : "Qualcomm driver before 512.800");
     }
+    // PEANUTS: USCALED / SSCALED vertex formats on Qualcomm's own driver. Eden and yuzu never give them to that driver (vulkan_device.cpp must_emulate_scaled_formats:
+    // "Qualcomm drivers require scaled vertex format emulation"; Turnip takes them): they fetch the integer format and convert in the shader. The Elder Scrolls V: Skyrim's
+    // Scaleform menus and HUD lost every shape but their text on 512.676 (Adreno 740) while Turnip drew them. DM_VK_VIN_SCALED_CVT (restart): 1 converts in the vertex
+    // shader (vka_draw.c vin_format, vka_spvpatch.c VKA_VIN_CVT), 0 uses the scaled formats; unset: 1 on Qualcomm's driver. The line below records what the driver reports
+    V.vin_scaled_cvt = VKA_ENV("DM_VK_VIN_SCALED_CVT", V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY);
+    {   static const VkFormat sc[] = {VK_FORMAT_R8G8_USCALED, VK_FORMAT_R8G8B8A8_USCALED, VK_FORMAT_R16G16_SSCALED, VK_FORMAT_R16G16_USCALED, VK_FORMAT_R16G16B16A16_SSCALED, VK_FORMAT_R16G16B16A16_USCALED};
+        int no = 0; for (unsigned i = 0; i < sizeof sc / sizeof *sc; i++) { VkFormatProperties fp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, sc[i], &fp); no += !(fp.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT); }
+        VLOG("scaled vertex formats: the driver lists %d of %u without VERTEX_BUFFER; %s (DM_VK_VIN_SCALED_CVT=%d: the other way)", no, (unsigned)(sizeof sc / sizeof *sc),
+             V.vin_scaled_cvt ? "fetched as integers and converted in the vertex shader" : "used as they are", !V.vin_scaled_cvt); }   // (the value that turns it the other way)
     auto_log(&(vka_auto_in){.driver_id = V.driver_id, .qcom_old = V.qcom_old, .mesh_ext = mesh_ext, .memu = V.memu, .vin_dyn_ext = vin_dyn_ext,
                             .prof_one_lane = DM_GAME_NSUBGROUP_ONE_LANE, .prof_prepass_cut = DM_GAME_NMESH_PREPASS_CUT, .prof_oq_split = DM_GAME_OCCLUSION_SPLIT_PASS,
                             .prof_push_desc_off = DM_GAME_PUSH_DESC_QCOM_OLD_OFF}, pdr.driverName);   // PEANUTS: push_desc_qcom_old

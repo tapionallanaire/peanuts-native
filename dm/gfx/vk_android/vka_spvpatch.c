@@ -7,13 +7,15 @@
 // inputs, the vertex module is rewritten: those inputs become uvec4 / ivec4 (Input variables of the integer vector type), and each load of one, or of a component through an
 // access chain, is followed by an OpBitcast back to the float type the body expects. The bits are then Maxwell's, and the attribute keeps its own integer format.
 // nvn_mtl.m reaches the same bits by converting such attributes on the CPU into float32 bits (vconv_int); the Apple chain's dmsh_vin is the reverse case (integer inputs fed float formats).
+// PEANUTS: bit 16 + n of either mask (VKA_VIN_CVT) converts location n's loads to float (OpConvertUToF / OpConvertSToF) instead of bit-casting them: an integer read as float
+// (NVN *_UI2F / *_I2F) fetched through its integer format where the driver's USCALED / SSCALED vertex formats are not used (vka_draw.c vin_format, DM_VK_VIN_SCALED_CVT).
 #include "vka_spvpatch.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
 enum { OpExtInst = 12, OpName = 5, OpMemberName = 6, OpEntryPoint = 15, OpTypeInt = 21, OpTypeFloat = 22, OpTypeVector = 23, OpTypePointer = 32, OpFunction = 54,
-       OpVariable = 59, OpLoad = 61, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpDecorate = 71, OpMemberDecorate = 72, OpBitcast = 124,
+       OpVariable = 59, OpLoad = 61, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpDecorate = 71, OpMemberDecorate = 72, OpConvertSToF = 111, OpConvertUToF = 112, OpBitcast = 124,
        OpDecorateId = 332, OpDecorateString = 5632, OpMemberDecorateString = 5633 };
 enum { DecLocation = 30, SCInput = 1 };
 enum { OpConstantFalse = 42, OpSpecConstantTrue = 48, OpSpecConstantFalse = 49, OpSpecConstant = 50, OpSpecConstantComposite = 51, OpSpecConstantOp = 52, DecSpecId = 1 };
@@ -27,11 +29,13 @@ static int put_n(vec_t *v, const uint32_t *x, size_t n) { for (size_t i = 0; i <
 
 uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint32_t smask, size_t *out_nw, char *err, size_t errn) {
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
-    uint32_t *cls = NULL; vec_t o = {0};   // cls[id]: 0 untouched, 1 a retyped input or a chain into one, as uint, 2 as int (bit 4: the id is a pointer to a vec4)
+    uint32_t *cls = NULL; vec_t o = {0};   // cls[id]: 0 untouched, 1 a retyped input or a chain into one, as uint, 2 as int (bit 4: the id is a pointer to a vec4; bit 5: converted)
+    uint32_t cvt = (umask | smask) >> 16; umask &= 0xffff; smask &= 0xffff;   // PEANUTS: VKA_VIN_CVT
     if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return NULL; }
     uint32_t bound = w[3];
     if (!(cls = calloc(bound, 4))) { snprintf(err, errn, "out of memory"); return NULL; }
     if ((umask | smask) == 0 || (umask & smask)) FAIL("no input, or an input both uint and int");
+    if (cvt & ~(umask | smask)) FAIL("inputs %#x converted but not retyped", cvt & ~(umask | smask));   // PEANUTS
     // Pass 1: locations, the types, the Input variables
     uint32_t *loc = calloc(bound, 4); if (!loc) FAIL("out of memory");
     for (uint32_t i = 0; i < bound; i++) loc[i] = ~0u;
@@ -72,7 +76,7 @@ uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint3
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
         if (op == OpVariable && len >= 4 && w[i + 3] == SCInput && w[i + 2] < bound && w[i + 1] == p_in_v4f) {
             uint32_t id = w[i + 2], l = loc[id];
-            if (l < 32 && ((umask | smask) >> l & 1)) { cls[id] = (umask >> l & 1 ? 1 : 2) | 16; if (nmoved < 32) moved[nmoved++] = id; found |= 1u << l; }
+            if (l < 32 && ((umask | smask) >> l & 1)) { cls[id] = (umask >> l & 1 ? 1 : 2) | 16 | (cvt >> l & 1 ? 32 : 0); if (nmoved < 32) moved[nmoved++] = id; found |= 1u << l; }
         }
         i += len;
     }
@@ -99,7 +103,7 @@ uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint3
             int vec = len == 4;
             if (!vec && len != 5) FAIL("an access chain of %u indexes into a retyped input", len - 4);
             (void)rt;
-            cls[r] = (uint32_t)(c + 1) | (vec ? 16 : 0);
+            cls[r] = (uint32_t)(c + 1) | (vec ? 16 : 0) | (cls[w[i + 3]] & 32);
             if (!put_n(&o, in, len)) FAIL("out of memory");
             o.w[o.n - len + 1] = p_in[c][vec];
             i += len; continue;
@@ -109,7 +113,8 @@ uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint3
             uint32_t ft = w[i + 1], r = w[i + 2], tmp = nb++;
             if (!put_n(&o, in, len)) FAIL("out of memory");
             o.w[o.n - len + 1] = vec ? t_v[c] : t_s[c]; o.w[o.n - len + 2] = tmp;
-            uint32_t x[4] = {4u << 16 | OpBitcast, ft, r, tmp}; if (!put_n(&o, x, 4)) FAIL("out of memory");
+            uint32_t cop = !(cls[w[i + 3]] & 32) ? OpBitcast : c ? OpConvertSToF : OpConvertUToF;   // PEANUTS: VKA_VIN_CVT
+            uint32_t x[4] = {4u << 16 | cop, ft, r, tmp}; if (!put_n(&o, x, 4)) FAIL("out of memory");
             i += len; continue;
         }
         // Any other use of a retyped variable or chain (a call argument, a copy): not understood, refused. Debug names, decorations and the entry point's interface are fine

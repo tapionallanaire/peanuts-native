@@ -377,6 +377,19 @@ int main(void) {
     }
     CHECK(!vka_spv_vin_retype(SPV_TRI_VERT, n, 4, 0, &on, err, sizeof err), "a location the module does not read is refused");
     CHECK(!vka_spv_vin_retype(SPV_TRI_VERT, n, 1, 1, &on, err, sizeof err), "a location both uint and int is refused");
+    {   // PEANUTS: VKA_VIN_CVT: location 0 (uint) converted (OpConvertUToF, 112) instead of bit-cast (124), location 1 (int) still bit-cast; a converted location not retyped is refused
+        size_t bn = 0; uint32_t *b = vka_spv_vin_retype(SPV_TRI_VERT, n, 1, 2, &bn, err, sizeof err);
+        uint32_t *c = vka_spv_vin_retype(SPV_TRI_VERT, n, 1 | 1u << VKA_VIN_CVT, 2, &on, err, sizeof err);
+        CHECK(b && c, "selftest vertex shader not converted: %s", err);
+        if (b && c) {
+            int cast_all = count_op(b, bn, 124) - count_op(SPV_TRI_VERT, n, 124), conv = count_op(c, on, 112) - count_op(SPV_TRI_VERT, n, 112), cast = count_op(c, on, 124) - count_op(SPV_TRI_VERT, n, 124);
+            CHECK(conv >= 1 && cast >= 1 && conv + cast == cast_all, "the uint input's loads converted, the int input's bit-cast (%d + %d of %d)", conv, cast, cast_all);
+            CHECK(count_op(c, on, 111) == count_op(SPV_TRI_VERT, n, 111), "no OpConvertSToF: the int input is not converted");
+            if (val) CHECK(validate(c, on, "selftest vertex converted"), "valid converted SPIR-V");
+        }
+        free(b); free(c);
+        CHECK(!vka_spv_vin_retype(SPV_TRI_VERT, n, 1, 2u << VKA_VIN_CVT, &on, err, sizeof err), "a converted location that is not retyped is refused");
+    }
     {   // vka_spv_subgroup_rows: a module decorating BuiltIn SubgroupId (40) or NumSubgroups (38) addresses whole subgroups; SubgroupLocalInvocationId (41) alone does not
         uint32_t m[] = {0x07230203, 0x00010300, 0, 8, 0, 2u << 16 | 17, 1, 4u << 16 | 71, 5, 11, 41, 4u << 16 | 71, 6, 11, 40};   // OpCapability Shader; OpDecorate %5/%6 BuiltIn
         CHECK(vka_spv_subgroup_rows(m, sizeof m / 4), "SubgroupId found");
