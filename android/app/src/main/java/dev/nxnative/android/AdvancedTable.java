@@ -116,12 +116,20 @@ final class AdvancedTable {
     private static int indexOf(String[] a, String s) { for (int i = 0; i < a.length; i++) if (a[i].equals(s)) return i; return -1; }
     private static String col(String[] head, String[] f, String name) { int i = indexOf(head, name); return i >= 0 && i < f.length ? f[i] : ""; }
 
-    /** name -> meaning from docs/env_switches.tsv's text (the developer rows show it) */
+    /** name -> meaning from docs/env_switches.tsv's text (the developer rows show it; accepts 3-col or 5-col with epoch/old_default) */
     static java.util.Map<String, String> meanings(String text) {
         java.util.Map<String, String> out = new java.util.HashMap<>();
+        int meaningCol = -1;
         for (String line : text.split("\n")) {
-            String[] f = line.split("\t", 3);
-            if (f.length == 3 && f[0].startsWith("DM")) out.put(f[0], f[2]);
+            if (line.isEmpty()) continue;
+            if (meaningCol < 0) {
+                String[] h = line.split("\t", -1);
+                int idx = indexOf(h, "meaning");
+                if (idx >= 0) { meaningCol = idx; continue; }
+                meaningCol = h.length >= 5 ? 4 : 2;
+            }
+            String[] f = line.split("\t", meaningCol + 1);
+            if (f.length > meaningCol && f[0].startsWith("DM")) out.put(f[0], f[meaningCol]);
         }
         return out;
     }

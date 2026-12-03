@@ -13,16 +13,37 @@
 #include "vka_tlsig.h"
 #include "vk_android.h"   // PEANUTS: vka_guest_enabled
 #include "vka_auto.h"
+#include "../../host/dm_gate.h"
 _Static_assert(VKA_DRV_QCOM == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && VKA_DRV_TURNIP == VK_DRIVER_ID_MESA_TURNIP, "vka_auto.h driver IDs");
 
 // One "[auto] KEY=value because driver_id=N (name)" line for each automatic default by driver this device takes (vka_auto.h), once per run at device creation; a switch
 // that is set (env.txt, the launcher, live control before this point) prints nothing: its value is the player's
 static void auto_log(const vka_auto_in *in, const char *name) {
-    vka_auto_rule r[16]; int n = vka_auto_rules(in, r, 16);
+    vka_auto_rule r[24]; int n = vka_auto_rules(in, r, 24);
+    const char *ak[24];
+    for (int i = 0; i < n; i++) ak[i] = r[i].key;
+    vka_auto_set(ak, n);
     for (int i = 0; i < n; i++) {
         char v[64], b[256];
         if (vka_env_str(r[i].key, v, sizeof v)) continue;
         vka_auto_line(b, sizeof b, &r[i], in->driver_id, name);
+        LOG("%s", b);
+    }
+}
+
+// One "[gate] KEY=old_default because baseline B < epoch E" (or profile hold) line for each Vulkan gate active on this profile, once per run at device creation
+static void gate_log(void) {
+    uint32_t bl = dm_gate_profile_baseline();
+    for (int i = 0; i < DM_ENV_GATE_COUNT; i++) {
+        const dm_env_gate_t *g = &dm_env_gates[i];
+        if (!g->key || strncmp(g->key, "DM_VK_", 6) != 0) continue;
+        char v[64], b[256];
+        if (vka_env_str(g->key, v, sizeof v)) continue;
+        if (vka_auto_active(g->key)) continue;
+        int reason = DM_GATE_REASON_NONE;
+        const dm_env_gate_t *m = dm_gate_lookup(g->key, &reason);
+        if (!m) continue;
+        dm_gate_line(b, sizeof b, m, bl, reason);
         LOG("%s", b);
     }
 }
@@ -398,6 +419,7 @@ static int init_once(void) {
     auto_log(&(vka_auto_in){.driver_id = V.driver_id, .qcom_old = V.qcom_old, .mesh_ext = mesh_ext, .memu = V.memu, .vin_dyn_ext = vin_dyn_ext,
                             .prof_one_lane = DM_GAME_NSUBGROUP_ONE_LANE, .prof_prepass_cut = DM_GAME_NMESH_PREPASS_CUT, .prof_oq_split = DM_GAME_OCCLUSION_SPLIT_PASS,
                             .prof_push_desc_off = DM_GAME_PUSH_DESC_QCOM_OLD_OFF}, pdr.driverName);   // PEANUTS: push_desc_qcom_old
+    gate_log();
     vka_enc_install();
     vka_gbar_install();   // on top of the encoder: sees every work command the replay records (vka_gbar.c)
     const VkPhysicalDeviceLimits *lim = &V.props.limits;

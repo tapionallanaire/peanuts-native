@@ -116,6 +116,7 @@ int main(void) {
       } }
     printf("image_raw32=%d\n", (int)DM_GAME_IMAGE_RAW32);   // PEANUTS
     printf("sparse_plain_all=%d\n", (int)DM_GAME_SPARSE_PLAIN_ALL);   // PEANUTS
+    printf("baseline=%u\n", (unsigned)DM_GAME_BASELINE);
 #ifdef DM_GAME_NVN_API_MAJOR
     printf("has_nvn_api=1\n"); printf("nvn_api_major=%d\n", (int)DM_GAME_NVN_API_MAJOR); printf("nvn_api_minor=%d\n", (int)DM_GAME_NVN_API_MINOR);
 #else

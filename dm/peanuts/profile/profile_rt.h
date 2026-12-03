@@ -91,6 +91,7 @@ typedef struct {
     uint32_t sparse_plain_all;   // PEANUTS: profile sparse_plain_all (vka_tex.c storage_mode / vka_tex_mirror_mip)
     uint32_t avc_reorder;   // PEANUTS: game.tsv avc_reorder (movie_avc_android.c open_codec)
     uint32_t depth_mode;   // PEANUTS: game.tsv depth_mode (0 unset, 1 gl, 2 zero; vka_pso.c pcl_open)
+    uint32_t baseline;   // game.tsv baseline: gate epoch this profile was tested at (0 = unset; dm/host/dm_gate.h)
 } dm_game_profile_t;
 
 // A few checkpoints along the layout (found in review), so a field inserted or resized in the wrong place fails the build here, at the
