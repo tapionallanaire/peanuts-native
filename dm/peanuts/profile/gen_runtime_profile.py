@@ -55,6 +55,8 @@ SCALAR = {
     'SPARSE_PLAIN_ALL': ('sparse_plain_all', 'int'),   # PEANUTS: vka_tex.c storage_mode / vka_tex_mirror_mip (game.tsv sparse_plain_all)
     'AVC_REORDER': ('avc_reorder', 'int'),   # PEANUTS: movie_avc_android.c open_codec (game.tsv avc_reorder)
     'DEPTH_MODE': ('depth_mode', 'int'),   # PEANUTS: vka_pso.c pcl_open (game.tsv depth_mode: 0 unset, 1 gl, 2 zero)
+    'BASELINE': ('baseline', 'int'),   # dm_gate.h (game.tsv baseline)
+    'NHOLDS': ('nholds', 'int'),   # dm_gate.h (game.tsv hold)
 }
 # PRESENCE: macros header() emits only when the game.tsv key is set (optional; absent means "the host decides some other way", e.g. by SDK version).
 PRESENCE = {'SHARED_FONT_TTF': 'shared_font_ttf', 'NVN_API_MAJOR': 'nvn_api_major', 'NVN_API_MINOR': 'nvn_api_minor'}
@@ -62,7 +64,7 @@ PRESENCE = {'SHARED_FONT_TTF': 'shared_font_ttf', 'NVN_API_MAJOR': 'nvn_api_majo
 # on purpose (see its header comment). Each needs its own literal parser (the C-literal shapes are fixed by game.py, checked against game.py's own
 # tests by check-all below) and a fixed-capacity encoder matching profile_rt.h.
 ARRAY_NAMES = {'MODULES', 'DISPLAY_VERSIONS', 'WINDOW_FN', 'SUBGROUP_ONE_LANE', 'MESH_VEGETATION_CUT', 'MESH_PREPASS_CUT', 'FPS_STEPS', 'DRS_CTL', 'RES_LEVELS',
-               'RENDER_CFG', 'RENDER_QUALITY', 'RT_POOL'}
+               'RENDER_CFG', 'RENDER_QUALITY', 'RT_POOL', 'HOLDS'}
 
 KNOWN = set(SCALAR) | set(PRESENCE) | ARRAY_NAMES
 
@@ -99,6 +101,8 @@ LAYOUT = [
     ('sparse_plain_all', 'u32'),   # PEANUTS
     ('avc_reorder', 'u32'),   # PEANUTS
     ('depth_mode', 'u32'),   # PEANUTS
+    ('baseline', 'u32'),
+    ('nholds', 'u32'), ('holds', 'char[32][64]'),
 ]
 
 
@@ -228,7 +232,7 @@ def parse_res_levels(rhs, n):
 # unaligned uint64_t field, UB even though AArch64 tolerates the actual load). Packer mirrors the C compiler's own layout rules (each field aligned to its
 # own size, a struct's size rounded up to its own largest member alignment, so an array of structs has uniform stride) - the one thing that must stay in
 # step with profile_rt.h's field order by hand; DM_PROFILE_LAYOUT_SIZE (schema_stamp) and the _Static_assert in profile_rt.c catch the two drifting apart.
-CAPS = dict(modules=8, display_versions=16, window_fn=8, subgroup_one_lane=16, mesh_vegetation_cut=128, mesh_prepass_cut=64, fps_steps=8, drs_ctl=8, res_levels=8, render_cfg=4, rt_pool=4)
+CAPS = dict(modules=8, display_versions=16, window_fn=8, subgroup_one_lane=16, mesh_vegetation_cut=128, mesh_prepass_cut=64, fps_steps=8, drs_ctl=8, res_levels=8, render_cfg=4, rt_pool=4, holds=32)
 
 
 def pad(s, n):
@@ -388,7 +392,8 @@ def build_profile_bytes(g, modules_override=None):
                             (as_int(val('NMESH_VEGETATION_CUT')), CAPS['mesh_vegetation_cut'], 'mesh_vegetation_cut'),
                             (as_int(val('NMESH_PREPASS_CUT')), CAPS['mesh_prepass_cut'], 'mesh_prepass_cut'), (as_int(val('NFPS_STEPS')), CAPS['fps_steps'], 'fps_steps'),
                             (as_int(val('NDRS_CTL')), CAPS['drs_ctl'], 'drs_ctl'), (as_int(val('NRES_LEVELS')), CAPS['res_levels'], 'res_levels'),
-                            (as_int(val('NRENDER_CFG')), CAPS['render_cfg'], 'render_cfg'), (as_int(val('NRT_POOL')), CAPS['rt_pool'], 'rt_pool')):
+                            (as_int(val('NRENDER_CFG')), CAPS['render_cfg'], 'render_cfg'), (as_int(val('NRT_POOL')), CAPS['rt_pool'], 'rt_pool'),
+                            (as_int(val('NHOLDS')), CAPS['holds'], 'holds')):
         if cnt > cap: sys.exit(f"gen_runtime_profile.py: {g.id}: {label} has {cnt} rows, past this script's fixed capacity {cap} (raise CAPS['{label}'] and the matching cap in profile_rt.h)")
 
     p = Packer()
@@ -482,6 +487,13 @@ def build_profile_bytes(g, modules_override=None):
     p.u32(as_int(val('SPARSE_PLAIN_ALL')))   # PEANUTS
     p.u32(as_int(val('AVC_REORDER')))   # PEANUTS
     p.u32(as_int(val('DEPTH_MODE')))   # PEANUTS
+    p.u32(as_int(val('BASELINE')))
+    nh = as_int(val('NHOLDS'))
+    hs = parse_modules(val('HOLDS'))[:nh] if nh else []
+    p.u32(nh)
+    rows = Packer()
+    for i in range(CAPS['holds']): rows.raw(hs[i] if i < len(hs) else '', 64)
+    b, a = rows.finish(); p.sub(b, a)
 
     out, _ = p.finish()
     return out

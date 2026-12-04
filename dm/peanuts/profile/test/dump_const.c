@@ -116,6 +116,9 @@ int main(void) {
       } }
     printf("image_raw32=%d\n", (int)DM_GAME_IMAGE_RAW32);   // PEANUTS
     printf("sparse_plain_all=%d\n", (int)DM_GAME_SPARSE_PLAIN_ALL);   // PEANUTS
+    printf("baseline=%u\n", (unsigned)DM_GAME_BASELINE);
+    printf("nholds=%d\n", (int)DM_GAME_NHOLDS);
+    { static const char *hs[] = DM_GAME_HOLDS; for (int i = 0; i < DM_GAME_NHOLDS; i++) printf("holds[%d]=%s\n", i, hs[i]); }
 #ifdef DM_GAME_NVN_API_MAJOR
     printf("has_nvn_api=1\n"); printf("nvn_api_major=%d\n", (int)DM_GAME_NVN_API_MAJOR); printf("nvn_api_minor=%d\n", (int)DM_GAME_NVN_API_MINOR);
 #else

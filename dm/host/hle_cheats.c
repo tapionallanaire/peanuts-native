@@ -1851,7 +1851,7 @@ static void folder_flags(void) {
 // (main.c host_preload): the build ID to pick the file by comes from the modules them
 void dm_cheats_init(void) {
     atomic_store(&g_dbg, !!getenv("DM_CHEATS_DEBUG"));
-    const char *e = getenv("DM_CHEATS_ANY_BUILD"); g_any = e && *e && atoi(e) != 0;
+    const char *e = dm_env("DM_CHEATS_ANY_BUILD"); g_any = e && *e && atoi(e) != 0;
     e = getenv("DM_CHEATS");
     if (e && *e) snprintf(g_dir, sizeof g_dir, "%s", e);
     else { e = getenv("DM_ROOT"); if (e && *e) snprintf(g_dir, sizeof g_dir, "%s/cheats", e); }
@@ -1863,7 +1863,7 @@ void dm_cheats_init(void) {
         for (int k = 0; k < 16; k++) g_build[k] = (char)toupper((unsigned char)bid[k]);
         g_build[16] = 0;
     }
-    e = getenv("DM_CHEATS_ON");
+    e = dm_env("DM_CHEATS_ON");
     if (e && *e) {   // one-off names turned on at launch, split on ','; the saves' own <build>.enabled states stay too
         char *dup = strdup(e), *s = dup;
         while (s && g_non < 16) {

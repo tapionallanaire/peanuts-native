@@ -137,8 +137,8 @@ class OffMeansOff(unittest.TestCase):
         row = [r for r in rows if r[0] == 'PN_SHADERWATCH']
         self.assertEqual(len(row), 1)
         self.assertEqual(row[0][1], 'switch')
-        self.assertIn('DM_VK_PREWARM_MEM_MB', row[0][2])
-        self.assertIn('Extra environment', row[0][2])
+        self.assertIn('DM_VK_PREWARM_MEM_MB', row[0][-1])
+        self.assertIn('Extra environment', row[0][-1])
 
     def test_the_memory_floor_never_waits(self):
         # on a driver that does not prewarm every thread stops below the floor, before the wait for the others (which would wait for a thread that stopped)

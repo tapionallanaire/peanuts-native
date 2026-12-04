@@ -50,11 +50,12 @@ AREA_RULES = (   # first match wins, for a seeded row of class switch or player
 
 
 def read_env():
-    """{name: (class, meaning)} from docs/env_switches.tsv"""
+    """{name: (class, meaning)} from docs/env_switches.tsv (3-col or 5-col with epoch/old_default)"""
     out = {}
-    for l in ENV.read_text().split('\n')[1:]:
+    for l in ENV.read_text(encoding='utf-8').split('\n')[1:]:
         f = l.split('\t')
-        if len(f) == 3 and f[0]: out[f[0]] = (f[1], f[2])
+        if len(f) == 5 and f[0]: out[f[0]] = (f[1], f[4])
+        elif len(f) == 3 and f[0]: out[f[0]] = (f[1], f[2])
     return out
 
 

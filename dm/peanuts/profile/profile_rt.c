@@ -42,6 +42,8 @@ static const char *check_strings(const dm_game_profile_t *p) {
     for (unsigned i = 0; i < DM_PROFILE_RENDER_CFG_CAP; i++) if (!has_nul(p->render_cfg[i].build, sizeof p->render_cfg[i].build)) return "profile: a render_cfg[] entry has no NUL terminator";
     for (unsigned i = 0; i < DM_PROFILE_RT_POOL_CAP; i++)
         if (!has_nul(p->rt_pool[i].build, sizeof p->rt_pool[i].build) || !has_nul(p->rt_pool[i].module, sizeof p->rt_pool[i].module)) return "profile: a rt_pool[] entry has no NUL terminator";
+    for (unsigned i = 0; i < DM_PROFILE_HOLDS_CAP; i++)
+        if (!has_nul(p->holds[i], sizeof p->holds[i])) return "profile: a holds[] entry has no NUL terminator";
     return NULL;
 }
 
@@ -64,7 +66,7 @@ const char *profile_rt_load(const char *path) {
         g_profile.nwindow_fn > DM_PROFILE_WINDOW_FN_CAP || g_profile.nsubgroup_one_lane > DM_PROFILE_SUBGROUP_ONE_LANE_CAP ||
         g_profile.nmesh_vegetation_cut > DM_PROFILE_MESH_VEGETATION_CUT_CAP || g_profile.nmesh_prepass_cut > DM_PROFILE_MESH_PREPASS_CUT_CAP ||
         g_profile.nfps_steps > DM_PROFILE_FPS_STEPS_CAP || g_profile.ndrs_ctl > DM_PROFILE_DRS_CTL_CAP || g_profile.nres_levels > DM_PROFILE_RES_LEVELS_CAP ||
-        g_profile.nrender_cfg > DM_PROFILE_RENDER_CFG_CAP || g_profile.nrt_pool > DM_PROFILE_RT_POOL_CAP)
+        g_profile.nrender_cfg > DM_PROFILE_RENDER_CFG_CAP || g_profile.nrt_pool > DM_PROFILE_RT_POOL_CAP || g_profile.nholds > DM_PROFILE_HOLDS_CAP)
         return "profile: a table row count is past this host's fixed capacity (corrupt or hostile profile.bin)";
     // Inside the rows: the list and dereference counts index fixed arrays, and offsets/sizes stay far below 2^63 so loader.c's and hle_fpslock.c's
     // "offset + size > module size" checks cannot wrap (a module is well under 4 GiB)

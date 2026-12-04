@@ -627,7 +627,7 @@ HLE_FORCE("_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm", "renderer
     // voice's four 5 ms wave buffers and refills them by the clock: one update in four rendered a catch-up frame, the voice reached buffers not refilled yet, and a quarter
     // of the sounding blocks were exact copies of the block 20 ms before (crackle); Animal Crossing: New Horizons the same
     if (a->updated && r == a->last_r) {   // PEANUTS: a->
-        static int wait_on = -1; if (wait_on < 0) { const char *e = getenv("DM_AUDREN_WAIT"); wait_on = !e || atoi(e); }
+        static int wait_on = -1; if (wait_on < 0) { const char *e = dm_env("DM_AUDREN_WAIT"); wait_on = !e || atoi(e); }
         if (wait_on && !atomic_load_explicit(&a->out_wait, memory_order_acquire) && atomic_load(&a->cq_tail) == atomic_load(&a->cq_head)) {   // (no queued frame and render thread not blocked on AAudio output)   PEANUTS: a->
             struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl); dl.tv_nsec += 6000000; if (dl.tv_nsec >= 1000000000) { dl.tv_sec++; dl.tv_nsec -= 1000000000; }
             pthread_mutex_lock(&a->cq_mu);   // PEANUTS: a->, to the end of this wait

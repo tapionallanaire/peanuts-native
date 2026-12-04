@@ -507,7 +507,7 @@ int mk8_cups_menu_text(const char **pane, uint32_t *label) {
 }
 
 // The extra cups' pages are there, but never in local wireless play (DM_COOP, hle_coop.c): another console without the same mod has no track 123
-static int pages(void) { return g.ncups && !getenv("DM_COOP"); }
+static int pages(void) { return g.ncups && !dm_env("DM_COOP"); }
 // The page after (d 1) or before (d -1) page p, around: without the pass there is none of its cups
 static int page_step(int p, int d) {
     int n = 2 + (g.ncups + 11) / 12;

@@ -194,7 +194,7 @@ static int fpslocker_effective(int fps) { return g_fpw_main ? fpw_effective_cap(
 static int fpslocker_tick(void) {
     static int state,logged;
     if (!state) {
-        state=-1;const char *e=getenv("DM_FPSLOCKER");
+        state=-1;const char *e=dm_env("DM_FPSLOCKER");
         if (!e || !*e) return dm_fpslocker_plan_active();
         for (int i=0;i<g_nmod;i++) if (!strcmp(g_mod[i].name,"main")) {
             int n=fpw_parse(e,g_mod[i].build_id,&g_fpw);
@@ -500,7 +500,7 @@ __attribute__((visibility("default"))) void nxhost_fps_decouple_set(int on) {
 static int sead_rate_on(void) {
     int v = atomic_load(&g_decouple);
     if (v >= 0) return v;
-    const char *e = getenv("DM_FPS_DECOUPLE"); int was = -1;
+    const char *e = dm_env("DM_FPS_DECOUPLE"); int was = -1;
     v = !e || atoi(e) != 0;
     if (atomic_compare_exchange_strong(&g_decouple, &was, v)) { g_decouple_src = e ? "DM_FPS_DECOUPLE" : "default"; if (!v) LOG("main: frame rate decoupling off (DM_FPS_DECOUPLE=0)"); }
     return atomic_load(&g_decouple);
@@ -542,7 +542,7 @@ static int limit_raw(void);
 // on, the measured rate is the step whatever the limit, so the limit does not matter
 static int g_sead_display = -1;   // the unit tests reset it
 static int sead_pin_wanted(int decoupled) {
-    if (g_sead_display < 0) { const char *m = getenv("DM_PRESENT_INTERVAL"); g_sead_display = m ? !strcmp(m, "display") : DM_GAME_PRESENT_DISPLAY; }
+    if (g_sead_display < 0) { const char *m = dm_env("DM_PRESENT_INTERVAL"); g_sead_display = m ? !strcmp(m, "display") : DM_GAME_PRESENT_DISPLAY; }
     if (!g_sead_display || dm_fps_target() != 0) return 0;
     int l = limit_raw();
     return decoupled || l == 0 || l >= 60;
@@ -577,7 +577,7 @@ __attribute__((constructor)) static void sead_rate_attach(void) { gate_obs_set(O
 static int32_t g_pin_orig;
 static void sead_pin(uint64_t ctl, int on) {
     static int en = -1, nlog;
-    if (en < 0) { const char *e = getenv("DM_FPS_PIN"); en = (PLAT_ANDROID || DM_TEST_PIN) && (!e || atoi(e) != 0); }   // Android only, like the rest of this pacing (DM_TEST_PIN: the unit tests run the pin on the Mac)
+    if (en < 0) { const char *e = dm_env("DM_FPS_PIN"); en = (PLAT_ANDROID || DM_TEST_PIN) && (!e || atoi(e) != 0); }   // Android only, like the rest of this pacing (DM_TEST_PIN: the unit tests run the pin on the Mac)
     int32_t v[2]; if (!rd(ctl, v, sizeof v) || v[0] < 1 || v[1] < 1 || v[1] > 8) return;   // +0 shortest, +4 longest interval
     int32_t *p = (int32_t *)(uintptr_t)(ctl + 4);
     if (on && en) {
@@ -589,7 +589,7 @@ static void sead_pin(uint64_t ctl, int on) {
 static void sead_ctl_tune(uint64_t ctl, int target, const char *src) {
     static int retry_s = -1, nlog, nretry; static float patience_s = -1, frame_s; static int32_t game_patience; static struct timespec slow_since, last_tick; static int slow;
     if (!PLAT_ANDROID) return;   // the GPU clock trap this works around was measured on Android phones; the Mac and iOS keep the game's own tuning
-    if (patience_s < 0) { const char *e = getenv("DM_FPS_PATIENCE"); patience_s = e ? (float)atof(e) : 3; e = getenv("DM_FPS_RETRY"); retry_s = e ? atoi(e) : 10; }
+    if (patience_s < 0) { const char *e = dm_env("DM_FPS_PATIENCE"); patience_s = e ? (float)atof(e) : 3; e = dm_env("DM_FPS_RETRY"); retry_s = e ? atoi(e) : 10; }
     struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
     if (last_tick.tv_sec) {   // the presents' real interval (this runs once a present), smoothed over about 30 presents
         float dt = (float)((now.tv_sec - last_tick.tv_sec) + (now.tv_nsec - last_tick.tv_nsec) / 1e9);
@@ -743,7 +743,7 @@ __attribute__((visibility("default"))) void nxhost_fps_hold60_set(int on) { atom
 static int hold60_on(void) {
     int v = atomic_load(&g_hold60);
     if (v >= 0) return v;
-    const char *e = getenv("DM_FPS_HOLD60"); int was = -1; v = e && atoi(e) > 0;
+    const char *e = dm_env("DM_FPS_HOLD60"); int was = -1; v = e && atoi(e) > 0;
     if (atomic_compare_exchange_strong(&g_hold60, &was, v) && v) LOG("main: hold 60 fps on (DM_FPS_HOLD60=1): one framework step a frame where the game's own mode would drop to 30 fps");
     return atomic_load(&g_hold60);
 }

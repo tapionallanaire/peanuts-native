@@ -35,7 +35,7 @@ static int uid_parse(const char *s, Uid *out) {   // 32 hex digits → the Uid (
 }
 static void uid_hex(const Uid *u, char out[33]) { snprintf(out, 33, "%016llx%016llx", (unsigned long long)u->v[0], (unsigned long long)u->v[1]); }
 static void users_load(void) {
-    const char *e = getenv("DM_USERS");
+    const char *e = dm_env("DM_USERS");
     for (const char *p = e; p && *p && g_nusers < USERS_MAX; ) {
         const char *end = strchr(p, ','); size_t len = end ? (size_t)(end - p) : strlen(p);
         user_t u; memset(&u, 0, sizeof u);
@@ -51,11 +51,11 @@ static void users_load(void) {
         p = end ? end + 1 : p + len;
     }
     if (!g_nusers) {   // one local user, as before
-        const char *n = getenv("DM_NICK");
+        const char *n = dm_env("DM_NICK");
         g_users[0].uid = k_uid; strncpy(g_users[0].name, n && *n ? n : "Player", 32); g_nusers = 1;
     }
     for (int k = 0; k < g_nusers; k++) if (!g_users[k].name[0]) snprintf(g_users[k].name, sizeof g_users[k].name, "Player %d", k + 1);
-    const char *d = getenv("DM_USER"); Uid du;
+    const char *d = dm_env("DM_USER"); Uid du;
     if (d && *d && uid_parse(d, &du)) {
         for (int k = 0; k < g_nusers; k++) if (uid_eq(&g_users[k].uid, &du)) g_def = k;
         if (!uid_eq(&g_users[g_def].uid, &du)) LOG("[RED] account: DM_USER %s is none of the %d users: the first starts", d, g_nusers);

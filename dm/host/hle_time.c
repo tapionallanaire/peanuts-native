@@ -11,7 +11,7 @@ typedef struct { uint32_t wday, yday; char tzname[8]; uint32_t dst; int32_t offs
 // DM_FIXED_TIME=seconds (for deterministic comparison): the user clock always returns this value (and main.c pins the host time zone to UTC)
 static int64_t fixed_time(void) {
     static int64_t v = -2;
-    if (v == -2) { const char *e = getenv("DM_FIXED_TIME"); v = e ? strtoll(e, 0, 0) : -1;
+    if (v == -2) { const char *e = dm_env("DM_FIXED_TIME"); v = e ? strtoll(e, 0, 0) : -1;
                    if (v >= 0) LOG("DM_FIXED_TIME=%lld: the user clock returns a fixed value", (long long)v); }
     return v;
 }

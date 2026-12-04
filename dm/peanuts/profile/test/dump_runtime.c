@@ -110,6 +110,9 @@ int main(int argc, char **argv) {
     }
     printf("image_raw32=%d\n", (int)p->image_raw32);   // PEANUTS
     printf("sparse_plain_all=%d\n", (int)p->sparse_plain_all);   // PEANUTS
+    printf("baseline=%u\n", (unsigned)p->baseline);
+    printf("nholds=%d\n", (int)p->nholds);
+    for (int i = 0; i < (int)p->nholds; i++) printf("holds[%d]=%s\n", i, p->holds[i]);
     printf("has_nvn_api=%d\n", (int)p->has_nvn_api);
     printf("nvn_api_major=%d\n", (int)p->nvn_api_major);
     printf("nvn_api_minor=%d\n", (int)p->nvn_api_minor);

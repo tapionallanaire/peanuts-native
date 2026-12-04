@@ -195,7 +195,7 @@ static void rec_start(void);
 void hid_keys_init(void) {
     ctl_start();
     rec_start();
-    const char *e = getenv("DM_KEYS"); if (!e || !*e) return;
+    const char *e = dm_env("DM_KEYS"); if (!e || !*e) return;
     if (e[0] == '@') {
         char *text = keys_file(e + 1); if (!text) { LOG("[RED] DM_KEYS: cannot read %s", e + 1); return; }
         keys_parse(text); free(text);
@@ -307,7 +307,7 @@ static _Atomic int g_styles_set = -1;
 static int styles_set(void) {
     int v = atomic_load(&g_styles_set);
     if (v < 0) {   // the first query reads the switch; a thread that set the styles meanwhile (styles_now) is not overwritten
-        const char *e = getenv("DM_HID_STYLE_EARLY"); int want = e && atoi(e) != 0;
+        const char *e = dm_env("DM_HID_STYLE_EARLY"); int want = e && atoi(e) != 0;
         if (atomic_compare_exchange_strong(&g_styles_set, &v, want)) v = want;
     }
     return v;
@@ -713,14 +713,14 @@ static live_motion g_phone_motion = {.mu = PTHREAD_MUTEX_INITIALIZER};
 static pthread_once_t g_motion_once = PTHREAD_ONCE_INIT;
 static motion_map g_motion_map; static float g_motion_gain = 0.5f, g_motion_dz = -1; static _Atomic float g_motion_sens = 1; static int g_motion_off, g_motion_log, g_phone_mode;
 static void motion_env(void) {
-    const char *e = getenv("DM_MOTION"); g_motion_off = e && !atoi(e);
-    if (!motion_map_parse(&g_motion_map, getenv("DM_MOTION_AXES"))) LOG("[hid] DM_MOTION_AXES='%s' is not like \"x,-z,y\": using x,y,z", getenv("DM_MOTION_AXES"));
-    if ((e = getenv("DM_MOTION_ACC_SIGN")) && atof(e) < 0) g_motion_map.acc_sign = -1;
-    if ((e = getenv("DM_MOTION_GAIN"))) g_motion_gain = (float)atof(e);
-    if ((e = getenv("DM_MOTION_SENS")) && atof(e) > 0) atomic_store(&g_motion_sens, (float)atof(e));
-    if ((e = getenv("DM_MOTION_DEADZONE")) && atof(e) >= 0) g_motion_dz = (float)(atof(e) * M_PI / 180);   // degrees / s
+    const char *e = dm_env("DM_MOTION"); g_motion_off = e && !atoi(e);
+    if (!motion_map_parse(&g_motion_map, dm_env("DM_MOTION_AXES"))) LOG("[hid] DM_MOTION_AXES='%s' is not like \"x,-z,y\": using x,y,z", dm_env("DM_MOTION_AXES"));
+    if ((e = dm_env("DM_MOTION_ACC_SIGN")) && atof(e) < 0) g_motion_map.acc_sign = -1;
+    if ((e = dm_env("DM_MOTION_GAIN"))) g_motion_gain = (float)atof(e);
+    if ((e = dm_env("DM_MOTION_SENS")) && atof(e) > 0) atomic_store(&g_motion_sens, (float)atof(e));
+    if ((e = dm_env("DM_MOTION_DEADZONE")) && atof(e) >= 0) g_motion_dz = (float)(atof(e) * M_PI / 180);   // degrees / s
     g_motion_log = (e = getenv("DM_MOTION_LOG")) && atoi(e);
-    e = getenv("DM_PHONE_MOTION"); g_phone_mode = !e || !strcmp(e, "auto") ? -1 : !!atoi(e);
+    e = dm_env("DM_PHONE_MOTION"); g_phone_mode = !e || !strcmp(e, "auto") ? -1 : !!atoi(e);
 }
 static void motion_set(int p, const float acc[3], const float rot[3], int source, uint64_t sample_ns) {
     if (p < 0 || p >= DM_PLAYERS || (source == 1 && p)) return;

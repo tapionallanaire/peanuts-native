@@ -11,6 +11,7 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vk_android.h"
+#include "../../host/dm_gate.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,7 +33,33 @@ static pthread_mutex_t g_emu = PTHREAD_MUTEX_INITIALIZER;
 static struct { char key[64]; char val[256]; } g_pend[NOVR];   // queued by the control thread, applied at the frame boundary
 static int g_npend;
 static _Atomic int g_pending; static _Atomic uint64_t g_pend_frame;
+enum { NAUTO = 32 };
+static char g_auto_keys[NAUTO][64];   // active [auto] driver keys (vka_dev.c): step 3 beats step 4 [gate]
+static int g_nauto;
 uint64_t vka_frame(void);
+
+void vka_auto_set(const char *const *keys, int n) {
+    pthread_mutex_lock(&g_emu);
+    g_nauto = 0;
+    for (int i = 0; i < n && g_nauto < NAUTO; i++) {
+        if (keys[i] && *keys[i]) {
+            snprintf(g_auto_keys[g_nauto], sizeof g_auto_keys[0], "%s", keys[i]);
+            g_nauto++;
+        }
+    }
+    pthread_mutex_unlock(&g_emu);
+    if (n > 0) atomic_fetch_add(&vka_env_gen, 1);
+}
+int vka_auto_active(const char *key) {
+    if (!key || !*key) return 0;
+    pthread_mutex_lock(&g_emu);
+    int hit = 0;
+    for (int i = 0; i < g_nauto; i++) {
+        if (!strcmp(g_auto_keys[i], key)) { hit = 1; break; }
+    }
+    pthread_mutex_unlock(&g_emu);
+    return hit;
+}
 
 static const char *ovr_find(const char *key, int *found) {   // under g_emu
     for (int i = 0; i < g_novr; i++) if (!strcmp(g_ovr[i].key, key)) { *found = 1; return g_ovr[i].set ? g_ovr[i].val : NULL; }
@@ -49,7 +76,14 @@ static int str_get(const char *key, char *out, size_t n) {   // 1 = set (out hol
 int vka_env_str(const char *key, char *out, size_t n) { return str_get(key, out, n); }
 double vka_env_slow(vka_envc *c, const char *key, double def) {
     uint32_t g = atomic_load(&vka_env_gen);   // before the value: a change applied meanwhile makes the next call read again
-    char b[256]; double v = str_get(key, b, sizeof b) ? strtod(b, NULL) : def;
+    char b[256]; double v;
+    if (str_get(key, b, sizeof b)) {
+        v = strtod(b, NULL);
+    } else {
+        // Step 3 ([auto] driver rule) beats Step 4 ([gate] baseline/hold) which beats Step 5 (call-site def)
+        const char *gv = vka_auto_active(key) ? NULL : dm_gate_str(key);
+        v = gv ? strtod(gv, NULL) : def;
+    }
     // Refresh the cache only to a newer generation, one thread at a time (gen UINT32_MAX while v is written: readers take this slow path meanwhile); a thread whose g is
     // older than the cache's, or that loses the race, returns its value uncached
     uint32_t cur = atomic_load_explicit(&c->gen, memory_order_relaxed);
