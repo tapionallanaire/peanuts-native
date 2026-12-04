@@ -17,6 +17,16 @@ The test app with this profile only (`-PnxGames=010006E0230AC000`, generic host)
 
 **Sound.** The game opens one 6-channel AudioOut; it plays through a 48 kHz stereo AAudio stream (burst 144 frames). The Turnip run logged 40 underruns in about 920,000 device callbacks (159 ms of zero padding in 30 minutes), the Qualcomm run 3. Recordings of a field battle and of a voiced skit on both drivers (screen and device audio together) show continuous audio with no gap over 50 ms, no drift between the audio and video clocks over 60 s, and each voice line starting within 0.1 s of its subtitle (one line 0.45 s ahead of its subtitle on both drivers, so the game's own timing). No `sound ... ms ahead` or tempo lines: the host keeps no such count for this game. Nobody listened on the device: crackle by ear is not checked.
 
+**Push descriptors on Qualcomm's driver before 512.800.** On the Odin 2's Qualcomm driver (512.676), with push descriptors on, a new game draws Reid's field sprite in the second forest road scene of the opening (where he says "Huh?") with tiles of the font atlas and the UI icon atlas, in place of the sprite and at its size, for the whole scene. The scene before it and the one after it draw him right, and Turnip 27.0.0-R2 draws the same scene right. Same scene, same driver, same presses, only the switch changed:
+
+| Switches | Reid's sprite |
+|---|---|
+| defaults (push descriptors on, `DM_VK_PUSH_DELTA=1` from the driver rule) | font and UI atlas tiles, twice (the second time with the game's pipeline cache deleted first) |
+| `DM_VK_PUSH_DELTA=0` | font and UI atlas tiles |
+| `DM_VK_PUSH_DESC=0` | drawn right |
+
+So the image a sprite draw samples goes wrong when its descriptors are pushed on that driver, whether or not the push is partial. The profile asks for `push_desc_qcom_old off` (draw and compute layouts without push descriptors on Qualcomm before 512.800 only), as [Hollow Knight: Silksong](../010013C00E930000/README.md), [Sea of Stars](../01008C0016544000/README.md) and [TRIANGLE STRATEGY](../0100CC80140F8000/README.md) do for their own artefacts on that driver. Turnip and Qualcomm 512.800 and later keep push descriptors.
+
 **Input.** The run went through the host's control file (`DM_CTL`) with a screenshot before each step, not the Odin 2's own controls.
 
 ## Builds
