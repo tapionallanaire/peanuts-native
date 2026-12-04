@@ -2512,6 +2512,10 @@ static _Atomic int g_fs_k;   // the hold presentation follows (0 = not decided y
 // display the game no longer asks for interval 2, and the audio follower (peanuts.c pn_as_frame) took 60 while Red Dead Redemption ran at the in-game panel's 30
 __attribute__((weak)) int dm_fpslocker_rate(void) { return 0; }   // hle_fpslock.c; graphics unit tests have no host
 int nvn_game_fps(void) { int c = fps_present_cap(); if (c) return c == 30 && atomic_load(&g_fs_k) == 1 && fstep_on() ? 60 : c; int r = g_display_mode ? dm_fpslocker_rate() : 0; if (r > 0 && r < 60) return r; uint64_t s = atomic_load(&g_itv2_since); return g_hz > 0 && !g_display_mode && s && now_ns() - s >= 1000000000ull ? 30 : 60; }
+// PEANUTS: whether the game keeps its own clock, not its frames, for the audio follower (peanuts.c, peanuts_audiosync.c pn_as_frame): present_interval display is only for
+// games whose logic does not count frames (dm/games/README.md), and reviewed FPSLocker rows set the rate without a present cap. Frames per second / the rate is then the
+// frame rate, not the game's pace: Red Dead Redemption steps by measured time (TIME::Update, its README), and at 51 fps under the 60 cap the follower read 0.86
+int nvn_game_clock_own(void) { return !fps_present_cap() && g_display_mode && dm_fpslocker_rate() > 0; }
 static void present_cfg(const win_t *o) {
     if (g_hz >= 0) return;
     // The interval mode comes from the game profile (present_interval, default game): whether frames follow the present interval the game sets depends on whether the game's logic counts frames, which differs per game. Environment variables override it, and can override the fixed 60 Hz.

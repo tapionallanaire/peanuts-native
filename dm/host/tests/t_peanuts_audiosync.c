@@ -4,6 +4,7 @@
 // 2. A tempo of 1 on noise: the output is the input, sample for sample.
 // 3. The automatic mode in real time (about 8 s): a game at 0.85 of its pace keeps the sound within 1 % until two resyncs, then the sound follows the game's pace
 //    and <DM_TEMP>/audio_follow is written; the next start follows from the start; a game at its full pace is not taken for one that resyncs.
+// 4. PEANUTS: a game on its own clock (frame rate 0) presenting 0.86 of its rate: the sound keeps real time, no lead.
 #include "../../peanuts/peanuts_audiosync.c"
 #include <stdio.h>
 #include <unistd.h>
@@ -33,13 +34,13 @@ static void sine(double tempo, double hz, int frames, double *len, double *freq,
     unsetenv("PN_AUDIO_FOLLOW");
 }
 
-// Frames presented at `pace` of 60 fps against real time, the renderer called every 5 ms (sleeping)
-static uint64_t g_t0, g_shown;
+// Frames presented at `pace` of 60 fps against real time, the renderer called every 5 ms (sleeping); each reported with frame rate g_fps (0: a game on its own clock)
+static uint64_t g_t0, g_shown; static int g_fps = 60;
 static void play(int frames, double pace) {
     for (int f = 0; f < frames; f++) {
         uint64_t want = (uint64_t)((mono_ns() - g_t0) / 1e9 * 60 * pace);
         if (want < g_shown) g_shown = want;
-        while (g_shown < want) { pn_as_frame(mono_ns(), 60); g_shown++; }
+        while (g_shown < want) { pn_as_frame(mono_ns(), g_fps); g_shown++; }
         int16_t buf[2048] = {0};
         pn_audio_follow(0, buf, 240, 1024);
         struct timespec ts = {0, 5000000}; nanosleep(&ts, 0);
@@ -106,6 +107,13 @@ int main(void) {
     check(pn_as_ratio() > 0.95 && pn_as_ratio() <= 1.05, what);
     unsetenv("PN_AUDIO_FOLLOW");
     rmdir(dir);
+
+    // PEANUTS: a game on its own clock (present_interval display with reviewed FPSLocker rows, hle_nvn.c nvn_game_clock_own: Red Dead Redemption steps by measured
+    // time) presenting 0.86 of its 60 fps cap: its frames are not its pace, so the sound keeps real time with no lead (counted at 60 it held 0.99 and a lead up to 0.4 s)
+    g_fps = 0; start(0.86); play(500, 0.86);
+    snprintf(what, sizeof what, "a game on its own clock at 0.86 of its frame rate: tempo %.3f (want 1), lead %.0f ms (want 0)", pn_as_ratio(), g_e / 1e6);
+    check(pn_as_ratio() == 1.0 && g_e == 0, what);
+    g_fps = 60;
 
     printf("%s\n", g_fail ? "FAILED" : "all passed");
     return g_fail != 0;

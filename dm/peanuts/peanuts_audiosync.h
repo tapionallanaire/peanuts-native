@@ -13,7 +13,8 @@
 #pragma once
 #include <stdint.h>
 
-// One presented game frame (present thread, from peanuts_tick); fps is the game's own frame rate (60, or 30 for a game on present interval 2)
+// One presented game frame (present thread, from peanuts_tick); fps is the game's own frame rate (60, or 30 for a game on present interval 2), or 0 for a game
+// whose clock is its own, not its frames (PEANUTS: nothing counted, the sound keeps real time)
 void pn_as_frame(uint64_t now_ns, int fps);
 // The render thread of renderer `index`: `n` stereo int16 frames of the renderer's 48 kHz output in buf, replaced by what to play now, at the game's pace (at
 // most `cap` frames; 0 while the stretch fills its look-ahead). Returns the number of frames now in buf
