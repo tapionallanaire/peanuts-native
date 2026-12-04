@@ -470,6 +470,9 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
         (k->patch_points && (mesh || sh[3]->e->stage != DMSH_VK_STAGE_TCS || sh[4]->e->stage != DMSH_VK_STAGE_TES))) return 0;
     int last_pre = -1;
     for (int i = 0; i < nord - 1; i++) if (sh[order[i]]) last_pre = order[i];
+    // PEANUTS: DM_VK_DEPTH_ONLY_SCRATCH (vka_zonly.h): a pass with a depth or stencil target and no colour target has a scratch colour target in slot 0 on Qualcomm's driver
+    // before 512.800 (vka_draw.c rp_begin makes the same test on the pass); zk: the pixel shader discards or writes its depth, so it writes the scratch (below)
+    int zs = vka_zscratch_on() && vka_zonly_scratch(k->ncolor, k->cfmt, k->dfmt, k->sfmt), zk = 0;
     P->gl_true = VK_TRUE; P->me = (VkSpecializationMapEntry){DMSH_VK_SPEC_GL_DEPTH, 0, sizeof(VkBool32)}; P->spec = (VkSpecializationInfo){1, &P->me, sizeof P->gl_true, &P->gl_true};
     P->afunc = k->alpha_func; P->ae = (VkSpecializationMapEntry){DMSH_VK_SPEC_ALPHA_FUNC, 0, sizeof(uint32_t)};   // the alpha test's function on an F_ALPHA_TEST pixel shader
     P->aspec = (VkSpecializationInfo){1, &P->ae, sizeof P->afunc, &P->afunc};
@@ -484,6 +487,7 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
         VkShaderModule mod = order[i] == 0 && (k->vin_u | k->vin_s) ? vka_shader_vin_module(s, k->vin_u, k->vin_s) : order[i] == 2 && k->gs_fx ? vka_shader_gs_module(s)
                            : fs && k->fs_variant == VKA_FS_RETYPE ? (fu | fsm ? vka_shader_fout_module(s, fu, fsm) : vka_shader_module(s, DMSH_VK_MOD_BASE))
                            : vka_shader_module(s, variant); // PEANUTS (PR #164)
+        if (fs && zs && mod && mod == vka_shader_module(s, variant)) { VkShaderModule z = vka_shader_zout_module(s, variant, &zk); if (z) mod = z; }   // PEANUTS: DM_VK_DEPTH_ONLY_SCRATCH: with an output at location 0 when it has none
         if (!mod && order[i] == 2 && k->gs_fx) mod = vka_shader_module(s, DMSH_VK_MOD_BASE);   // no module with the claim (logged): the shader as it is
         if (mod && order[i] == 2 && sh[1]) {   // the pixel shader's inputs the geometry shader does not write, added (vka_shader_gs_link_module); none: the module above
             VkShaderModule lm = vka_shader_gs_link_module(s, sh[0], sh[1], k->gs_fx && mod == vka_shader_gs_module(s));
@@ -558,7 +562,11 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
             else if (!w && atomic_fetch_add(&nn, 1) < 4) VLOG("depth-only blend: pixel shader %016llx writes no colour and has no fixed-point target it writes: drawn as asked", (unsigned long long)sh[1]->key);
         }
     }
-    P->bs = (VkPipelineColorBlendStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .logicOpEnable = k->logic_en, .logicOp = (VkLogicOp)k->logic_op, .attachmentCount = k->ncolor, .pAttachments = P->cb};
+    // PEANUTS: DM_VK_DEPTH_ONLY_SCRATCH: slot 0 is the scratch R8 target (P->cf below); a pixel shader that discards or writes its depth writes it (its content is never read), the
+    // others leave it masked as the game's draw writes no colour. The fragment output library is keyed on P->cf and P->cb (gpl_link fokey)
+    int nc = zs && !k->ncolor ? 1 : k->ncolor;
+    if (zs) P->cb[0] = (VkPipelineColorBlendAttachmentState){.colorWriteMask = zk ? 0xf : 0};
+    P->bs = (VkPipelineColorBlendStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .logicOpEnable = k->logic_en, .logicOp = (VkLogicOp)k->logic_op, .attachmentCount = (uint32_t)nc, .pAttachments = P->cb};   // PEANUTS: nc
     static const VkDynamicState base[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_CULL_MODE, VK_DYNAMIC_STATE_FRONT_FACE,
         VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY, VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE, VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE, VK_DYNAMIC_STATE_DEPTH_COMPARE_OP, VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE,
         VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE, VK_DYNAMIC_STATE_STENCIL_OP, VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK, VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_STENCIL_REFERENCE,
@@ -571,14 +579,15 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
     if (V.fb_loop) P->dyn[nd++] = VK_DYNAMIC_STATE_ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT;   // PEANUTS: set at each draw (vka_draw.c: a draw sampling its own attachment)
     P->dy = (VkPipelineDynamicStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = nd, .pDynamicStates = P->dyn};
     for (int i = 0; i < k->ncolor; i++) P->cf[i] = (VkFormat)k->cfmt[i];
-    P->ri = (VkPipelineRenderingCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = k->ncolor, .pColorAttachmentFormats = P->cf,
+    if (zs) P->cf[0] = VK_FORMAT_R8_UNORM;   // PEANUTS: DM_VK_DEPTH_ONLY_SCRATCH
+    P->ri = (VkPipelineRenderingCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = (uint32_t)nc, .pColorAttachmentFormats = P->cf,   // PEANUTS: nc
                                             .depthAttachmentFormat = (VkFormat)k->dfmt, .stencilAttachmentFormat = (VkFormat)k->sfmt};
     P->mesh = mesh;
     P->ci = (VkGraphicsPipelineCreateInfo){VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = vka_classic_rp() ? P->ri.pNext : &P->ri, .stageCount = P->ns, .pStages = P->ss, .pVertexInputState = mesh ? NULL : &P->vi,
         .pInputAssemblyState = mesh ? NULL : &P->ia,
         .pTessellationState = k->patch_points ? &P->ts : NULL, .pViewportState = &P->vp, .pRasterizationState = &P->rs, .pMultisampleState = &P->ms, .pDepthStencilState = &P->ds, .pColorBlendState = &P->bs,
         .pDynamicState = &P->dy, .layout = lay->layout};
-    if (vka_classic_rp()) { P->ci.renderPass = vka_rp_compat(P->cf, k->ncolor, (VkFormat)k->dfmt, (VkFormat)k->sfmt, k->samples); P->ci.subpass = 0; }   // DM_VK_CLASSIC_RP
+    if (vka_classic_rp()) { P->ci.renderPass = vka_rp_compat(P->cf, (uint32_t)nc, (VkFormat)k->dfmt, (VkFormat)k->sfmt, k->samples); P->ci.subpass = 0; }   // DM_VK_CLASSIC_RP; PEANUTS: nc
     P->set0 = lay->set0;
     return 1;
 }
@@ -941,10 +950,10 @@ static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int mode) {   // PEANUT
     }
     if (mode == GPL_SHADERS) return GPL_YES;   // PEANUTS
     {   fokey key; memset(&key, 0, sizeof key);
-        memcpy(key.cfmt, k->cfmt, sizeof key.cfmt); key.dfmt = k->dfmt; key.sfmt = k->sfmt; key.ncolor = k->ncolor; key.samples = (uint8_t)P->ms.rasterizationSamples; key.a2c = k->a2c;
+        memcpy(key.cfmt, P->cf, sizeof key.cfmt); key.dfmt = k->dfmt; key.sfmt = k->sfmt; key.ncolor = (uint8_t)P->ri.colorAttachmentCount; key.samples = (uint8_t)P->ms.rasterizationSamples; key.a2c = k->a2c;   // PEANUTS: P->cf and its count (DM_VK_DEPTH_ONLY_SCRATCH's slot)
         key.logic_en = k->logic_en; key.logic_op = k->logic_op; key.vin_static = (uint8_t)k->vin_static;
         // PEANUTS: the blend state as P->cb has it, not k->att: DM_VK_DEPTH_ONLY_BLEND (pstate_fill) edits it by the pixel shader, which this key does not hold
-        for (int i = 0; i < k->ncolor && i < 8; i++) { const VkPipelineColorBlendAttachmentState *c = &P->cb[i];
+        for (uint32_t i = 0; i < P->ri.colorAttachmentCount && i < 8; i++) { const VkPipelineColorBlendAttachmentState *c = &P->cb[i];   // PEANUTS: (the scratch slot's mask)
             key.att[i][0] = (uint8_t)c->blendEnable; key.att[i][1] = (uint8_t)c->srcColorBlendFactor; key.att[i][2] = (uint8_t)c->dstColorBlendFactor; key.att[i][3] = (uint8_t)c->colorBlendOp;
             key.att[i][4] = (uint8_t)c->srcAlphaBlendFactor; key.att[i][5] = (uint8_t)c->dstAlphaBlendFactor; key.att[i][6] = (uint8_t)c->alphaBlendOp; key.att[i][7] = (uint8_t)c->colorWriteMask; }
         VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &P->ri, .pMultisampleState = &P->ms, .pColorBlendState = &P->bs, .pDynamicState = &dy[L_FO],

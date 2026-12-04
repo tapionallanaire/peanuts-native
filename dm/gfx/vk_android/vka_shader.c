@@ -11,6 +11,7 @@
 #include "../nvn/dmsh_chain.h"
 #include "../nvn/dmsh_chain_vk.h"
 #include "game_profile.h"
+#include "vka_zonly.h"   // PEANUTS: DM_VK_DEPTH_ONLY_SCRATCH (vka_shader_zout_module)
 #include "vka_spvpatch.h"
 #include "vka_tess.h"   // PEANUTS: per-TES guest domain agreement with this library's translator.
 #include "plat/plat.h"
@@ -834,6 +835,36 @@ VkShaderModule vka_shader_fout_module(vka_shader *s, uint32_t umask, uint32_t sm
     pthread_mutex_unlock(&g_mu);
     return mod;
 }
+// PEANUTS begin: DM_VK_DEPTH_ONLY_SCRATCH (vka_zonly.h). A pixel shader drawn into a pass whose only colour target is the scratch one: whether it discards or writes its
+// depth (*kills, from the library module's words, once per shader), and then the module of that variant with an output at location 0 written 0 (vka_zonly_spv_out),
+// made once per variant and kept for the process. VK_NULL_HANDLE: it needs none (no discard, or an output at location 0 of its own), or it was not made (logged)
+VkShaderModule vka_shader_zout_module(vka_shader *s, int variant, int *kills) {
+    *kills = 0;
+    if (variant < 0 || variant >= VKA_MOD_TERRAIN_NORMAL) return VK_NULL_HANDLE;   // (the terrain variant is a Turnip one)
+    pthread_mutex_lock(&g_mu); VkShaderModule have = s->zout[variant]; int zk = s->zkill, none = s->znone >> variant & 1; pthread_mutex_unlock(&g_mu);
+    if (zk == 2 || (zk == 1 && (have || none))) { *kills = zk == 1; return have; }
+    const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, variant);
+    char err[256] = ""; size_t nb = 0; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL;
+    if (!w) return VK_NULL_HANDLE;
+    prep_words(s->e, s->key, &w, &nb);
+    int k = vka_zonly_spv_kills(w, nb / 4);
+    size_t on = 0; uint32_t *o = k ? vka_zonly_spv_out(w, nb / 4, &on) : NULL;
+    VkShaderModule mod = VK_NULL_HANDLE;
+    if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
+             VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod);
+             if (r) { mod = VK_NULL_HANDLE; static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("pixel shader %016llx: module with a scratch colour output not made (vkCreateShaderModule %d): drawn without it", (unsigned long long)s->key, r); }
+             else { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("depth-only scratch: pixel shader %016llx discards or writes depth and has no colour output: one added at location 0 (DM_VK_DEPTH_ONLY_SCRATCH)", (unsigned long long)s->key); } }
+    free(w); free(o);
+    *kills = k;
+    pthread_mutex_lock(&g_mu);
+    s->zkill = k ? 1 : 2;
+    if (!mod) s->znone |= (uint8_t)(1u << variant);
+    else if (s->zout[variant]) { VkShaderModule had = s->zout[variant]; pthread_mutex_unlock(&g_mu); vk.vkDestroyShaderModule(V.dev, mod, NULL); return had; }
+    else s->zout[variant] = mod;
+    pthread_mutex_unlock(&g_mu);
+    return mod;
+}
+// PEANUTS end
 // A compute module with the float storage images at bindings of umask / smask retyped as uint / int images (vka_spvpatch.c vka_spv_img_retype), for integer textures bound
 // there: made once per pair of masks from the module the pipeline would use (cs_variant, as vka_shader_cs_module). VK_NULL_HANDLE when it cannot be made (logged): the caller
 // keeps the base pipeline, whose bound views read the bits as floats (vka_tex.c class_twin)

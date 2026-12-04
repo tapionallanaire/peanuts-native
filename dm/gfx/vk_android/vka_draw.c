@@ -23,6 +23,7 @@ static void fbl_pass_begin(void);   // PEANUTS: feedback loops (below, beside DY
 #include "vka_wbfollow.h"
 #include "vka_bindprog.h"   // PEANUTS: the stages a BindProgram record replaces (vka_state_op)
 #include "vka_csalias.h"   // PEANUTS: cross-format compute storage image aliasing
+#include "vka_zonly.h"   // PEANUTS: DM_VK_DEPTH_ONLY_SCRATCH (zs_attach)
 #include "vka_dloop.h"   // PEANUTS: depth feedback loop keep-pass decision
 #include "vka_spvpatch.h"   // PEANUTS: VKA_VIN_CVT (vin_build)
 #include <math.h>
@@ -562,6 +563,39 @@ static VkImageView zrt_attach(const p_set_rt *rt, int i, vka_img *im, const vka_
     return v;
 }
 // PEANUTS end
+// PEANUTS begin: DM_VK_DEPTH_ONLY_SCRATCH (vka_zonly.h). On Qualcomm's driver before 512.800 a pass with a depth or stencil target and no colour target gets a scratch R8
+// colour target in slot 0, so a pixel shader that discards writes colour and gets its right inputs (pipelines: vka_pso.c pstate_fill). One texture of the replay's own
+// per size, layer count and sample count, kept for the run; never loaded or stored (its content is never read). Off with DM_VK_DEPTH_ONLY_SCRATCH=0 (restart)
+int vka_zscratch_on(void) {
+    static int on = -1;
+    if (on < 0 && V.dev) { on = VKA_ENV("DM_VK_DEPTH_ONLY_SCRATCH", V.qcom_old) != 0; if (on) VLOG("depth-only scratch: passes with no colour target get a scratch R8 colour target (DM_VK_DEPTH_ONLY_SCRATCH)"); }
+    return on > 0;
+}
+typedef struct zs_shape { struct zs_shape *next; uint32_t w, h, nl, samples; tex_t t; } zs_shape;
+static zs_shape *g_zs_shapes;   // (the recording thread only)
+static VkImageView zs_attach(uint32_t w, uint32_t h, uint32_t nl, uint32_t samples, vka_img **imp) {
+    zs_shape *z = g_zs_shapes;
+    while (z && !(z->w == w && z->h == h && z->nl == nl && z->samples == samples)) z = z->next;
+    if (!z) {
+        if (!(z = calloc(1, sizeof *z))) return VK_NULL_HANDLE;
+        z->w = w; z->h = h; z->nl = nl; z->samples = samples;
+        tex_t *t = &z->t;
+        t->d.target = samples > 1 ? (nl > 1 ? NVN_TEXTURE_TARGET_2D_MULTISAMPLE_ARRAY : NVN_TEXTURE_TARGET_2D_MULTISAMPLE) : nl > 1 ? NVN_TEXTURE_TARGET_2D_ARRAY : NVN_TEXTURE_TARGET_2D;
+        t->d.format = NVN_FORMAT_R8; t->d.width = w; t->d.height = h; t->d.depth = nl; t->d.levels = 1; t->d.samples = samples > 1 ? (int)samples : 0;
+        nvn_tex_layout(&t->d, &t->L); t->serial = nvn_new_serial();
+        z->next = g_zs_shapes; g_zs_shapes = z;
+        VLOG("depth-only scratch: an R8 colour target of %ux%u x%u, %u samples (serial %llu)", w, h, nl, samples, (unsigned long long)t->serial);
+    }
+    vka_img *im = vka_tex_get(&z->t, g_cb);   // (looked up each time: the image may have been let go and made again)
+    if (!im || !(im->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) || im->f.vk != VK_FORMAT_R8_UNORM || im->w != w || im->h != h || im->samples != (samples ? samples : 1)) {
+        VRED_ONCE("depth-only scratch: no R8 colour target of %ux%u x%u, %u samples: a depth-only pass drawn without it, against pipelines made with it", w, h, nl, samples);
+        return VK_NULL_HANDLE;
+    }
+    vka_tex_own(im, g_cb);
+    *imp = im;
+    return vka_view(im, VK_FORMAT_R8_UNORM, nl > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, nl, NULL);
+}
+// PEANUTS end
 static void bcrt_flush(void) {   // the shadows' blocks into their textures (after the pass's barrier)
     if (!R.nbc) return;
     for (int k = 0; k < R.nbc; k++) {
@@ -709,6 +743,15 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
             }
         } else if (im) VRED_ONCE("depth target (format %#x) cannot be a Vulkan depth attachment: drawn without depth", rt->depth->d.format);
     }
+    // PEANUTS: DM_VK_DEPTH_ONLY_SCRATCH (zs_attach): no colour target and a depth or stencil one: the scratch R8 target in slot 0 (R.cf and R.ncolor stay the game's,
+    // so the pipeline keys do too; pstate_fill makes the same test on them). nca: the colour attachments the pass begins with
+    uint32_t nca = (uint32_t)n;
+    if (w != UINT32_MAX && vka_zscratch_on() && vka_zonly_scratch(n, (const uint32_t *)R.cf, R.df, R.sf)) {
+        vka_img *zi = NULL; VkImageView zv = zs_attach(w, h, layers, samples ? samples : 1, &zi);
+        if (zv) { ca[0] = (VkRenderingAttachmentInfo){VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = zv, .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                                       .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE};
+                  s_im[0] = zi; s_lv[0] = 0; s_nl[0] = layers; if (!nca) nca = 1; }
+    }
     if (w == UINT32_MAX) {   // no attachment at all (rasterizer discard, or targets Vulkan cannot take): the viewport's size, for side effects
         if (!d->has_vp) { VRED_ONCE("a draw with no render target and no viewport: skipped"); return 0; }
         w = (uint32_t)fabsf(d->vp[0][2]); h = (uint32_t)fabsf(d->vp[0][3]); if (!w) w = 1; if (!h) h = 1; layers = 1;
@@ -750,7 +793,7 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
     #undef WHOLE
     vka_tex_feedback(fb_im, fb_lv, nfb);
     fbl_pass_begin();   // PEANUTS: the feedback loop state set again at the pass's first draw: Turnip takes a pass out of tile memory when the state is set inside it
-    VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = R.area, .layerCount = layers, .colorAttachmentCount = (uint32_t)n, .pColorAttachments = ca,
+    VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = R.area, .layerCount = layers, .colorAttachmentCount = nca, .pColorAttachments = ca,   // PEANUTS: nca
                           .pDepthAttachment = dp, .pStencilAttachment = sp};
     if (vka_gp_active) {   // DM_VK_GPUPROF: what the pass is, for the step it ends
         char b[96]; size_t bn = (size_t)snprintf(b, sizeof b, "%ux%ux%u", w, h, layers);
@@ -762,11 +805,11 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
     if (vka_classic_rp()) {   // DM_VK_CLASSIC_RP: the same pass as a VkRenderPass with an imageless framebuffer
         rpkey k; memset(&k, 0, sizeof k); fbkey fk; memset(&fk, 0, sizeof fk);
         VkImageView views[9]; VkClearValue cv[9]; uint32_t na = 0;
-        k.n = (uint32_t)n; k.samples = R.samples;
-        for (int i = 0; i < n; i++) {
+        k.n = nca; k.samples = R.samples;   // PEANUTS: nca
+        for (int i = 0; i < (int)nca; i++) {
             if (!ca[i].imageView) { k.cf[i] = VK_FORMAT_UNDEFINED; continue; }
-            k.cf[i] = R.cf[i]; if (ca[i].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) k.clear |= 1u << i;
-            fk.a[na] = fb_att(s_im[i], s_lv[i], s_nl[i], R.cf[i]); views[na] = ca[i].imageView; cv[na++] = ca[i].clearValue;
+            k.cf[i] = R.cf[i] ? R.cf[i] : VK_FORMAT_R8_UNORM; if (ca[i].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) k.clear |= 1u << i;   // PEANUTS: (the scratch target: R.cf stays the game's)
+            fk.a[na] = fb_att(s_im[i], s_lv[i], s_nl[i], k.cf[i]); views[na] = ca[i].imageView; cv[na++] = ca[i].clearValue;
         }
         if (dp || sp) {
             k.ds = R.df ? R.df : R.sf; k.d = dp != NULL; k.s = sp != NULL;

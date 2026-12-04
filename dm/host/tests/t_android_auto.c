@@ -11,6 +11,11 @@ static const char *val(const vka_auto_rule *r, int n, const char *key) {
     for (int i = 0; i < n; i++) if (!strcmp(r[i].key, key)) return r[i].val;
     return NULL;
 }
+// PEANUTS: r without key's rule (the others in their order), its new count: the totals checked after it are those of the other rules (DM_VK_DEPTH_ONLY_SCRATCH)
+static int without(vka_auto_rule *r, int n, const char *key) {
+    for (int i = 0; i < n; i++) if (!strcmp(r[i].key, key)) { for (int j = i + 1; j < n; j++) r[j - 1] = r[j]; return n - 1; }
+    return n;
+}
 
 int main(void) {
     vka_auto_rule r[16]; int n;
@@ -30,6 +35,7 @@ int main(void) {
     CHECK(!val(r, n, "DM_VK_MESH") && !val(r, n, "DM_VK_GS_FILL") && !val(r, n, "DM_VK_ONE_LANE") && !val(r, n, "DM_VK_OQ_SPLIT_PASS") && !val(r, n, "DM_VK_PREWARM") && !val(r, n, "DM_VK_DYN_FILTER"),   // PEANUTS(upstream-candidate)
           "Turnip: no Qualcomm rule");
     CHECK(!val(r, n, "DM_VK_DEPTH_ONLY_BLEND"), "Turnip: draws that write no colour drawn as asked");   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND
+    CHECK(!val(r, n, "DM_VK_DEPTH_ONLY_SCRATCH"), "Turnip: depth-only passes drawn as asked");   // PEANUTS: DM_VK_DEPTH_ONLY_SCRATCH
     CHECK((v = val(r, n, "DM_VK_PUSH_DELTA")) && !strcmp(v, "1"), "Turnip: partial pushes");   // PEANUTS: #503
     CHECK(!val(r, n, "DM_VK_PUSH_DESC"), "Turnip: push descriptors stay on with the profile's push_desc_qcom_old off");   // PEANUTS
     CHECK(n == 9, "Turnip: 9 rules, got %d", n);   // PEANUTS: 9 (DM_VK_QUAD_SHFL, DM_VK_CS_WARM, DM_VK_PUSH_DELTA)
@@ -39,6 +45,7 @@ int main(void) {
     CHECK((v = val(r, n, "DM_VK_MESH")) && !strcmp(v, "0"), "Qualcomm: mesh extension off");
     CHECK((v = val(r, n, "DM_VK_GS_FILL")) && !strcmp(v, "1"), "Qualcomm: GS fill");
     CHECK(!val(r, n, "DM_VK_DEPTH_ONLY_BLEND"), "Qualcomm 512.800 or later: draws that write no colour drawn as asked");   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND before 512.800 only
+    CHECK(!val(r, n, "DM_VK_DEPTH_ONLY_SCRATCH"), "Qualcomm 512.800 or later: depth-only passes drawn as asked");   // PEANUTS: DM_VK_DEPTH_ONLY_SCRATCH before 512.800 only
     CHECK((v = val(r, n, "DM_VK_ONE_LANE")) && !strcmp(v, "1"), "Qualcomm: profile's one-lane shaders");
     CHECK((v = val(r, n, "DM_VK_OQ_SPLIT_PASS")) && !strcmp(v, "1"), "Qualcomm: profile's occlusion split pass");
     CHECK(!val(r, n, "DM_VK_MESH_PREPASS_SKIP"), "Qualcomm through compute: the prepass cut does not apply");
@@ -59,13 +66,16 @@ int main(void) {
     CHECK((v = val(r, n, "DM_VK_VIN_DYN")) && !strcmp(v, "0"), "old Qualcomm: vertex input dynamic state off");
     CHECK((v = val(r, n, "DM_VK_DYN_FILTER")) && !strcmp(v, "0"), "old Qualcomm: dynamic state filter off");   // PEANUTS(upstream-candidate)
     CHECK((v = val(r, n, "DM_VK_DEPTH_ONLY_BLEND")) && !strcmp(v, "1"), "old Qualcomm: draws that write no colour blend their targets");   // PEANUTS
+    CHECK((v = val(r, n, "DM_VK_DEPTH_ONLY_SCRATCH")) && !strcmp(v, "1"), "old Qualcomm: depth-only passes get a scratch colour target");   // PEANUTS
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .qcom_old = 1, .memu = 1}, r, 16);
+    n = without(r, n, "DM_VK_DEPTH_ONLY_SCRATCH");   // PEANUTS
     CHECK(!val(r, n, "DM_VK_VIN_DYN"), "old Qualcomm without the extension: nothing to turn off");
     // PEANUTS begin: push descriptors off for layouts only with the profile's push_desc_qcom_old off (#888); a profile without it keeps them on, as before the switch
     CHECK(!val(r, n, "DM_VK_PUSH_DESC"), "old Qualcomm, profile without push_desc_qcom_old: push descriptors stay on");
     CHECK(n == 7 && (v = val(r, n, "DM_VK_DEPTH_ONLY_BLEND")) && !strcmp(v, "1"), "old Qualcomm, empty profile: 7 rules with the depth-only blend, got %d", n);   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND (prewarm, dynamic filter, depth-only blend, GS fill, declared image formats off, scaled vertex formats converted, push delta)
     int n0 = n;
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .qcom_old = 1, .memu = 1, .prof_push_desc_off = 1}, r, 16);
+    n = without(r, n, "DM_VK_DEPTH_ONLY_SCRATCH");   // PEANUTS
     CHECK((v = val(r, n, "DM_VK_PUSH_DESC")) && !strcmp(v, "0") && n == n0 + 1, "old Qualcomm, push_desc_qcom_old off: push descriptors off for layouts (%d rules, %d without)", n, n0);
     CHECK(n == 8 && val(r, n, "DM_VK_DEPTH_ONLY_BLEND"), "old Qualcomm, push_desc_qcom_old off: the depth-only blend as well, 8 rules, got %d", n);   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND does not depend on the key
     vka_auto_line(b0, sizeof b0, &r[n - 1], VKA_DRV_QCOM, "");
