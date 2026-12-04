@@ -354,6 +354,8 @@ def diff_findings(base, head):
             bad = [w for ch, w in CHARS.items() if ch in t]
             if bad: (fix if kind == 'code' else warn).append(('text', f'{p}:{n}: {", ".join(bad)} in {kind}: {t.strip()[:120]}'))
 
+    warn += baseline_findings(head, paths, files)
+
     logic = [p for p in paths if p.endswith(('.c', '.h')) and not TESTS.search(p)
              and any(t.strip() and not t.strip().startswith(('//', '/*', '*')) for _, t in files[p][1])]
     if logic and not any(TESTS.search(p) for p in paths):
@@ -364,6 +366,48 @@ def diff_findings(base, head):
         warn.append(('docs', 'docs entry missing: the game note (dm/games/<id>/README.md) or a docs/reference/*.md entry (Symptom, Cause, Fix, Found on),'
                              ' then dm/tools/docs_symptoms.py'))
     return fix, warn, len(paths)
+
+
+def baseline_findings(head, paths, files):
+    """Non-blocking warnings that steer contributors and agents toward per-game baseline gates."""
+    warn = []
+    raw_getenv_re = re.compile(r'\bgetenv\s*\(\s*"((?:DM|PN)_[A-Z0-9_]+)"')
+    for p in paths:
+        if (p.startswith('dm/host/') and p.endswith('.c') and not TESTS.search(p)
+                and p not in ('dm/host/dm_gate.c',)):
+            for n, t in files[p][1]:
+                s = t.strip()
+                if s.startswith(('//', '/*', '*')): continue
+                m = raw_getenv_re.search(t)
+                if m:
+                    warn.append(('baseline', f'{p}:{n}: raw getenv("{m.group(1)}") in dm/host; use dm_env() so per-game baseline gates and hold rows apply'))
+    # Check docs/env_switches.tsv for existing switch rows whose default/meaning changed without setting epoch
+    if 'docs/env_switches.tsv' in files:
+        removed = {}
+        for t in files['docs/env_switches.tsv'][2]:
+            cols = t.rstrip('\r').split('\t')
+            if len(cols) >= 5 and cols[1] == 'switch': removed[cols[0]] = cols
+        for n, t in files['docs/env_switches.tsv'][1]:
+            cols = t.rstrip('\r').split('\t')
+            if len(cols) >= 5 and cols[1] == 'switch' and cols[0] in removed:
+                old_c = removed[cols[0]]
+                if not cols[2].strip() and cols[4] != old_c[4] and 'default' in (cols[4] + ' ' + old_c[4]).lower():
+                    warn.append(('baseline', f'docs/env_switches.tsv:{n}: switch {cols[0]} updated with empty epoch; if its default changed, set epoch and old_default so older baselines stay on old_default'))
+    # When at least one switch uses an epoch (> 0), nudge touched game.tsv profiles that omit baseline
+    max_epoch = 0
+    if blob_exists(head, 'docs/env_switches.tsv'):
+        for l in git('show', f'{head}:docs/env_switches.tsv').splitlines()[1:]:
+            cols = l.split('\t')
+            if len(cols) >= 3 and cols[2].strip().isdigit():
+                max_epoch = max(max_epoch, int(cols[2].strip()))
+    if max_epoch > 0:
+        for p in paths:
+            if PROFILE_GAME_TSV.match(p):
+                body = git('show', f'{head}:{p}')
+                has_base = any(l.split('\t', 1)[0].strip() == 'baseline' for l in body.splitlines() if l.strip() and not l.lstrip().startswith('#'))
+                if not has_base:
+                    warn.append(('baseline', f'{p}: omits baseline (current max epoch is {max_epoch}); test at epoch {max_epoch} and add "baseline\\t{max_epoch}"'))
+    return warn
 
 
 def over_cap(rev, p):

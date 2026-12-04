@@ -337,6 +337,53 @@ class PrReady(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn('suggested regression check (1 game): Unreal Release (0100ACD0163D0000)', out)
 
+    def test_baseline_guardrail_warnings(self):
+        # 1) Raw getenv("DM_*") in dm/host/*.c warns; dm_env() does not
+        self.write('dm/host/hle_foo.c', 'const char *v = getenv("DM_FOO");\n')
+        self.commit('raw getenv')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertIn('raw getenv("DM_FOO") in dm/host; use dm_env()', out)
+        self.write('dm/host/hle_foo.c', 'const char *v = dm_env("DM_FOO");\n')
+        self.commit('dm_env')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('raw getenv', out)
+        # 2) Changing a switch row mentioning default without epoch warns
+        self.git('checkout', '-q', 'base')
+        self.write('docs/env_switches.tsv', 'name\tclass\tepoch\told_default\tmeaning\nDM_FOO\tswitch\t\t\tdefault 0\n')
+        self.commit('base switch')
+        self.git('checkout', '-q', 'pr')
+        self.git('reset', '--hard', 'base')
+        self.write('docs/env_switches.tsv', 'name\tclass\tepoch\told_default\tmeaning\nDM_FOO\tswitch\t\t\tdefault 1\n')
+        self.commit('ungated default flip')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertIn('switch DM_FOO updated with empty epoch', out)
+        # 3) Setting epoch clears the switch warning, and triggers missing-baseline nudge on profiles without baseline
+        self.write('docs/env_switches.tsv', 'name\tclass\tepoch\told_default\tmeaning\nDM_FOO\tswitch\t1\t0\tdefault 1\n')
+        self.commit('gated default flip')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('updated with empty epoch', out)
+        self.git('checkout', '-q', 'base')
+        self.write('docs/env_switches.tsv', 'name\tclass\tepoch\told_default\tmeaning\nDM_FOO\tswitch\t1\t0\tdefault 1\n')
+        self.commit('base epoch 1')
+        self.git('checkout', '-q', 'pr')
+        self.git('reset', '--hard', 'base')
+        gid = 'dm/games/0100ACD0163D0000'
+        self.write(f'{gid}/README.md', '# Test\n')
+        self.write(f'{gid}/game.tsv', 'name\tTest\n')
+        self.commit('profile without baseline')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertIn('omits baseline (current max epoch is 1)', out)
+        self.write(f'{gid}/game.tsv', 'name\tTest\nbaseline\t1\n')
+        self.commit('profile with baseline')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('omits baseline', out)
+
 
 if __name__ == '__main__':
     unittest.main()

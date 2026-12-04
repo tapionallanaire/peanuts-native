@@ -27,6 +27,23 @@ upstream edit rows are needed for new changes. Leave the `PEANUTS` comments alre
   row without an evidence string that names an actual build and an actual byte comparison — "by inspection" does
   not count as evidence for this file.
 
+## Per-game baselines (gated defaults)
+
+Shared runtime and Vulkan behavior changes must not silently flip defaults for already-working games:
+
+- **Gating a shared default change:** When changing a default in `dm/host/` or `dm/gfx/vk_android/`, add or update a
+  `switch` row in `docs/env_switches.tsv` with the next integer `epoch` and its `old_default`, regenerate the gate
+  table (`python3 dm/tools/env_switches.py --gates-header`), and read the switch through `dm_env()` (`dm/host/dm.h`) or
+  `VKA_ENV()` (`dm/gfx/vk_android/vka_ctl.c`) rather than raw `getenv()`. Precedence is: explicit env override >
+  driver `[auto]` rule > profile `hold` / `baseline < epoch` (`old_default`) > call-site default.
+- **Game profiles (`dm/games/<id>/game.tsv`):** Each profile records the epoch it was tested on with `baseline <N>`
+  (omitted = `0`, keeping pre-epoch `old_default` values). When porting a new game or re-testing an existing one, test
+  at the current max epoch and set `baseline <N>`. If one specific gated switch regresses that title, keep
+  `baseline <N>` and add `hold <SWITCH_NAME>` so only that switch stays on `old_default`.
+- **Before opening or updating a PR:** Run `python3 peanuts/scripts/pr_ready.py --impact` (and `--gates` to see the
+  adoption matrix and gates ready to retire). For translator/shader changes, compare local shader digests with
+  `python3 peanuts/scripts/shader_digest.py compare --json` and pass `--digests <file>` to `pr_ready.py`.
+
 ## Before touching anything
 
 1. Read `PEANUTS.md`'s code map and its latest status entries: know what's already verified and what's open.

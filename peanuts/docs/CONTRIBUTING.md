@@ -50,6 +50,21 @@ The procedure once the chain has moved, in order:
    for the same game. Byte-identical: add a `vk_android_same.tsv` row with the evidence above. Different: no row.
 6. `python3 dm/gfx/tools/vk_android_build.py --check <rebuilt dmsh_vk.lib>` as a sanity gate.
 
+## Per-game baselines and gated defaults
+
+Existing release games stay on the engine behavior they were tested on until they opt in:
+
+- **Changing a shared default:** In `docs/env_switches.tsv`, give the switch the next integer `epoch` and its
+  `old_default`, regenerate `dm_gates.h` (`python3 dm/tools/env_switches.py --gates-header`), and read the switch
+  through `dm_env()` in `dm/host/` or `VKA_ENV()` in `dm/gfx/vk_android/`. Games whose `baseline` is below `epoch`
+  automatically keep `old_default`, while new or updated profiles at `baseline >= epoch` get the new default.
+- **Advancing a profile:** Test the game at the current max epoch and set `baseline <N>` in `dm/games/<id>/game.tsv`.
+  If a single gated switch regresses that game, keep `baseline <N>` and add `hold <SWITCH_NAME>` to pin just that
+  switch to `old_default`.
+- **Impact and retirement checks:** Run `python3 peanuts/scripts/pr_ready.py --impact` before opening a shared-code PR
+  to list affected games and the regression smoke-test shortlist, and `python3 peanuts/scripts/pr_ready.py --gates` to
+  see which gates every active profile has adopted and can be retired.
+
 ## A new-game pull request
 
 A new-game pull request adds one game's profile and nothing else. Read NEW-GAME.md for the steps.
