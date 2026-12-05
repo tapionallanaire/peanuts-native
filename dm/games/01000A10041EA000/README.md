@@ -45,8 +45,7 @@ The NPDM declares 8 MB of system resource and main never sets a heap: the game r
 
 ## Open
 
-- System driver (Qualcomm 676.0 on the Odin 2): the Scaleform menus and HUD draw their text but none of their shapes (frames, borders, button glyphs, the compass), and smoke and some particles show black rectangular blocks. Turnip draws both. No pipeline failed on either driver.
-- System driver: `DM_VK_PUSH_DESC=0` (descriptor sets instead of push descriptors) does not bring the shapes back (title menu, journal and HUD the same), so `push_desc_qcom_old off` is not the fix.
+- System driver (Qualcomm 512.676 on the Odin 2 and the Thor): the Scaleform menus and HUD lost their shapes, alpha-tested surfaces (hair, thatch, planks) showed a blocky checkerboard, bushes drew as white shards and smoke as black blocks. `DM_VK_VIN_SCALED_CVT` brings the shapes back and `DM_VK_DEPTH_ONLY_SCRATCH` the alpha-tested surfaces, bushes and smoke; both are on by `[auto]` for that driver. With both, about 11.5 minutes of Helgen on the Thor at 50.7 fps median (p10 41.9), no pipeline failures; sound about 150 to 200 ms ahead at tempo 0.99, no underruns in play. Turnip draws all of it without either switch.
 - <!-- PEANUTS --> One crash: a segmentation fault on the game's `LibAudioUpdate` thread at `main+0xabd5c8` (called from `main+0xac11bc`), reading through a garbage pointer, 6.5 minutes into a Game owned (30 fps) run after two loads of the same quicksave in that session. Not reproduced, not investigated.
 - Not played past Helgen's keep; the open world was not reached at 60.
 
