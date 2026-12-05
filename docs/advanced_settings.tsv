@@ -523,7 +523,7 @@ DM_VK_CS_IMG_ALIAS	developer	Graphics			text			both
 DM_VK_CS_LANE	developer	Performance			text			both						
 DM_VK_CS_LANE_MEM_MB	developer	Performance			text			both						
 DM_VK_CS_SHARED_OVER	developer	Diagnostics			text			both						
-DM_VK_CS_WARM	developer	Performance			text		1 on Turnip, 0 elsewhere; DM_VK_CS_WARM=1 forces it on	both						
+DM_VK_CS_WARM	developer	Performance			text		1 on Turnip and PanVK, 0 elsewhere; DM_VK_CS_WARM=1 forces it on	both						
 DM_VK_CS_WARM_MAX	developer	Performance			text			both						
 DM_VK_CS_WARM_STOP_MS	developer	Performance			text			both						
 DM_VK_CUBE_VIEW_FIX	developer	Graphics			text			both						
@@ -579,7 +579,7 @@ DM_VK_FSR3_OUT_H	developer	Graphics			text			both
 DM_VK_FSR3_OUT_W	developer	Graphics			text			both						
 DM_VK_FSR3_RESET	developer	Diagnostics			text			both						
 DM_VK_FSR3_SHARP	developer	Graphics			text			both						
-DM_VK_FSR3_WAVE	developer	Diagnostics			text		1 (quad shuffles) with Turnip, 0 with other drivers	both						
+DM_VK_FSR3_WAVE	developer	Diagnostics			text		1 (quad shuffles) with Turnip and PanVK, 0 with other drivers	both						
 DM_VK_FSR_SHARP	developer	Graphics			text			both						
 DM_VK_GATE_EVENT	developer	Graphics			text			both						
 DM_VK_GMEM_REACH	developer	Diagnostics			text			both						
@@ -708,7 +708,7 @@ DM_VK_POOL_FB_EARLY	developer	Diagnostics			text			both
 DM_VK_POOL_SLOT_BIND	developer	Diagnostics			text			both						
 DM_VK_PREFAULT	developer	Diagnostics			text			both						
 DM_VK_PRESENT_DEADLINE	developer	Performance			text			both						
-DM_VK_PRESENT_GATE_WAIT	developer	Performance			text		30 ms with Turnip, 0 (off) with other drivers	both						
+DM_VK_PRESENT_GATE_WAIT	developer	Performance			text		30 ms with Turnip and PanVK, 0 (off) with other drivers	both						
 DM_VK_PRESENT_GRID	developer	Performance			text			both						
 DM_VK_PRESENT_NEAREST	developer	Performance			text			both						
 DM_VK_PRESENT_OWNFMT	developer	Diagnostics			text			both						
@@ -740,10 +740,10 @@ DM_VK_PSO_PREP_MIN_AVAIL_MB	developer	Memory			text			both
 DM_VK_PSO_PREP_THREADS	developer	Performance			text			both						
 DM_VK_PSO_SLOTS	developer	Performance			text		1 with Turnip, 4 with other drivers	both						
 DM_VK_PUSH_DEDUP	developer	Graphics			text			both						
-DM_VK_PUSH_DELTA	developer	Diagnostics			text		1 on Turnip and Qualcomm, 0 on other drivers	both						
+DM_VK_PUSH_DELTA	developer	Diagnostics			text		1 on Turnip, Qualcomm and PanVK, 0 on other drivers	both						
 DM_VK_PUSH_DESC	developer	Diagnostics			text		Per profile: 0 (off) with Qualcomm's driver before 512.800 when the game profile asks for it, 1 (on) otherwise	both						
 DM_VK_QS_TRACE	developer	Diagnostics			text			both						
-DM_VK_QUAD_SHFL	developer	Graphics			text		1 with Turnip, 0 with other drivers	both						
+DM_VK_QUAD_SHFL	developer	Graphics			text		1 with Turnip and PanVK, 0 with other drivers	both						
 DM_VK_RANGE_WATCH	developer	Diagnostics			text			both						
 DM_VK_RANGE_WATCH_FRAMES	developer	Diagnostics			text			both						
 DM_VK_RANGE_WATCH_FROM	developer	Diagnostics			text			both						

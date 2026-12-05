@@ -74,6 +74,7 @@ public final class DriverActivity extends Activity {
         ABOUT.put("Balemuni/Balemunis-Aurora", "Turnip builds for Adreno, including an edition tuned for Snapdragon 8 Gen 2.");
         ABOUT.put("JimVulkan/mali-panvk", "Mesa PanVK builds for supported Mali and Immortalis GPUs with Arm's kbase kernel driver.");
         ABOUT.put("faux123/panvk-faux123-driver-rp4pro", "PanVK builds for Mali-G57, G77, G610 and G710. From v1.1.5 with placed memory maps on G57 and G77.");
+        ABOUT.put("FristOneRR/FristOneRR-Panvk-Driver", "PanVK builds for Mali Bifrost and Valhall JM GPUs (G52, G57, G68, G76, G77, G78) with kbase dma-buf export and BC4/BC5 emulation.");
     }
 
     static final class Asset {
