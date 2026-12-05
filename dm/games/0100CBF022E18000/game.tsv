@@ -1,0 +1,46 @@
+# NBA 2K26 (0100CBF022E18000), update 1.03 (v196608), SDK 19.3.11, Visual Concepts engine on NVN.
+# Format: see dm/games/README.md
+# ---- Identity ----
+title_id	0100CBF022E18000
+program_id	0100CBF022E18000
+
+# ---- App ----
+name	NBA 2K26
+ipa	NBA2K26.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v196608	1.03	main=e7d2cd194bd65809aeca4fa9cef26fed	subsdk1=754d6d2a8e06f3244984af42e1cca6c9	sdk=df7a3960c74c3a4803f826c587153252
+package	v196608
+shader_versions	v196608
+
+# ---- Files ----
+modules	main subsdk1 sdk
+romfs_marker	0A
+
+# ---- Memory ----
+# main.npdm declares 0 MB system resource (IsVirtualAddressMemoryEnabled = false); main + subsdk1 + sdk rewrite to 207.6 MiB without BSS
+mem_reserve	0x100000000
+mem_alias	0x10000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0x0
+mem_used	0xD000000
+
+# ---- Shader split ----
+shader_note	Visual Concepts 2K .iff ZIP archives indexed by 0A (Oodle LZNA-compressed NVN .shader blobs)
+
+# ---- Rendering ----
+# VCScreen_CreateDevice calls nvnDeviceSetDepthMode(ZERO_TO_ONE) at boot
+depth_mode	zero
+# One-time arena light-probe bake samples bindless texture pool slots on their first frame; without eager pool uploads they read empty black and leave players and crowd unlit
+option	DM_VK_EAGER_TEX	Arena lighting fix	Uploads texture pool entries on registration so the arena light-probe bake does not read empty slots on its first frame.	restart
+# See README.md: Turnip and Qualcomm runs both require eager texture pool uploads so the first-frame arena light-probe bake does not read empty slots
+recommend	any	option.DM_VK_EAGER_TEX=on
+# See README.md: Qualcomm 676.0 system driver renders a corrupted strip on the bottom-right broadcast scoreboard bar and runs ~7-10 ms heavier on GPU than Turnip
+recommend	driver.id=8	driver=18
+
+# ---- Frame rate ----
+# Visual Concepts engine frame lock (g_FrameLockStruct + VCScreen_SetFrameLock in hle_fpslock.c): default to 30 fps (game's own) while allowing 60 fps in Frame rate cap
+fps_target	30
+present_interval	display

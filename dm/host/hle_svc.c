@@ -1030,7 +1030,15 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         // exlaunch passes it to svcMapProcessMemory; answered 0, every view it asked for was refused as an invalid handle
         case 65001: if (g_hook_pack) { v = 0xFFFF8001; break; }   // a run without a hook module: unknown, as before
             __attribute__((fallthrough));
-        default: { static uint8_t seen[64]; if (id < 64 && !seen[id]) { seen[id] = 1; LOG("[RED] svc GetInfo: unknown info type %llu (answered 0)", (unsigned long long)id); } v = 0; break; }
+        default: {
+            // PEANUTS(upstream-candidate): Horizon returns ResultInvalidEnumValue (0xf001) without clobbering x1 for invalid InfoTypes >= 64 (NBA 2K26 probes InfoType 0x55 and verifies x1 stays 0x55)
+            if (id >= 64) {
+                static uint64_t seen_hi; if (seen_hi != id) { seen_hi = id; LOG("svc GetInfo: invalid info type %#llx (ResultInvalidEnumValue, x1 preserved)", (unsigned long long)id); }
+                regs[0] = 0xf001; return 0;
+            }
+            static uint8_t seen[64]; if (!seen[id]) { seen[id] = 1; LOG("[RED] svc GetInfo: unknown info type %llu (answered 0)", (unsigned long long)id); }
+            v = 0; break;
+        }
         }
         regs[0] = 0; regs[1] = v; return 0;
     }

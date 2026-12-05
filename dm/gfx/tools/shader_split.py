@@ -2858,6 +2858,189 @@ def trpfs_jobs(files, parts=64, targeted=False):   # PEANUTS: select Trinity pac
         taken |= {p, p[:-1] + 'd'}
     return jobs, taken
 
+# PEANUTS(upstream-candidate) begin: Visual Concepts 2K archive reader (0A master index + 0C..3P concatenated ZIP .iff blobs holding Oodle-compressed NVN .shader records)
+VC2K_IDX_MAGIC = b'\xbf\xb3\x00\xaa\x00\x00\x00\x00'
+VC2K_SH_MAGIC = 0xc69e1ce8
+VC2K_SCAN = 'VC2K scan'
+VC2K_DIRECT = 'VC2K direct'
+_VC2K_RE = re.compile(r'#VC2K@([0-9a-f]+)\+([0-9a-f]+)\+([0-9a-f]+)\+([0-9]+)$')
+
+def vc2k_map_entries(files):
+    """Targeted scan entries from shader_map.tsv: {rel: [(data_off, csz, usz, method), ...]} for #VC2K@ rows."""
+    rels = {r for _, r in files}
+    out = collections.defaultdict(list)
+    for s in map_sources():
+        r = source_file(s, rels)
+        if not r: continue
+        m = _VC2K_RE.search(s, len(r))
+        if m: out[r].append((int(m.group(1), 16), int(m.group(2), 16), int(m.group(3), 16), int(m.group(4))))
+    return {r: sorted(set(v)) for r, v in out.items()}
+
+def vc2k_jobs(files, want=None):
+    """Visual Concepts 2K archives (NBA 2K26): 0A holds the 48-byte archive table and 16-byte sorted hash index over 0A..3P (concatenated ZIP .iff containers + audio/video streams).
+    Claims every archive named by 0A so multi-GB stream files (2Y/3I) are never scanned whole. Targeted runs read exact #VC2K@ offsets from shader_map.tsv without scanning ZIP directories."""
+    import bisect
+    by_rel = {r: p for p, r in files}
+    jobs, taken = [], set()
+    roots = [(p, r) for p, r in files if r == '0A' or r.endswith('/0A')]
+    direct_map = vc2k_map_entries(files) if want is not None else {}
+    for p0, r0 in sorted(roots):
+        with open(p0, 'rb') as f:
+            hdr = f.read(0x30)
+            if len(hdr) < 0x30 or hdr[:8] != VC2K_IDX_MAGIC: continue
+            _, ver, n_arch, _, n_ent, _ = struct.unpack('<6Q', hdr)
+            if ver != 4 or not (0 < n_arch <= 512): continue
+            archs = []; cum = 0
+            for _ in range(n_arch):
+                rec = f.read(48)
+                if len(rec) < 48: break
+                sz4, _, name_b = struct.unpack('<QQ32s', rec)
+                nm = name_b.split(b'\0', 1)[0].decode('ascii', 'ignore')
+                archs.append((nm, cum, sz4 * 4)); cum += sz4 * 4
+            pfx = r0[:-2]
+            root_rels = {pfx + nm for nm, _, _ in archs if (pfx + nm) in by_rel}
+            taken |= {by_rel[r] for r in root_rels}
+            root_direct = {r: v for r, v in direct_map.items() if r in root_rels}
+            if want is not None and root_direct:
+                for r in sorted(root_direct):
+                    vs = root_direct[r]
+                    for i in range(0, len(vs), 512):
+                        jobs.append((by_rel[r], r, (VC2K_DIRECT, tuple(vs[i:i + 512]))))
+                continue
+            etbl = f.read(n_ent * 16)
+        bases = [b for _, b, _ in archs]
+        by_arch = collections.defaultdict(list)
+        for off in range(0, len(etbl) - 15, 16):
+            _, v = struct.unpack_from('<QQ', etbl, off)
+            sz = v & 0x1fffffff; voff = (v >> 29) * 4
+            idx = bisect.bisect_right(bases, voff) - 1
+            if 0 <= idx < len(archs):
+                nm, base, _ = archs[idx]
+                by_arch[nm].append((voff - base, sz))
+        for nm, _, _ in archs:
+            r = pfx + nm
+            ents = by_arch.get(nm)
+            if r not in by_rel or not ents: continue
+            p = by_rel[r]
+            if nm != '0A':
+                with open(p, 'rb') as af:
+                    if af.read(4) != b'PK\x03\x04': continue
+            ents.sort()
+            for i in range(0, len(ents), 2000):
+                jobs.append((p, r, (VC2K_SCAN, tuple(ents[i:i + 2000]))))
+    return jobs, taken
+
+def _vc2k_extract_one(f, rel, data_off, csz, usz, method, out):
+    label = f'/{rel}#VC2K@{data_off:x}+{csz:x}+{usz:x}+{method}'
+    f.seek(data_off); comp = f.read(csz)
+    if len(comp) != csz: red(f'{label}: short read ({len(comp)} of {csz})')
+    if method == 0: dec = comp
+    elif method == 8: dec = zlib.decompress(comp, -15)
+    elif method in (27, 32): dec = oodle(comp, usz)
+    else: return
+    if len(dec) < 0x18 or struct.unpack_from('<I', dec, 0)[0] != VC2K_SH_MAGIC: return
+    ctl_sz, code_sz = struct.unpack_from('<II', dec, 8)
+    if 0x18 + ctl_sz + code_sz > len(dec): red(f'{label}: VC2K shader truncated ({ctl_sz:#x}+{code_sz:#x} in {len(dec):#x})')
+    ctl = dec[0x18:0x18 + ctl_sz]; code = dec[0x18 + ctl_sz:0x18 + ctl_sz + code_sz]
+    if ctl[:4] != CTL_MAGIC: red(f'{label}: VC2K control magic {ctl[:4].hex()} != 34127698')
+    st = glslc_stage(ctl, code)
+    why = check(label, st, ctl, code) if st else 'no stage in the code area header'
+    if why: red(f'{label}: {why}')
+    out.append((label, st, ctl, code))
+
+def vc2k_shaders(path, rel, ents, out):
+    """Scan a slice of VC2K ZIP .iff entries for .shader members, deduplicating by member name within the slice before Oodle decompression."""
+    seen = set(); todo = []
+    with open(path, 'rb') as f:
+        for loff, sz in ents:
+            if sz < 22: continue
+            er = min(sz, 128); f.seek(loff + sz - er); ebuf = f.read(er)
+            epos = ebuf.rfind(b'PK\x05\x06')
+            if epos == -1 and sz > 128:
+                er = min(sz, 65558); f.seek(loff + sz - er); ebuf = f.read(er)
+                epos = ebuf.rfind(b'PK\x05\x06')
+            if epos == -1 or epos + 22 > len(ebuf): continue
+            cd_sz, cd_off = struct.unpack_from('<II', ebuf, epos + 12)
+            if not cd_sz or cd_off + cd_sz > sz: continue
+            if sz - er <= cd_off:
+                cd = ebuf[cd_off - (sz - er):cd_off - (sz - er) + cd_sz]
+            else:
+                f.seek(loff + cd_off); cd = f.read(cd_sz)
+            if b'.shader' not in cd: continue
+            pos = 0
+            while pos + 46 <= len(cd):
+                if cd[pos:pos + 4] != b'PK\x01\x02': break
+                method = struct.unpack_from('<H', cd, pos + 10)[0]
+                csz, usz, nlen, elen, clen = struct.unpack_from('<IIHHH', cd, pos + 20)
+                lhoff = struct.unpack_from('<I', cd, pos + 42)[0]
+                name = cd[pos + 46:pos + 46 + nlen]
+                pos += 46 + nlen + elen + clen
+                if name.endswith(b'.shader') and name not in seen:
+                    seen.add(name)
+                    todo.append((loff, lhoff, csz, usz, method))
+        for loff, lhoff, csz, usz, method in todo:
+            f.seek(loff + lhoff); lh = f.read(30)
+            if len(lh) < 30 or lh[:4] != b'PK\x03\x04': continue
+            nlen, elen = struct.unpack_from('<HH', lh, 26)
+            _vc2k_extract_one(f, rel, loff + lhoff + 30 + nlen + elen, csz, usz, method, out)
+
+def vc2k_direct(path, rel, ents, out):
+    """Targeted direct read of recorded #VC2K@ shader records."""
+    with open(path, 'rb') as f:
+        for data_off, csz, usz, method in ents:
+            _vc2k_extract_one(f, rel, data_off, csz, usz, method, out)
+
+def vc2k_main_shaders(img, label):
+    """Visual Concepts 2K embedded ZIP .iff shader archives inside main's data segment (NBA 2K26: 181 deflate ZIPs holding core UI/post-process/blit .shader blobs)."""
+    if b'.shader' not in img: return []
+    import zlib
+    out = []; seen = set(); pos = 0
+    while True:
+        ep = img.find(b'PK\x05\x06', pos)
+        if ep == -1: break
+        pos = ep + 4
+        if ep + 22 > len(img): break
+        cd_sz, cd_off = struct.unpack_from('<II', img, ep + 12)
+        if not cd_sz or cd_sz > ep: continue
+        cd_start = ep - cd_sz
+        if img[cd_start:cd_start + 4] != b'PK\x01\x02': continue
+        zip_start = cd_start - cd_off
+        if zip_start < 0 or img[zip_start:zip_start + 4] != b'PK\x03\x04': continue
+        cd = img[cd_start:ep]; p = 0
+        while p + 46 <= len(cd):
+            if cd[p:p + 4] != b'PK\x01\x02': break
+            method = struct.unpack_from('<H', cd, p + 10)[0]
+            csz, usz, nlen, elen, clen = struct.unpack_from('<IIHHH', cd, p + 20)
+            lhoff = struct.unpack_from('<I', cd, p + 42)[0]
+            name = cd[p + 46:p + 46 + nlen]
+            p += 46 + nlen + elen + clen
+            if not name.endswith(b'.shader'): continue
+            lh = zip_start + lhoff
+            if lh + 30 > len(img) or img[lh:lh + 4] != b'PK\x03\x04': continue
+            ln, le = struct.unpack_from('<HH', img, lh + 26)
+            doff = lh + 30 + ln + le
+            if doff + csz > len(img): continue
+            key = (doff, csz, usz, method)
+            if key in seen: continue
+            seen.add(key)
+            comp = bytes(img[doff:doff + csz])
+            if method == 0: dec = comp
+            elif method == 8: dec = zlib.decompress(comp, -15)
+            elif method in (27, 32): dec = oodle(comp, usz)
+            else: continue
+            if len(dec) < 0x18 or struct.unpack_from('<I', dec, 0)[0] != VC2K_SH_MAGIC: continue
+            ctl_sz, code_sz = struct.unpack_from('<II', dec, 8)
+            loc = f'{label}#VC2K@{doff:x}+{csz:x}+{usz:x}+{method}'
+            if 0x18 + ctl_sz + code_sz > len(dec): red(f'{loc}: VC2K shader truncated ({ctl_sz:#x}+{code_sz:#x} in {len(dec):#x})')
+            ctl = dec[0x18:0x18 + ctl_sz]; code = dec[0x18 + ctl_sz:0x18 + ctl_sz + code_sz]
+            if ctl[:4] != CTL_MAGIC: red(f'{loc}: VC2K control magic {ctl[:4].hex()} != 34127698')
+            st = glslc_stage(ctl, code)
+            why = check(loc, st, ctl, code) if st else 'no stage in the code area header'
+            if why: red(f'{loc}: {why}')
+            out.append((loc, st, ctl, code))
+    return out
+# PEANUTS(upstream-candidate) end
+
 FB_CAS = 'Frostbite cas'
 def frostbite_jobs(files, parts=64):
     """Frostbite (EA SPORTS FC 27): its shaders are the CompiledBytecode resources of the bundles (frostbite.resources), stored in the cas files. → ([(cas path, rel, (FB_CAS, ((offset,
@@ -2926,11 +3109,17 @@ def smash_arc_shaders(path, rel, ents, out):
             if len(out) == n and b'\x91\x68\x86\x19' in b: out.extend(glslc_shaders(b, label, need=False))
 
 _OODLE = None
+_OODLE_OOZ = False   # PEANUTS(upstream-candidate): track whether _OODLE is the ooz worker (no LZNA/Bitknit support)
 def oodle_ask(comp, n):
     """The game's own decoder: OodleLZ_Decompress (Trinity's packs are Oodle Mermaid, Pokémon Legends: Arceus's GFPAK entries Oodle Kraken, and Oodle is linked into main), or LZ5_decompress_safe (DRAGON QUEST XI S's legacy Unreal paks):
     one Mac host per worker process in its tool mode (dm/host/hle_oodle.c, DM_OODLE_SERVE), fed over a pipe. DM_OODLE_HOST = the host, DM_OODLE_MODULES = the rewritten modules it loads
     (the NSP script sets both for a game with Trinity packs, Oodle PKZ or GFPAK entries, or legacy Unreal paks, profile_guess.py shader_sources). → (the decoded bytes or None, the host is gone)"""
-    global _OODLE
+    global _OODLE, _OODLE_OOZ
+    # PEANUTS(upstream-candidate): unoodle does not implement LZNA (type 5) or Bitknit (type 11); route straight to the game's own decoder when available
+    lzna = len(comp) >= 2 and (comp[0] & 0x0F) == 0x0C and (comp[1] & 0x7F) in (5, 11)
+    if _OODLE is not None and _OODLE_OOZ and lzna:
+        import ooz_split
+        if ooz_split.game_decoder(): oodle_close()
     if _OODLE is None:
         import tempfile
         host, mods = os.environ.get('DM_OODLE_HOST'), os.environ.get('DM_OODLE_MODULES')
@@ -2940,13 +3129,13 @@ def oodle_ask(comp, n):
         # PEANUTS: the ooz worker (DM_OODLE_OOZ, the PC builder's; DM_OODLE_OOZ_LIB, the phone's: ooz_split.py) answers the same requests instead of the game's own
         # decoder, without waiting for the rewrite. It is not the game's code, so its output counts only once the split's tables are the profile's (main, ooz_check)
         import ooz_split
-        if ooz := ooz_split.argv(): argv = ooz; ooz_split.mark()
+        if not (lzna and ooz_split.game_decoder()) and (ooz := ooz_split.argv()): argv = ooz; ooz_split.mark(); _OODLE_OOZ = True
         elif (not host or not mods) and dev and lib and dmods:
             import shlex, ue_ondevice, rewrite_wait
             rewrite_wait.wait()   # PEANUTS: the rewrite beside the split must have written the modules (#120)
-            argv = shlex.split(dev) + ['-I', '-c', ue_ondevice.HOST_CODE, lib, dmods]
+            argv = shlex.split(dev) + ['-I', '-c', ue_ondevice.HOST_CODE, lib, dmods]; _OODLE_OOZ = False
         elif not host or not mods: red('Oodle- or LZ5-compressed game files: set DM_OODLE_HOST (the Mac host, make -C dm/host GAME=<id> dmhost) and DM_OODLE_MODULES (the rewritten modules) to decode them with the game\'s own decoder')
-        else: argv = [host, mods]
+        else: argv = [host, mods]; _OODLE_OOZ = False
         err = tempfile.TemporaryFile()
         from split_pool import lifetime_fds
         _OODLE = (subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=dict(os.environ, DM_OODLE_SERVE='1'), pass_fds=lifetime_fds(argv)), err)
@@ -3863,7 +4052,7 @@ def pixel_input_cover(shaders):
     return cover
 
 # PEANUTS: Diablo III records contain one stage each.
-SINGLE_STAGE = ('#GLSLC@', '#VIPER', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#NNDX', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@', '#D3@', '#FXP@')   # PEANUTS: '#FXP@' (fxp_shaders). sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
+SINGLE_STAGE = ('#GLSLC@', '#VIPER', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#NNDX', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@', '#D3@', '#FXP@', '#VC2K@')   # PEANUTS: '#FXP@' (fxp_shaders), '#VC2K@' (vc2k_jobs). sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
 # Unreal Engine 3's shader caches (ue3_shaders, '#UE3@'); MonoGame's effects, whose passes may name no vertex shader and keep the one bound (Celeste: 10 of its 13 effects draw through SpriteBatch's vertex shader, which is in main); Next Level Games'
 # archives (Luigi's Mansion 3 makes 5,317 programs of one stage each at boot); PlatinumGames' shader objects (Bayonetta 3: one stage each, pg_shader); control sections loose in main
 # (Advance Wars 1+2: Re-Boot Camp's Bink shaders, raw_shaders), which no file pairs; YEBIS's effect file (tfxo_shaders); and Sumo's Ninty_NX descriptors and NVNsh records, one stage
@@ -4536,6 +4725,12 @@ def scan_file_in(args):
     if len(args) > 2 and args[2][0] == FB_CAS:   # CompiledBytecode resources of a Frostbite cas file (frostbite_jobs)
         frostbite_shaders(path, rel, args[2][1], found)
         return rel, uniq_keys(found), var_pairs(found), trees
+    if len(args) > 2 and args[2][0] == VC2K_SCAN:   # PEANUTS(upstream-candidate): Visual Concepts 2K ZIP .iff archives (vc2k_jobs)
+        vc2k_shaders(path, rel, args[2][1], found)
+        return rel, uniq_keys(found), var_pairs(found), trees
+    if len(args) > 2 and args[2][0] == VC2K_DIRECT:   # PEANUTS(upstream-candidate): targeted Visual Concepts 2K #VC2K@ offsets (vc2k_jobs)
+        vc2k_direct(path, rel, args[2][1], found)
+        return rel, uniq_keys(found), var_pairs(found), trees
     if len(args) > 2 and head[:4] == PKZL:   # entries of a PlatinumGames PKZ (pkz_jobs)
         pkz_shaders(path, rel, args[2], found)
         return rel, uniq_keys(found), var_pairs(found), trees
@@ -5106,9 +5301,9 @@ def ooz_check(out, paths, mains):
 
 def oodle_close():
     """The Oodle worker of this process goes (oodle_ask starts the next one from the environment as it is then)"""
-    global _OODLE
+    global _OODLE, _OODLE_OOZ
     if _OODLE:
-        p, err = _OODLE; _OODLE = None
+        p, err = _OODLE; _OODLE = None; _OODLE_OOZ = False
         try: p.stdin.close(); p.wait(10)
         except Exception: p.kill()
         err.close()
@@ -5151,6 +5346,7 @@ def split_once():   # PEANUTS: was main(); its outputs are written by save
         found += glslc_shaders(img, 'main' + ('@' + tag if tag else ''), need=False)
         found += tfxo_streams(img, 'main' + ('@' + tag if tag else ''))   # YEBIS's effect file, a zlib stream in main (Pokémon Sword)
         found += retro_main_forms(img, 'main' + ('@' + tag if tag else ''))   # Retro's startup material archive, LZSS in main (Donkey Kong Country: Tropical Freeze)
+        found += vc2k_main_shaders(img, 'main' + ('@' + tag if tag else ''))   # PEANUTS(upstream-candidate): Visual Concepts 2K embedded ZIP .iff shader archives in main (NBA 2K26)
         found += raw_shaders(img, 'main' + ('@' + tag if tag else ''), {c[:struct.unpack_from('<I', c, 0x20)[0]] for _, _, c, _ in found})   # compared at their own length, as raw_shaders reads them
         # NROs the game decodes at run time (Mario Tennis Fever: main is a boot stub, and the real code's data holds 11 shaders the game draws its UI and sky with): scanned like main, as no RomFS file holds them
         if not i:
@@ -5442,10 +5638,11 @@ def scan_jobs(files, want=None, mains=(), nros=()):
     arc_jobs, arcs = smash_arc_jobs(files)   # Super Smash Bros. Ultimate's data.arc: its current files, in ranges
     pz_jobs, pkzs = pkz_jobs(files)   # Bayonetta 3's PKZ archives, Oodle Kraken decoded by the game's own decoder in the Mac host
     ck_jobs, cpks = cpk_jobs(files, names=cpk_map_entries(files) if want is not None else None)   # Bayonetta 2's CRI CPK archives (CRILAYLA entries); PEANUTS: targeted, the map's entries only
+    vc_jobs, vc2ks = vc2k_jobs(files, want=want)   # PEANUTS(upstream-candidate): Visual Concepts 2K archives (0A index + 0C..3P .iff ZIPs)
     # Portal's game.zip (Deflate members), Mario Tennis Fever's CRA archive, and Kirby Air Riders' PDAT archives. Each is found by its first bytes, so this opens each
     # file it is given: only the wanted ones, since none of them needs another file (Mario Kart World's 206,326 RomFS files took 29 s here on a Mac and minutes on a
     # Windows PC before the targeted scan had printed anything)
-    by_head = files if want is None else [f for f in files if f[1] in want]
+    by_head = [f for f in (files if want is None else [f for f in files if f[1] in want]) if f[0] not in vc2ks]
     # PEANUTS: Plan parallel jobs for selected Diablo III packages.
     d3_jobs, d3s = d3cpk_jobs(by_head)
     cr_jobs, cras = cra_jobs(by_head, nros=nros)
@@ -5457,8 +5654,8 @@ def scan_jobs(files, want=None, mains=(), nros=()):
     tt_jobs, tts = ttdat_jobs(by_head)   # PEANUTS: LEGO CITY UNDERCOVER's TT Games DAT archives
     id_jobs, idcls = idcl_jobs(by_head)   # DOOM Eternal's id Tech 7 IDCL v12 .resources archives
     # PEANUTS: Schedule package ranges alongside other split jobs.
-    big += pak_jobs + tr_jobs + ue_jobs + bd_jobs + arc_jobs + pz_jobs + ck_jobs + d3_jobs + cr_jobs + zp_jobs + ah_jobs + fb_jobs + pd_jobs + mv_jobs + tt_jobs + id_jobs   # PEANUTS: + mv_jobs, + tt_jobs
-    files = [(p, r) for p, r in files if not linkdata_jobs(p, r) and p not in paks and p not in trp and p not in uep and p not in bdts and p not in arcs and p not in pkzs and p not in cpks and p not in d3s and p not in cras and p not in zips and p not in arhs and p not in fbs and p not in pdats and p not in mvgls and p not in tts and p not in idcls]   # PEANUTS: and mvgls, and tts
+    big += pak_jobs + tr_jobs + ue_jobs + bd_jobs + arc_jobs + pz_jobs + ck_jobs + vc_jobs + d3_jobs + cr_jobs + zp_jobs + ah_jobs + fb_jobs + pd_jobs + mv_jobs + tt_jobs + id_jobs   # PEANUTS: + vc_jobs, mv_jobs, tt_jobs, id_jobs
+    files = [(p, r) for p, r in files if not linkdata_jobs(p, r) and p not in paks and p not in trp and p not in uep and p not in bdts and p not in arcs and p not in pkzs and p not in cpks and p not in vc2ks and p not in d3s and p not in cras and p not in zips and p not in arhs and p not in fbs and p not in pdats and p not in mvgls and p not in tts and p not in idcls]   # PEANUTS: and vc2ks, mvgls, tts, idcls
     if want is not None: big, files = [j for j in big if j[1] in want], [f for f in files if f[1] in want]
     return big, files
 
@@ -5539,6 +5736,7 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
                                         ('PlatinumGames shader objects', any('#PGSO' in r[4] for r in rows)),
                                         ('Snowdrop shader objects', any('#SNOWDROP@' in r[4] for r in rows)),
                                         ('Needle', any('#NEEDLE@' in r[4] for r in rows)),
+                                        ('Visual Concepts 2K shaders', any('#VC2K@' in r[4] for r in rows)),   # PEANUTS(upstream-candidate)
                                         ('Unreal Engine shader code archives', any('#UE' in r[4] for r in rows))) if hit)
     tmap = (f'# kind: evidence  {NOTE} ({kinds} in RomFS + main) → control section + code area keys (dm/gfx/tools/shader_split.py)\n'
             '# column 5 records where each key first appears; no PC shader pairing supplied\n'

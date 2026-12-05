@@ -621,3 +621,12 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Separate shader hitches:** an original Turnip Gen8 V39 run started with an empty pipeline cache and no learned prewarm keys. It recorded asynchronous pipeline builds and skipped draws. Later warm T30 menu runs retain the cadence pattern with unchanged pipeline counts and no async misses. BOTW has no Android prewarm seed: its translated SPIR-V library does not contain driver machine-code pipelines or every render-state combination. Main PSO counters exclude shader-module creation and some helper pipelines; `DM_VK_COMPILE_TRACE=1` logs all three Vulkan creation APIs, including those helpers. Deferred driver work and CPU SPIR-V transforms remain outside that API-call measurement.
 - **Found on:** [Breath of the Wild](../../dm/games/01007EF00011E000/README.md), main build `cd57b23fa4bbad65803d9788c01821ee`, with isolated test saves. Outdoor first encounters can still create new pipelines even with a populated cache; cache reuse and presentation cadence must be assessed separately.
 <!-- PEANUTS end -->
+
+<!-- PEANUTS begin -->
+### Visual Concepts engine multi-channel frame lock (NBA 2K26)
+
+- **Symptom:** raising Frame rate cap above 30 fps leaves NBA 2K26 locked at 30 fps (present interval 2), and restoring `Game owned` (`0`) after a multi-copy `k_locks` row only restored the first two copies (`orig[NROWS][2]`).
+- **Cause:** Visual Concepts' `g_FrameLockStruct` holds nine per-channel vsync lock int32s (`main+0xbc9c5ac`) and a resolved `g_FrameLock` int32 (`main+0xbc9c5d4`), mirrored to `VCScreen` at `[[main+0x9c745d8]+0]+0x8d1c`. `dm_fps_lock_tick` only saved and restored up to 2 copies per row.
+- **Fix:** expand `orig`/`have_orig` in `dm/host/hle_fpslock.c` from 2 to 10 copies and add the three `VSYNCS_I32` rows for NBA 2K26 1.03 (`e7d2cd194bd65809aeca4fa9cef26fed`), classified in `dm/tools/docs_patches.py`.
+- **Found on:** NBA 2K26 (`0100CBF022E18000`, update 1.03), AYN Odin 2, Turnip 27.0.0-R2: verified 1.00x real-time game clock at 60 fps (13 s game clock in 12.90 s wall time), 58.5 fps median in Handheld and 54.6 fps median in Docked, and clean 30.0 fps restore at Game owned.
+<!-- PEANUTS end -->
