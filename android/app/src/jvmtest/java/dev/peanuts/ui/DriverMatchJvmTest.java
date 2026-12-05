@@ -72,6 +72,8 @@ public final class DriverMatchJvmTest {
         String faux = "panvk_faux123_v1.1.8.adpkg.zip";
         eq("[mali]", DriverMatch.forFile(faux, List.of(faux), "panvk_faux123 v1.1.8", "", "faux123/panvk-faux123-driver-rp4pro"));
         eq("[mali]", DriverMatch.forFile("Mesa-PanVK-Android-v26.3.1-795ca7ff.adpkg.zip", List.of(), "Mesa PanVK panvk-kbase-v26.3.1", "", "zenithblue-oss/panvk-kbase-android"));
+        String frr = "PanVK-FristOneRR-V.3.7.0.zip";
+        eq("[mali]", DriverMatch.forFile(frr, List.of(frr), "PanVK FristOneRR v3.7.0", "", "FristOneRR/FristOneRR-Panvk-Driver"));
 
         // MaliDriver: an Arm GPU by its vendor ID or its name; the start-up notice never sends a Mali phone to System
         java.util.Map<String, String> mali = new java.util.HashMap<>();

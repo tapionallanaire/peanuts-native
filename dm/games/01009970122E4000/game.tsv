@@ -22,7 +22,7 @@ android_builds	v196608
 # every module main imports from
 modules	main sdk
 romfs_marker	OakGame/Content/Paks/pakchunk1-Switch.pak
-zip_store	.bk2:.pak:.metallib
+zip_store	.bk2:.pak
 
 # ---- Memory ----
 # Unreal Engine 4.20: nninitStartup reserves a 62 GB address region and FMallocBinned3 takes 37 GB of it.
@@ -33,8 +33,8 @@ mem_stack	0x10000000
 app_pool	0xCD500000
 # the NPDM declares 12 MB of system resource
 sys_resource	0xc00000
-# UE 4.20 creates uncompressed SPARSE textures in plain pools and mirrors 2D_ARRAY mip copies (upstream opt-in key)
-sparse_plain_all	on
+# SwitchDeviceProfiles.ini caps r.Streaming.PoolSize at 200 MB (main+0xdd848e8), leaving bus, Character Select, and Covenant Pass textures stuck at low mips; 1000 MB keeps full detail (~4.1 GiB peak VmHWM on Odin 2).
+ue_texture_pool	1000
 
 # ---- Frame rate ----
 # SwitchDeviceProfiles.ini sets rhi.SyncInterval=1 and t.maxFPS=60 (bUseFixedFrameRate=False).
@@ -42,9 +42,9 @@ sparse_plain_all	on
 # Default to 30 fps for steady frame pacing on Android handhelds (60 fps stays selectable in Game settings).
 fps_target	30
 
-# ---- Input ----
-# First-person shooter with dual-stick camera: full 3D pad layout.
-pad_layout	full
+# ---- Rendering ----
+# UE4 streams uncompressed BGRA8 landscape heightmaps and 2D_ARRAY materials into SPARSE plain-pool textures via RHIAsyncReallocateTexture2D.
+sparse_plain_all	on
 
 # ---- Shader split ----
 # Update v196608 stores global shaders in Engine/GlobalShaderCache-GLSL_SWITCH.bin and material shaders inline in cooked .uexp packages (Oodle-compressed LSLG inside PAK v6 archives).
