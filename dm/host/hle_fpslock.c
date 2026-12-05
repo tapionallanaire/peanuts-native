@@ -139,6 +139,12 @@ static const lock_t k_locks[] = {
     // for nso_fnmap.py): the setter main+0x5d75d90 is 1.8d.310c's and 1.8d.6523's (GameRenderSettings.Enable at +0x1f5, fmov v1.2d, #30.0; stur q1, [x9, #8] at main+0x5d75db8), and the tick
     // main+0x9a1ddc0 reads the rate as ldr d0, [x8, #8] from the same global
     { "464512b32a94dd3b6517a5b5d711d0d0", "FIFA frame regulator", 0xda5d0f8, 0x8, FPS_F64, 2, 0 },
+    // PEANUTS: NBA 2K26 1.03 (v196608, Visual Concepts engine): g_FrameLockStruct at main+0xbc9c588 holds nine per-channel vsync lock int32s at +0x24 (main+0xbc9c5ac; channel 0 = 2,
+    // channels 1..8 = 1) and the resolved g_FrameLock int32 at +0x4c (main+0xbc9c5d4); VCScreen_SetFrameLock (main+0x30d4e80) mirrors the interval to [[main+0x9c745d8]+0]+0x8d1c.
+    // All three hold vsync counts (1 = 60 fps, 2 = 30 fps); the profile's present_interval display lets presentation follow the cap. Found by disassembly of main e7d2cd194bd65809
+    { "e7d2cd194bd65809aeca4fa9cef26fed", "VC FrameLock channels", 0, 0xbc9c5ac, VSYNCS_I32, 9 },
+    { "e7d2cd194bd65809aeca4fa9cef26fed", "VC FrameLock value", 0, 0xbc9c5d4, VSYNCS_I32, 1 },
+    { "e7d2cd194bd65809aeca4fa9cef26fed", "VCScreen present interval", 0x9c745d8, 0x8d1c, VSYNCS_I32, 1, 0, 1, {0} },
 };
 #define NLOCKS ((int)(sizeof k_locks / sizeof k_locks[0]))
 // Fixed steps per frame, the profile's fps_steps rows (dm/games/game.py; one per main build): a framework at [main + global] then [that + each member], whose frame function picks
@@ -783,7 +789,7 @@ void dm_fps_lock_tick(void) {
     if (fpslocker_tick()) return;   // PEANUTS: one engine-FPS method at a time
     dynamic_resolution_tick();   // separate from the FPS cap
     static int state = -2, nlog[NROWS], target, gen = -1, start_cap; static const char *src; static uint8_t over[NROWS];
-    static uint32_t orig[NROWS][2]; static uint8_t have_orig[NROWS][2];   // what a row held before the host first wrote it: put back when the cap goes to 0 while the game runs
+    static uint32_t orig[NROWS][10]; static uint8_t have_orig[NROWS][10];   // what a row held before the host first wrote it: put back when the cap goes to 0 while the game runs
     if (state == -1) return;
     if (state == -2) {
         pthread_once(&g_found, lock_find);
@@ -807,7 +813,7 @@ void dm_fps_lock_tick(void) {
                                            LOG("main: %s back to the game's least %u most %u (%s)", rows[r]->what, orig[r][0] & 0xff, (orig[r][0] >> 8) & 0xff, src); }
                     continue;
                 }
-                for (int c = 0; c < rows[r]->copies && c < 2; c++) if (have_orig[r][c] && rows[r]->kind != FPS_F64) {
+                for (int c = 0; c < rows[r]->copies && c < 10; c++) if (have_orig[r][c] && rows[r]->kind != FPS_F64) {
                     uint32_t *p = (uint32_t *)(uintptr_t)(obj + rows[r]->field + 4 * (uint64_t)c); dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, orig[r][c], __ATOMIC_RELAXED);
                     int k = rows[r]->kind; float fv; memcpy(&fv, &orig[r][c], sizeof fv);
                     if (k == FPS_F32 || k == MS_F32 || k == SECS_F32) LOG("main: %s back to the game's %g (%s)", rows[r]->what, fv, src);
@@ -915,7 +921,7 @@ void dm_fps_lock_tick(void) {
                 }
                 snprintf(was, sizeof was, "%u", cur);
             }
-            if (c < 2 && !have_orig[r][c]) { orig[r][c] = cur; have_orig[r][c] = 1; }
+            if (c < 10 && !have_orig[r][c]) { orig[r][c] = cur; have_orig[r][c] = 1; }
             uint32_t *p = (uint32_t *)(uintptr_t)a;
             dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, want, __ATOMIC_RELAXED);
             if (nlog[r] < 8) { nlog[r]++; char now[24];
