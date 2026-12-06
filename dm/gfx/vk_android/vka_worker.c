@@ -43,11 +43,50 @@ typedef struct {
     qs_wsnap *ws; int nws;                       // J_SUB: what the syncs of its WAIT_SYNC records held when it was submitted
     int w0done, w0kind; volatile uint32_t *w0word; uint32_t w0mode, w0value; uint64_t w0fence;   // J_SUB: its first wait, when no event signal comes before it (qs_sub.w0kind)
     uint64_t ticket; tex_t t; double period; int has_crop, crop[4];   // J_PRESENT
+    uint64_t reg_upto;   // PEANUTS: apply deferred pool registrations up to this index before running this job
 } job_t;
 enum { NJOB = 256 };
 static job_t g_q[NJOB]; static uint64_t g_qin, g_qout, g_pres_in, g_pres_out;   // jobs queued / done; presents queued / done
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_cv = PTHREAD_COND_INITIALIZER;
 static int g_on = -1, g_frames = 1, g_up;
+// PEANUTS begin: defer texture/image/sampler pool registrations onto the worker in submission order so a guest thread running ahead of the replay worker cannot overwrite a reused pool slot (e.g. UE4 ForwardLocalLightData) while the worker is still replaying the previous frame.
+typedef struct {
+    uint8_t kind, has_t, has_v;   // kind: 1 tex, 2 image, 3 samp
+    int id;
+    uint64_t pgen;
+    union {
+        struct { tex_t t; view_t v; } tx;
+        samp_par sp;
+    };
+} reg_ent;
+static reg_ent *g_reg; static uint64_t g_reg_cap, g_reg_in, g_reg_out;
+static int reg_push_locked(const reg_ent *e) {
+    if (g_reg_in - g_reg_out == g_reg_cap) {
+        uint64_t nc = g_reg_cap ? g_reg_cap * 2 : 1024;
+        reg_ent *nr = malloc((size_t)nc * sizeof *nr);
+        if (!nr) return 0;
+        for (uint64_t i = g_reg_out; i < g_reg_in; i++) nr[i & (nc - 1)] = g_reg[i & (g_reg_cap - 1)];
+        free(g_reg); g_reg = nr; g_reg_cap = nc;
+    }
+    g_reg[g_reg_in & (g_reg_cap - 1)] = *e;
+    g_reg_in++;
+    return 1;
+}
+static void reg_drain_to(uint64_t upto) {
+    for (;;) {
+        reg_ent batch[64]; int nb = 0;
+        pthread_mutex_lock(&g_mu);
+        while (g_reg_out < upto && g_reg_out < g_reg_in && nb < 64) batch[nb++] = g_reg[(g_reg_out++) & (g_reg_cap - 1)];
+        pthread_mutex_unlock(&g_mu);
+        if (!nb) break;
+        for (int i = 0; i < nb; i++) {
+            const reg_ent *e = &batch[i];
+            if (e->kind == 3) vka_tex_reg_samp_now(e->id, &e->sp);
+            else vka_tex_reg_tex_now(e->id, e->has_t ? &e->tx.t : NULL, e->has_v ? &e->tx.v : NULL, e->kind == 2, e->pgen);
+        }
+    }
+}
+// PEANUTS end
 // The submission being gathered on the game's thread (the host submits under its own lock: one at a time)
 static job_t g_cur; static int g_cur_cap, g_in_sub; static uint64_t g_pend_serial; static int g_pend_origin;
 
@@ -309,6 +348,7 @@ static void *worker_main(void *arg) {
         if (qon) qs_step(have);
         if (!have) continue;
         aff_check();
+        reg_drain_to(j.reg_upto);   // PEANUTS: apply guest texture/sampler pool registrations made before this job was submitted
         if (j.kind == J_SUB && qon) {
             qs_sub *q = calloc(1, sizeof *q);
             q->serial = j.serial; q->fence = j.fence; q->frame = j.frame; q->origin_ll = j.origin_ll; q->h = j.h; q->nh = j.nh; q->ws = j.ws; q->nws = j.nws;
@@ -363,9 +403,29 @@ static void push(const job_t *j) {
     pthread_mutex_lock(&g_mu);
     while (g_qin - g_qout >= NJOB || (j->kind == J_PRESENT && g_pres_in - g_pres_out >= (uint64_t)g_frames)) pthread_cond_wait(&g_cv, &g_mu);
     { uint64_t w = wns() - t0; g_room_ns += w; atomic_fetch_add_explicit(&g_room_all, w, memory_order_relaxed); }
-    g_q[g_qin % NJOB] = *j; g_qin++; if (j->kind == J_PRESENT) g_pres_in++;
+    g_q[g_qin % NJOB] = *j; g_q[g_qin % NJOB].reg_upto = g_reg_in; g_qin++; if (j->kind == J_PRESENT) g_pres_in++;
     pthread_cond_broadcast(&g_cv);
     pthread_mutex_unlock(&g_mu);
+}
+int vka_worker_defer_reg_tex(int id, const tex_t *t, const view_t *v, int img, uint64_t pgen) {
+    if (t_worker || !vka_worker_on() || !VKA_ENV("DM_VK_WORKER_REG", 1)) return 0;
+    pthread_mutex_lock(&g_mu);
+    if (g_up <= 0) { pthread_mutex_unlock(&g_mu); return 0; }
+    reg_ent e = {0}; e.kind = img ? 2 : 1; e.id = id; e.has_t = t != NULL; e.has_v = v != NULL; e.pgen = pgen;
+    if (t) e.tx.t = *t;
+    if (v) e.tx.v = *v;
+    int ok = reg_push_locked(&e);
+    pthread_mutex_unlock(&g_mu);
+    return ok;
+}
+int vka_worker_defer_reg_samp(int id, const samp_par *p) {
+    if (t_worker || !vka_worker_on() || !VKA_ENV("DM_VK_WORKER_REG", 1)) return 0;
+    pthread_mutex_lock(&g_mu);
+    if (g_up <= 0) { pthread_mutex_unlock(&g_mu); return 0; }
+    reg_ent e = {0}; e.kind = 3; e.id = id; e.sp = *p;
+    int ok = reg_push_locked(&e);
+    pthread_mutex_unlock(&g_mu);
+    return ok;
 }
 
 // Syncs fenced inside the submission's command lists (OP_FENCE_SYNC), given the submission's fence now: the lists are walked as exec walks them (jumps, calls). On the

@@ -938,7 +938,7 @@ void vka_tex_gw_opaque(uint64_t dst, uint64_t n) { gw_add(GW_OPAQUE, dst, n, 0, 
 // PEANUTS begin: stores through a storage texel buffer (vka_draw.c tbuf_view): an opaque write like any other (the textures over it are uploaded again once it is done),
 // with value 1 so that a read-only texel buffer over the range is not read through the CPU's copy while the write is not done (vka_tbuf.h; Final Fantasy Resonance's
 // particle instance counts, read from leftover memory in a scene's first frame: a GPU timeout)
-void vka_tex_gw_tbuf(uint64_t dst, uint64_t n) { gw_add(GW_OPAQUE, dst, n, 0, 1, NULL); }
+void vka_tex_gw_tbuf(uint64_t dst, uint64_t n) { vka_tbuf_gw_mark(dst, n); gw_add(GW_OPAQUE, dst, n, 0, 1, NULL); }
 int vka_tex_gw_tbuf_pending(uint64_t addr, uint64_t n) {
     int r = 0;
     // (none kept: nothing to look for. Most games never store through a texel buffer, and this is asked for every read-only texel buffer of every draw. The stores
@@ -3585,7 +3585,7 @@ static void dirty(int **list, int *n, int *cap, uint8_t **flag, int nslots, int 
     if (*n == *cap) { *cap = *cap ? *cap * 2 : 256; *list = realloc(*list, (size_t)*cap * sizeof **list); }
     (*list)[(*n)++] = id;
 }
-static void treg(int id, const tex_t *t, const view_t *v, int img) {
+static void treg(int id, const tex_t *t, const view_t *v, int img, uint64_t pgen) {
     if (id <= 0) return;
     pthread_mutex_lock(&g_tmu);
     treg_ent *e = treg_add(id);
@@ -3596,7 +3596,7 @@ static void treg(int id, const tex_t *t, const view_t *v, int img) {
     if (!t) {
         static _Atomic int n; if (!atomic_exchange(&n, 1)) VLOG("texture ID %d registered with no texture (a %s registration of NULL): the ID is cleared, its slot the null view", id, img ? "RegisterImage" : "RegisterTexture");
         memset(e, 0, sizeof *e);
-    } else { e->t = *t; e->has_v = v != NULL; if (v) e->v = *v; e->img = (uint8_t)img; e->pgen = nvn_pool_live(t->pool, NULL, NULL); }
+    } else { e->t = *t; e->has_v = v != NULL; if (v) e->v = *v; e->img = (uint8_t)img; e->pgen = pgen ? pgen : nvn_pool_live(t->pool, NULL, NULL); }
     if (id >= TREG_GPU) { pthread_mutex_unlock(&g_tmu); return; }   // PEANUTS(upstream-candidate): directly bound; not addressable in Vulkan set 1
     if (g_gpu_end <= id) g_gpu_end = id + 1;
     dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, 1 << 20, id);
@@ -3615,9 +3615,8 @@ int vka_tex_id_is_buffer(int id) {   // PEANUTS(upstream-candidate): The lock-fr
     }
     return id > 0 && id < (1 << 20) && g_tisbuf && atomic_load_explicit(&g_tisbuf[id], memory_order_acquire);
 }
-void mtl_reg_tex(int id, const tex_t *t, const view_t *v) { treg(id, t, v, 0); }
-void mtl_reg_image(int id, const tex_t *t, const view_t *v) { treg(id, t, v, 1); }
-void mtl_reg_samp(int id, const samp_par *p) {
+void vka_tex_reg_tex_now(int id, const tex_t *t, const view_t *v, int img, uint64_t pgen) { treg(id, t, v, img, pgen); }
+void vka_tex_reg_samp_now(int id, const samp_par *p) {
     if (id < 0 || id >= 4096 * 8) return;   // PEANUTS(upstream-candidate): 32,768 sampler IDs, every pool's span (bindless_init_once)
     pthread_mutex_lock(&g_tmu);
     if (id >= g_nsreg) { int n = g_nsreg ? g_nsreg : 256; while (n <= id) n *= 2; g_sreg = realloc(g_sreg, (size_t)n * sizeof *g_sreg); memset(g_sreg + g_nsreg, 0, (size_t)(n - g_nsreg) * sizeof *g_sreg); g_nsreg = n; }
@@ -3629,6 +3628,9 @@ void mtl_reg_samp(int id, const samp_par *p) {
     if (g_sver) atomic_fetch_add_explicit(&g_sver[id], 1, memory_order_release);
     pthread_mutex_unlock(&g_tmu);
 }
+void mtl_reg_tex(int id, const tex_t *t, const view_t *v) { uint64_t pg = t ? nvn_pool_live(t->pool, NULL, NULL) : 0; if (!vka_worker_defer_reg_tex(id, t, v, 0, pg)) treg(id, t, v, 0, pg); }
+void mtl_reg_image(int id, const tex_t *t, const view_t *v) { uint64_t pg = t ? nvn_pool_live(t->pool, NULL, NULL) : 0; if (!vka_worker_defer_reg_tex(id, t, v, 1, pg)) treg(id, t, v, 1, pg); }
+void mtl_reg_samp(int id, const samp_par *p) { if (!vka_worker_defer_reg_samp(id, p)) vka_tex_reg_samp_now(id, p); }
 void mtl_set_tex_pool_n(int n) { (void)n; }
 
 static VkSamplerAddressMode wrap(int w) {

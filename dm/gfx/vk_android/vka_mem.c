@@ -900,6 +900,7 @@ int vka_mem_release(uintptr_t lo, uintptr_t hi) {
     }
     // PEANUTS end
     lazy_release_note(lo, hi);   // pools not placed yet (DM_VK_PLACE_LAZY) over the range: their storage leaves the guest too
+    vka_tbuf_gw_drop(lo, hi - lo);   // PEANUTS: drop remembered GPU-written buffer ranges in released memory
     fb_gone(lo, hi, 0);          // file-backed pieces there: dropped (the host maps fresh pages over the range next)
     return 0;
 }
@@ -1385,6 +1386,7 @@ void mtl_pool_del(const void *mem) {
     }
     pthread_mutex_unlock(&g_pmu);
     free(e.gmap);
+    if (e.size) vka_tbuf_gw_drop((uintptr_t)mem, e.size);   // PEANUTS: drop remembered GPU-written buffer ranges in finalized pool
     if (!e.segs.n) { free(e.segs.lo); fb_gone((uintptr_t)mem, (uintptr_t)mem + e.size, 1); return; }
     segvec v = {0}; uint64_t t0 = mono_ns();
     pthread_mutex_lock(&g_pl); pthread_rwlock_wrlock(&g_rw); uncover(&e.segs, &v); pthread_rwlock_unlock(&g_rw); pthread_mutex_unlock(&g_pl);

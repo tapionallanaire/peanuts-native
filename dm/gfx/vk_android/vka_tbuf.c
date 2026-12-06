@@ -65,7 +65,7 @@ VkBufferView vka_tbuf_view(int id, int writes) {
         return VK_NULL_HANDLE;
     }
     if (writes) vka_tex_gw_opaque(t.addr, range);   // the shader may store into the memory: images over it are uploaded again (vka_tex.c)
-    uint64_t now = vka_frame();
+    uint64_t now = vka_replay_frame();
     pthread_mutex_lock(&g_mu);
     uint32_t gen = atomic_load(&vka_seg_gen);
     if (gen != g_vgen) { for (int i = 0; i < g_nv; i++) retire_view(g_v[i].v); g_nv = 0; g_vgen = gen; }
@@ -82,8 +82,57 @@ VkBufferView vka_tbuf_view(int id, int writes) {
 }
 
 // ---------- Images of buffer textures ----------
-typedef struct { uint64_t addr, bytes, last, copied_frame; uint32_t elems, w, h; int format, is2d, laid, dirty; VkImage img; VkDeviceMemory mem; VkImageView v; } timg;
+typedef struct { uint64_t addr, bytes, last, copied_frame; uint32_t elems, w, h; int format, is2d, laid, dirty, copied; VkImage img; VkDeviceMemory mem; VkImageView v; } timg;
 static timg g_i[NIMG]; static _Atomic int g_ni;
+// PEANUTS begin: ranges written through a storage texel buffer (vka_tex_gw_tbuf). Once the GPU owns a buffer texture's contents (e.g. a compute light grid), reading it
+// back through the CPU row image after the writing submission's fence completes races with host cache coherency and subsequent frames; keep recently written ranges on the
+// GPU copy for a short frame window (GWS_TTL_FRAMES) and drop immediately when the covering pool is finalized or its guest memory is released (vka_tbuf_gw_drop, vka_mem.c).
+enum { NGWS = 128, GWS_TTL_FRAMES = 4 };
+typedef struct { uint64_t lo, hi, frame; } gws_t;
+static gws_t g_gws[NGWS]; static _Atomic int g_ngws;
+void vka_tbuf_gw_mark(uint64_t addr, uint64_t n) {
+    if (!n) return;
+    uint64_t hi = addr + n, now = vka_replay_frame();
+    if (hi < addr) hi = UINT64_MAX;
+    pthread_mutex_lock(&g_mu);
+    int ng = atomic_load_explicit(&g_ngws, memory_order_relaxed);
+    for (int i = 0; i < ng; i++) {
+        if (g_gws[i].lo <= addr && g_gws[i].hi >= hi) { g_gws[i].frame = now; pthread_mutex_unlock(&g_mu); return; }
+        if (g_gws[i].lo == addr) { g_gws[i].hi = hi; g_gws[i].frame = now; atomic_store_explicit(&g_ngws, ng, memory_order_release); pthread_mutex_unlock(&g_mu); return; }
+    }
+    if (ng == NGWS) { memmove(&g_gws[0], &g_gws[1], (NGWS - 1) * sizeof *g_gws); ng--; }
+    g_gws[ng++] = (gws_t){addr, hi, now};
+    atomic_store_explicit(&g_ngws, ng, memory_order_release);
+    pthread_mutex_unlock(&g_mu);
+}
+void vka_tbuf_gw_drop(uint64_t addr, uint64_t n) {
+    if (!n || !atomic_load_explicit(&g_ngws, memory_order_acquire)) return;
+    uint64_t hi = addr + n;
+    if (hi < addr) hi = UINT64_MAX;
+    pthread_mutex_lock(&g_mu);
+    int ng = atomic_load_explicit(&g_ngws, memory_order_relaxed), k = 0;
+    for (int i = 0; i < ng; i++) if (!(g_gws[i].lo < hi && addr < g_gws[i].hi)) g_gws[k++] = g_gws[i];
+    if (k != ng) atomic_store_explicit(&g_ngws, k, memory_order_release);
+    pthread_mutex_unlock(&g_mu);
+}
+int vka_tbuf_gw_any(void) { return atomic_load_explicit(&g_ngws, memory_order_acquire) != 0; }
+int vka_tbuf_gw_seen(uint64_t addr, uint64_t n) {
+    if (!n || !atomic_load_explicit(&g_ngws, memory_order_acquire)) return 0;
+    uint64_t hi = addr + n, now = vka_replay_frame();
+    if (hi < addr) hi = UINT64_MAX;
+    int hit = 0;
+    pthread_mutex_lock(&g_mu);
+    int ng = atomic_load_explicit(&g_ngws, memory_order_relaxed), k = 0;
+    for (int i = 0; i < ng; i++) {
+        if (now >= g_gws[i].frame && now - g_gws[i].frame > GWS_TTL_FRAMES) continue;
+        g_gws[k++] = g_gws[i];
+        if (!hit && g_gws[i].lo < hi && addr < g_gws[i].hi) hit = 1;
+    }
+    if (k != ng) atomic_store_explicit(&g_ngws, k, memory_order_release);
+    pthread_mutex_unlock(&g_mu);
+    return hit;
+}
+// PEANUTS end
 void vka_tbuf_wrote(uint64_t addr, uint64_t n) {
     if (!atomic_load_explicit(&g_ni, memory_order_relaxed)) return;
     pthread_mutex_lock(&g_mu);
@@ -125,7 +174,7 @@ static timg *img_make(const tb_t *t, int is2d) {   // (g_mu held)
                             .flags = mut ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0, .imageType = is2d ? VK_IMAGE_TYPE_2D : VK_IMAGE_TYPE_1D,
                             .format = t->f.vk, .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
                             .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, .sharingMode = VK_SHARING_MODE_EXCLUSIVE, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
-    timg x = {t->addr, t->bytes, 0, 0, t->elems, w, h, t->format, is2d, 0, 1, VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
+    timg x = {t->addr, t->bytes, 0, 0, t->elems, w, h, t->format, is2d, 0, 1, 0, VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
     VkResult r = vk.vkCreateImage(V.dev, &ci, NULL, &x.img);
     if (!r) {
         VkMemoryRequirements mr; vk.vkGetImageMemoryRequirements(V.dev, x.img, &mr);
@@ -154,25 +203,26 @@ int vka_tbuf_pending(int id, uint8_t dim) {
     if (!vka_tex_id_is_buffer(id) || !tbuf_mode() || !shape(dim, &is2d) || !tb_of(id, &t)) return 0;
     pthread_mutex_lock(&g_mu);
     const timg *x = img_find(&t, is2d);
-    int p = !x || x->copied_frame != vka_frame() || x->dirty;
+    int p = !x || !x->copied || x->copied_frame != vka_replay_frame() || x->dirty;   // PEANUTS: stable submission frame on worker
     pthread_mutex_unlock(&g_mu);
     return p;
 }
-void vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb) {
+int vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb) {
     tb_t t; int is2d;
-    if (!cb || !tb_of(id, &t)) return;
-    if (!shape(dim, &is2d)) { VRED_ONCE("buffer texture ID %d read as an image of shape %#x (not 1D or 2D): not bound", id, dim); return; }
+    if (!cb || !tb_of(id, &t)) return 0;
+    if (!shape(dim, &is2d)) { VRED_ONCE("buffer texture ID %d read as an image of shape %#x (not 1D or 2D): not bound", id, dim); return 0; }
     pthread_mutex_lock(&g_mu);
     timg *x = img_find(&t, is2d); if (!x) x = img_make(&t, is2d);
-    uint64_t fr = vka_frame();
-    if (!x || (x->copied_frame == fr && !x->dirty)) { pthread_mutex_unlock(&g_mu); return; }
+    uint64_t fr = vka_replay_frame();   // PEANUTS: stable submission frame on worker
+    if (!x) { pthread_mutex_unlock(&g_mu); return 0; }
+    if (x->copied && x->copied_frame == fr && !x->dirty) { pthread_mutex_unlock(&g_mu); return 1; }
     uint64_t n = is2d ? t.elems : x->w, bytes = n * t.f.bpb;
     VkBuffer buf = VK_NULL_HANDLE; VkDeviceSize off = 0;
-    if (vka_gpu_addr_run(t.addr, bytes, &buf, &off) < bytes) { pthread_mutex_unlock(&g_mu); not_placed(&t, "sampled image"); return; }   // PEANUTS: resolve virtual pool texel buffers
+    if (vka_gpu_addr_run(t.addr, bytes, &buf, &off) < bytes) { pthread_mutex_unlock(&g_mu); not_placed(&t, "sampled image"); return 0; }   // PEANUTS: resolve virtual pool texel buffers
     if (off % t.f.bpb) {
         pthread_mutex_unlock(&g_mu); static _Atomic int k; if (atomic_fetch_add(&k, 1) < 8)
             VRED("buffer texture ID %d at %#llx: offset %#llx in its segment is not a multiple of its texel size (%u): not copied into its image", id, (unsigned long long)t.addr, (unsigned long long)off, t.f.bpb);
-        return;
+        return 0;
     }
     vka_barrier(cb);   // the work recorded before (stores into the memory) before the copy reads it
     if (!x->laid) {
@@ -190,17 +240,18 @@ void vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb) {
     } else rg[nr++] = (VkBufferImageCopy){off, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {x->w, 1, 1}};
     vk.vkCmdCopyBufferToImage(cb, buf, x->img, VK_IMAGE_LAYOUT_GENERAL, nr, rg);
     vka_barrier(cb);   // the copy before the reads
-    x->copied_frame = fr; x->dirty = 0; x->last = fr;
+    x->copied_frame = fr; x->copied = 1; x->dirty = 0; x->last = fr;
     static int noted; if (!noted++) VLOG("buffer textures: read as %s images, copied from guest memory on the GPU at their first use in a frame and after GPU writes (first: texture ID %d, %u elements, VkFormat %d)",
                                          is2d ? "2D (16384-texel rows)" : "1D", id, t.elems, t.f.vk);
     pthread_mutex_unlock(&g_mu);
+    return 1;
 }
 VkImageView vka_tbuf_image_view(int id, uint8_t dim, VkFormat *actual) {   // PEANUTS
     tb_t t; int is2d;
     if (!shape(dim, &is2d) || !tb_of(id, &t)) return VK_NULL_HANDLE;
     pthread_mutex_lock(&g_mu);
     timg *x = img_find(&t, is2d); VkImageView v = VK_NULL_HANDLE;
-    if (x && x->copied_frame) { x->last = vka_frame(); v = x->v; if (actual) *actual = t.f.view; }   // PEANUTS: img_make's VkImageViewCreateInfo::format
+    if (x && x->copied) { x->last = vka_replay_frame(); v = x->v; if (actual) *actual = t.f.view; }   // PEANUTS: img_make's VkImageViewCreateInfo::format (works on frame 0 too)
     pthread_mutex_unlock(&g_mu);
     return v;
 }

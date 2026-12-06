@@ -500,10 +500,19 @@ int vka_tex_id_buffer(int id, uint64_t *addr, uint32_t *elems, int *format);   /
 int vka_tex_id_is_buffer(int id);                   // texture ID id was registered as a buffer texture (no lock)
 // ---------- Buffer textures (vka_tbuf.c) ----------
 VkBufferView vka_tbuf_view(int id, int storage);     // a texel buffer view over buffer texture id's guest memory; VK_NULL_HANDLE = none (logged)
+uint64_t vka_replay_frame(void);                    // PEANUTS: frame number of the submission being replayed (stable across worker replay)
 int vka_tbuf_pending(int id, uint8_t dim);           // buffer texture id read as an image of shape dim needs its copy refreshed (outside a render pass: vka_tbuf_refresh)
-void vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb);   // copies buffer texture id's guest memory into its image (outside a render pass)
+int vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb);   // copies buffer texture id's guest memory into its image (outside a render pass); PEANUTS: returns 1 if copy is current
 VkImageView vka_tbuf_image_view(int id, uint8_t dim, VkFormat *actual);   // PEANUTS: on success, optionally returns the copied image's actual view format
 void vka_tbuf_wrote(uint64_t addr, uint64_t n);     // GPU work that writes guest memory [addr, addr+n) was recorded (vka_tex.c gw_add): images of buffer textures over it are copied again at their next use
+void vka_tbuf_gw_mark(uint64_t addr, uint64_t n);   // PEANUTS: remember a guest range written through a storage texel buffer so reads keep using the GPU copy after its fence retires
+void vka_tbuf_gw_drop(uint64_t addr, uint64_t n);   // PEANUTS: forget remembered GPU-written buffer ranges overlapping [addr, addr+n) when a pool is finalized or memory released
+int vka_tbuf_gw_seen(uint64_t addr, uint64_t n);    // PEANUTS: 1 = [addr, addr+n) was written through a storage texel buffer since its pool was placed
+int vka_tbuf_gw_any(void);                          // PEANUTS: lock-free check whether any storage-texel-buffer range is remembered
+void vka_tex_reg_tex_now(int id, const tex_t *t, const view_t *v, int img, uint64_t pgen);   // PEANUTS: apply a texture/image pool registration immediately on the replay thread
+void vka_tex_reg_samp_now(int id, const samp_par *p);                                        // PEANUTS: apply a sampler pool registration immediately on the replay thread
+int vka_worker_defer_reg_tex(int id, const tex_t *t, const view_t *v, int img, uint64_t pgen); // PEANUTS: queue a texture/image pool registration in worker submission order (0 = apply now)
+int vka_worker_defer_reg_samp(int id, const samp_par *p);                                    // PEANUTS: queue a sampler pool registration in worker submission order (0 = apply now)
 int vka_tex_id_pending(int id);                     // texture ID id is registered and its image is not made yet (its first use records commands)
 VkImageView vka_tex_id_view_rec(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkFormat *actual);   // PEANUTS: recording-thread memo; GENERAL layout, actual optionally receives the resolved view format on success
 VkImageView vka_tex_id_view_samp_rec(int id, int sid, VkCommandBuffer cb, uint8_t dim, int storage, VkFormat *actual);   // PEANUTS(upstream-candidate): the same through sampler ID sid (0: not known), whose pinned level a view of the pass's own target follows (vka_tex.c fb_view_levels); PEANUTS: actual as above
