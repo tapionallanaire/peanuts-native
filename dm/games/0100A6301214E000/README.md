@@ -42,6 +42,7 @@ No `pad_layout`: the virtual gamepad starts in the 2D layout. `present_interval`
 - One geometry shader (in `unity_builtin_extra`) fails to compile (`unknown main0_out`); nothing in the opening scenes uses it.
 - The game sets depth mode near = 0.
 - Uniform updates inside a render pass no longer end it: its battles went from about 1,850 to 360 MB of attachment loads and stores a frame (88 → 38 passes).
+- **Resolved (2026-12-07): intermittent black NaN cores and blinding white bloom-orb flashes on Turnip** (Chapter 3 water/emblem effects `149cf9634d64a29e` and Somniel fountain water pass `8e0f8a10aae90b54` / `57bd1eea000ee719`). On Turnip Gen8 V39 (Adreno 840), transparent water/effect draws sampling the scene depth buffer (`D24_UNORM_S8_UINT`) wrote thousands of NaN texels into the `R11G11B10F` HDR target, which Bloom Prefilter (`e6042e55c871889a`, `NMin(color, 65504.0)`) expanded into full-screen white bloom flashes; Qualcomm's system driver produced zero NaNs in the same scenes. `DM_VK_TU_FLUSHALL=1` (`TU_DEBUG=flushall`, recommended on Turnip `driver.id=18`) eliminates the NaNs and flashes while holding 60 fps (GPU ~4-5 ms). `vka_dev.c` also restores `VkPhysicalDeviceVulkan12Properties` (`shaderDenormPreserveFloat16`) for `V.fp16_exact` (`DM_VK_FP16_EXACT`), which was inadvertently dropped in `e0bb18f20`. <!-- PEANUTS -->
 
 ## Movies
 
