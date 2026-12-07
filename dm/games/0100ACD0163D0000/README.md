@@ -8,8 +8,8 @@ Two pull requests brought this game up before this profile, separately: [#339](h
 
 | Setting | Where | Why |
 |---|---|---|
-| The allocator's construction skipped; the host's allocator in its object | [`patches.py`](patches.py), `hle_uemalloc.c` layout `UE3` | it would reserve 1 GB + 37 GB of address space; see [Memory](#memory) |
-| Barriers in the task ring | `patches.py` | its push and pop publish an item with no barrier, and Apple's cores drop items; see [Threads](#threads) |
+| The allocator's construction skipped; the host's allocator in its object | [`patches.tsv`](patches.tsv), `hle_uemalloc.c` layout `UE3` | it would reserve 1 GB + 37 GB of address space; see [Memory](#memory) |
+| Barriers in the task ring | `patches.tsv` | its push and pop publish an item with no barrier, and Apple's cores drop items; see [Threads](#threads) |
 | Node area cut 1 GB → 62 MB and regions of 4 MB and more aligned to 2 MB, as SDK 20 | `dm/tools/sdk_patches.py`, the SDK-wide rules (`MATCH_CUTS`) on `sdk` build `2aef2cff…` | a row for this build gave the node area cut alone until 2026-10-30; the smoke route makes no region of 256 MB or more, and ran the same with the rules |
 | `shader_key_skip 0x770+0x78` | [`game.tsv`](game.tsv) | the engine shares one control section among shaders that differ only in GLSLC's compile information; see [Files and shaders](#files-and-shaders) |
 | A 2 GB block: `mem_reserve 0x80000000`, `mem_alias 0x58000000` | `game.tsv` | the host heap lies outside the block; see [Memory](#memory) |
@@ -34,7 +34,7 @@ The game asks for present interval 2 and runs at 30 fps, as on the Switch. On An
 ## Threads
 
 - **Resolved: every run froze as New Story loaded** (frame 7,800 in one, 11,700 in another): the picture stopped, the sound went on. The main thread spun in the game's wait for two jobs it had just handed the `GameAboveNormalWorker` threads (`main+0x12f8010`, the counter `main+0x511c0f0`, the jobs `main+0x12f8bc0`); both workers sat in the host's same-core handoff after signalling the main thread, waiting for it to block. The host held a waker whose affinity mask (0x5) allows another core, which Horizon would move there: [A same-core handoff holds only a waker pinned to that core](../../../docs/reference/threads.md#a-same-core-handoff-holds-only-a-waker-pinned-to-that-core). The fix is in `hle_thread.c`, for every game.
-- **The task ring's barriers** are #340's finding (freezes at the menus, in the opening and in the diner, 2 of 3 of its runs; [Lock-free queues published without barriers](../../../docs/reference/threads.md#lock-free-queues-published-without-barriers)). Its cut words were checked against this build's disassembly and are in `patches.py`; this port's runs did not meet that freeze before or after.
+- **The task ring's barriers** are #340's finding (freezes at the menus, in the opening and in the diner, 2 of 3 of its runs; [Lock-free queues published without barriers](../../../docs/reference/threads.md#lock-free-queues-published-without-barriers)). Its cut words were checked against this build's disassembly and are in `patches.tsv`; this port's runs did not meet that freeze before or after.
 
 ## Frame rate
 

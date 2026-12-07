@@ -6,6 +6,7 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -13,7 +14,7 @@ import java.util.Map;
 
 /** A pack folder made by scripts/pack_android.py (its pack.tsv) and what it says about a game folder. */
 final class Pack {
-    static final int FORMAT = 1;
+    static final int FORMAT = 1;   // never raised (a raise makes every pack stale): a new fact is a new optional row, which this reader skips when it does not know it (Contract)
 
     final File dir;
     final String titleId, name, version;
@@ -24,6 +25,7 @@ final class Pack {
     final String[] modules;   // the profile's modules, rewritten in the pack
     final List<String> builds;   // "main=<build ID>" rows: the NSO builds the code was rewritten from (PackCheck.build)
     final String packer;   // the commit of the tools that made it ("" when not recorded)
+    final Contract contract;   // its optional contract rows (rewrite_key, chain, packer): empty for a pack from before them
     final String madeBy;   // its made_by row: "app <version>" when this app's pack step made it, "" for a pack from other tools (or from before the row)
     final Map<String, String> scenes = new LinkedHashMap<>();   // its scene_res rows: Scene resolution preset → its RomFS overlay folder in the pack (SceneRes; none from older packs)
     // PEANUTS begin: its variant rows (pack_android.py variant_overlays): a variant whose code had its cuts for this main build and whose RomFS rows, if any, applied to the
@@ -74,6 +76,7 @@ final class Pack {
         builds = rows.getOrDefault("build", List.of());
         List<String> pk = rows.get("packer");
         packer = pk == null || pk.isEmpty() ? "" : pk.get(0);
+        contract = Contract.of(rows);
         List<String> mb = rows.get("made_by");
         madeBy = mb == null || mb.isEmpty() ? "" : mb.get(0);
         for (String v : rows.getOrDefault("scene_res", List.of())) {
@@ -312,6 +315,38 @@ final class Pack {
         String tables = inputsProblem(older, titleId);
         if (tables != null) throw new IOException(tables);
         return new Launch(older, notice);
+    }
+
+    /**
+     * pack.tsv's optional rows of the pack contract (scripts/pack_android.py contract_rows; docs/reference/packing.md, The pack contract), read tolerantly: a pack made
+     * before a row has none of it, and the row is then empty here, never an error. The format stays 1 (FORMAT): a new fact is a new optional row (PackContractJvmTest).
+     */
+    static final class Contract {
+        /** Each module's rewrite key as its &lt;module&gt;.android.key held it when pack.tsv was written (rewrite_key rows); the code check still reads the key files */
+        final Map<String, String> rewriteKeys;
+        /** The shader chain (DMSH_VK_CHAIN) of the library in the pack (its chain row), "" for none or a pack from before the row */
+        final String chain;
+        /** The commit of the tools that made the pack (its packer row), "" when not recorded */
+        final String packer;
+
+        private Contract(Map<String, String> rewriteKeys, String chain, String packer) {
+            this.rewriteKeys = Collections.unmodifiableMap(rewriteKeys); this.chain = chain; this.packer = packer;
+        }
+
+        /** The contract rows of pack.tsv's rows (row name → its values, as Pack.read collects them); a malformed rewrite_key row is skipped */
+        static Contract of(Map<String, List<String>> rows) {
+            Map<String, String> keys = new LinkedHashMap<>();
+            for (String v : rows.getOrDefault("rewrite_key", List.of())) {
+                int t = v.indexOf('\t');
+                if (t > 0 && t + 1 < v.length() && !keys.containsKey(v.substring(0, t))) keys.put(v.substring(0, t), v.substring(t + 1).trim());
+            }
+            return new Contract(keys, first(rows, "chain"), first(rows, "packer"));
+        }
+
+        private static String first(Map<String, List<String>> rows, String key) {
+            List<String> v = rows.get(key);
+            return v == null || v.isEmpty() ? "" : v.get(0).trim();
+        }
     }
 
     private static String one(Map<String, List<String>> rows, String key) throws IOException {

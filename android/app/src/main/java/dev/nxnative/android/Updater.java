@@ -142,7 +142,7 @@ final class Updater {
         URL u = new URL(url);
         if (!"https".equals(u.getProtocol())) throw new Failure("not an https link: " + url);
         HttpsURLConnection c = (HttpsURLConnection) u.openConnection();
-        c.setRequestProperty("User-Agent", "BananaNative-updater");
+        c.setRequestProperty("User-Agent", "PeanutsNative-updater");
         c.setRequestProperty("Accept", accept);
         if (fresh) {
             c.setRequestProperty("Cache-Control", "no-cache");
@@ -276,8 +276,8 @@ final class Updater {
             UI.post(() -> {
                 if (gone(a)) return;
                 wait.dismiss();
-                if (fail != null) Toast.makeText(a, "Update check failed: " + fail, Toast.LENGTH_LONG).show();
-                else if (got == null) Toast.makeText(a, "You're up to date (v" + UpdateCheck.text(cur) + ")", Toast.LENGTH_LONG).show();
+                if (fail != null) dev.peanuts.ui.Toasts.makeText(a, "Update check failed: " + fail, Toast.LENGTH_LONG).show();
+                else if (got == null) dev.peanuts.ui.Toasts.makeText(a, "You're up to date (v" + UpdateCheck.text(cur) + ")", Toast.LENGTH_LONG).show();
                 else popup(a, got);
             });
         }, "nx-update-check").start();
@@ -291,7 +291,7 @@ final class Updater {
         try { ReleasePage.show(a, u, version(a), () -> download(a, u)); }
         catch (Throwable e) {   // PEANUTS: the page is shown at every start when a release is newer, so nothing in it may close the app (0.1.1 and 0.1.2 did, on Android 13: a NoSuchMethodError in the notes)
             Log.e(TAG, "the update page did not open for " + u.tag(), e);
-            try { Toast.makeText(a, "Version " + UpdateCheck.text(u.version) + " is available, but its page could not be shown. Get it from the project's releases page.", Toast.LENGTH_LONG).show(); }
+            try { dev.peanuts.ui.Toasts.makeText(a, "Version " + UpdateCheck.text(u.version) + " is available, but its page could not be shown. Get it from the project's releases page.", Toast.LENGTH_LONG).show(); }
             catch (Throwable ignored) { }
         }
     }
@@ -451,7 +451,7 @@ final class Updater {
         if (size > MAX_APK) throw new Failure("the APK is larger than 1 GB");
         File d = dir(c);
         if (!d.isDirectory() && !d.mkdirs()) throw new Failure("cannot make " + d);
-        String name = "banana-native-" + u.tag().replaceAll("[^A-Za-z0-9._-]", "_");
+        String name = "peanuts-native-" + u.tag().replaceAll("[^A-Za-z0-9._-]", "_");
         File part = new File(d, name + ".part"), apk = new File(d, name + ".apk");
         part.delete(); apk.delete();
         MessageDigest md;
@@ -505,7 +505,7 @@ final class Updater {
         if (f == null) return;
         if (!f.isFile()) { pending = null; return; }
         if (a.getPackageManager().canRequestPackageInstalls()) install(a, f);
-        else { pending = null; f.delete(); Toast.makeText(a, "Installs from this app are not allowed: the update was not installed", Toast.LENGTH_LONG).show(); }
+        else { pending = null; f.delete(); dev.peanuts.ui.Toasts.makeText(a, "Installs from this app are not allowed: the update was not installed", Toast.LENGTH_LONG).show(); }
     }
 
     private static void commit(Activity a, File apk) throws IOException {

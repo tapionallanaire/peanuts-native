@@ -191,7 +191,7 @@ public final class UsersPage {
         c.addView(t, PUi.wrap());
         c.setOnClickListener(Feel.button(v -> name("Add a user", "", n -> {
             UsersPort.User u = UsersPort.add(a, n);
-            if (u == null) { Toast.makeText(a, "There are already " + UsersPort.MAX + " users", Toast.LENGTH_SHORT).show(); return; }
+            if (u == null) { dev.peanuts.ui.Toasts.makeText(a, "There are already " + UsersPort.MAX + " users", Toast.LENGTH_SHORT).show(); return; }
             focused = u.uid;
             refresh();
         })));
@@ -276,7 +276,7 @@ public final class UsersPage {
                         .setItems(items, (x, w) -> {
                             Feel.picked(x);
                             if (!dev.nxnative.android.UserSaves.open(a, mine.get(w).titleId, u.uid))
-                                Toast.makeText(a, mine.get(w).name + " is not in the library", Toast.LENGTH_SHORT).show();
+                                dev.peanuts.ui.Toasts.makeText(a, mine.get(w).name + " is not in the library", Toast.LENGTH_SHORT).show();
                         })
                         .setNegativeButton("Cancel", null).create();
                 Feel.dialog(d);
@@ -353,7 +353,7 @@ public final class UsersPage {
         }
         AlertDialog d = PUi.sheet(a, title, box).setPositiveButton(ok, Feel.confirm((x, w) -> {
             String n = UsersPort.clean(f.getText().toString());
-            if (n.isEmpty()) { Feel.refused(a); Toast.makeText(a, "A user needs a name", Toast.LENGTH_SHORT).show(); return; }
+            if (n.isEmpty()) { Feel.refused(a); dev.peanuts.ui.Toasts.makeText(a, "A user needs a name", Toast.LENGTH_SHORT).show(); return; }
             done.accept(n);
         })).setNegativeButton("Cancel", null).create();
         Feel.dialog(d);

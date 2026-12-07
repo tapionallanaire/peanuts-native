@@ -10,7 +10,7 @@ Brought up on the Mac from 4.0.0: boot, the title with its demo race, the Mii pi
 
 | Setting | Where | Why |
 |---|---|---|
-| `render_cond on` | [`game.tsv`](game.tsv) | the race records `SetRenderEnableConditional` as a course loads: evaluated at replay, as on the GPU (drawn anyway, the same race route at the same frames looked the same; evaluated is NVN's behaviour) |
+| `render_cond` (host default) | none | the race records `SetRenderEnableConditional` as a course loads: evaluated at replay, as on the GPU (drawn anyway, the same race route at the same frames looked the same; evaluated is NVN's behaviour) |
 | 4 GB layout: `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | `game.tsv` | no virtual address memory: the game sets a 3.03 GB heap (pool − 64 MB) in the 3.25 GB heap region |
 | `sys_resource 0x0` | `game.tsv` | the NPDM declares 0 MB of system resource: `IsVirtualAddressMemoryEnabled` is false, as on Horizon |
 | `modules main subsdk0 sdk` | `game.tsv` | every module `main` imports from |
@@ -43,7 +43,7 @@ The game builds Mii heads from the console's MiiModel system data, starting at b
 ## Rendering
 
 - **Resolved: a 2D array in a cube slot.** As a race loads, the game binds a one-layer 2D array (format 0x44) at slot 10 of two pixel shaders that declare a cube there, and it was bound as is (`texture type mismatch … declares slot 10 as Metal type 5, texture … is type 3`). The zero cube is now bound for a 2D array of fewer than six layers in a cube slot (`tex_fit`).
-- The race records conditional rendering as a course loads; `render_cond on` evaluates it at replay.
+- The race records conditional rendering as a course loads; `render_cond` (on for every game) evaluates it at replay.
 
 ## Files and shaders
 
@@ -60,7 +60,7 @@ The game builds Mii heads from the console's MiiModel system data, starting at b
 <!-- PEANUTS begin: picture shapes -->
 ## Picture shapes (Android)
 
-**Untested.** Game settings › Display offers **Fill the screen** on 4.0.0 through 2 `aspect_plan` rows that nobody has seen on a device (`aspect_plan_untested 1`, and the Fill choice says so). They are every place this build's main has the width,height pairs in data, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
+**Untested.** Game settings › Display offers **Fill the screen** on 4.0.0 through 2 `aspect_plan` rows that nobody has seen on a device (the game is not in `peanuts/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the width,height pairs in data, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
 <!-- PEANUTS end -->
 
@@ -83,7 +83,7 @@ CTGP Deluxe 1.1.1 is made for 3.0.3, a 32-bit build, and its own code (a Skyline
 <!-- PEANUTS begin: extra cups -->
 ## Extra cups (Android)
 
-A mod can add cups to 4.0.1: up to 16 from cup index 25, with up to 64 tracks from track ID 123, each in a folder of its own. The mod's cups table, `romfs/Peanuts/cups.tsv`, names them (a [mod port](mod_ports/) writes it at install); the host reads it at the course object's constructor ([`hle_mk8_cups.c`](../../host/hle_mk8_cups.c)), and the game reaches the extra entries through the observation gates of [`patches.py`](patches.py). Without a table the gates give the game's own values.
+A mod can add cups to 4.0.1: up to 16 from cup index 25, with up to 64 tracks from track ID 123, each in a folder of its own. The mod's cups table, `romfs/Peanuts/cups.tsv`, names them (a [mod port](mod_ports/) writes it at install); the host reads it at the course object's constructor ([`hle_mk8_cups.c`](../../mods/ctgp/mk8_cups.c)), and the game reaches the extra entries through the observation gates of [`patches.tsv`](patches.tsv). Without a table the gates give the game's own values.
 
 - **Cups and tracks.** The cup table is a sead SafeArray of 25 entries of 0x80 bytes at the start of the course object (made at `main+0x40293c`, constructor `main+0x3f96b0`); an entry holds up to 8 tracks of `{ID, platform prefix label or -1, name label, flag}` (flag 1 for the battle cup's arenas). Two maps of 123 entries, `+0xC80` for races and `+0x1058` for battles, give each track ID its `{cup, place}`. 56 reader sites in 22 functions address the cup table and 22 sites in 18 functions the maps, each with a range check that reads entry 0 when the index is out of range. Their checks are raised and their addresses come from the host, which gives an extra cup or track its own entry.
 - **Names, pictures, icons.** The track enum (`main+0xed765d`, 124 names, `main+0x1b4ac` answers indexes up to 123) gives an extra track's folder; the course picture is `ym_CoursePict_<folder>_00^u.bntx` (`main+0x418ed0`), loaded with the others at the menu's start (`main+0x418e3c`'s loop takes the extra tracks too; the menu's resource table has 150 entries, `main+0x405fa4`, which are 64 more: past 46 extra tracks the pictures were not loaded); the cup's name label (`main+0x41fd6c`, a table of 24 labels) and its icon name in the race intro and in Mario Kart TV's replay intro (`main+0x50ccc0` and `main+0x50e100` cap the cup at 23) are the table's. Both find an icon only among those the race HUD loaded at its start (`main+0x50c6a8`, a list of the game's cups): its last call becomes a loop that loads the extra cups' icon files too. The cup select's icon is frame `<cup index>` of the layout's `P_CupIcon_00` animation (`main+0x43bb68`), which the port extends. Five race-track checks (ID 16-66 or 75-122) take the extra IDs as race tracks.

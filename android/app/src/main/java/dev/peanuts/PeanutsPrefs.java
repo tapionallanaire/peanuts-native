@@ -274,6 +274,11 @@ public final class PeanutsPrefs {
     public static void pictureFor(Context c, String titleId) { of(c).edit().putString("picture_for", titleId).apply(); }
 
     public static boolean motionReduced(Context c) { return of(c).getBoolean("motion_reduced", false); }
+    /** Settings › App › Look › Theme › Glass (dev.peanuts.ui.ThemeParts): the panels of every theme with a background as clear glass. Off by default */
+    public static boolean glassPanels(Context c) { return of(c).getBoolean("glass_panels", false); }
+    /** Whether the player set Glass themselves (choosing Lens turns it on until then) */
+    public static boolean glassPanelsSet(Context c) { return of(c).contains("glass_panels"); }
+    public static void glassPanels(Context c, boolean on) { of(c).edit().putBoolean("glass_panels", on).commit(); }
     public static void motionReduced(Context c, boolean on) { of(c).edit().putBoolean("motion_reduced", on).apply(); }
     /** Settings > App > Extras > Smooth Experience (dev.peanuts.smooth.Smooth): the switch, off by default, and each of its items (SmoothItems), on by default.
      *  commit, not apply: the game's process reads them at its start, which may come right after the change */

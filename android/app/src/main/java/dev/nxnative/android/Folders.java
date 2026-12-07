@@ -129,12 +129,13 @@ final class Folders {
      * The save folder the next start of the game uses (the host's DM_SAVE: GameActivity.saveDir): the picked one, else the app's saves/<id>, except while an older
      * version's save beside the game waits to be copied in (SaveMigrate.needed): then that one, which the next start copies, and which Back up / Restore use until then
      */
-    static File save(Context a, Game g) {
-        if (g == null) return null;
-        String s = Prefs.folder(a, "save_" + g.titleId);
+    static File save(Context a, Game g) { return g == null ? null : save(a, g.titleId, g.gameDir); }
+
+    static File save(Context a, String titleId, String gameDir) {   // PEANUTS: the control interface's status file names it too (GamePagePort.saveFolder)
+        String s = Prefs.folder(a, "save_" + titleId);
         if (s != null) return new File(s);
-        File app = AppStorage.save(a, g.titleId), old = Prefs.oldSaveDefault(new File(g.gameDir), g.titleId);
-        return Prefs.migratedFrom(a, g.titleId) == null && SaveMigrate.needed(old, app) ? old : app;
+        File app = AppStorage.save(a, titleId), old = Prefs.oldSaveDefault(new File(gameDir), titleId);
+        return Prefs.migratedFrom(a, titleId) == null && SaveMigrate.needed(old, app) ? old : app;
     }
 
     /** The default save folder's state in words: in app storage (and copied there from where), or still beside the game until the next start copies it */

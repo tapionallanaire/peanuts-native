@@ -136,14 +136,25 @@ REGRESSION = pick('regression', 'Did it work before?', [
 ])
 
 
+def example_game(root=ROOT):
+    """The example in the free text box: the catalog's first game (name order) with a display version, as (name, title ID, version, update
+    number), so the forms name a game the app plays without this script naming one"""
+    for g in catalog.build(root, warn=lambda m: None)['games']:
+        for b in g['builds']:
+            if b['display']:
+                return g['name'], g['title_id'], b['display'], b['number']
+    raise SystemExit('issue forms: no game in the catalog has a display version')
+
+
 def game_fields(which):
     """The game and its version as one pick (a form cannot make one list depend on another), and a line for one that is not listed"""
+    name, title, shown, number = example_game()
     return [
         pick('game', 'Game and version', game_versions() + [OTHER_VERSION, ANOTHER_GAME],
              f'Every game with every update this app version plays: pick {which}, as its card shows it. Not listed? Pick one of the last '
              'two lines and write it below.'),
         line('game_other', 'Game and version, if not in the list', 'The name, the title ID (16 characters, on the game\'s sheet) and the '
-             'update, in either form (1.2.2 or v393216).', 'Super Mario Bros. Wonder, 010015100B514000, 1.2.2'),
+             f'update, in either form ({shown} or v{number}).', f'{name}, {title}, {shown}'),
     ]
 
 
@@ -453,7 +464,8 @@ def builder_problem():
         'labels': ['bug'],
         'body': [
             md(f'Building on the device? Use **Build problem**. The desktop builder is described in [BUILDER.md]({REPO}/blob/main/peanuts/docs/'
-               'BUILDER.md).\n'
+               'BUILDER.md). A problem with Peanuts Native Builder, the official Windows app, goes to '
+               '[its own issues](https://github.com/davdxpx/peanuts-native-builder/issues).\n'
                'Give paths only as far as they matter, and never attach game files, keys or anything the builder extracted from a game. '
                f'{LANGUAGE}\n'),
             what('What you ran and what happened.'),
@@ -509,6 +521,32 @@ def feature_request():
     }
 
 
+def host_gap():
+    return {
+        'name': 'Core fix request',
+        'description': 'A game works only with a profile key or option (for example core_preempt). Ask for the fix in the core so '
+                       'every game gets it',
+        'labels': ['host-gap'],
+        'body': [
+            md('A game profile makes a game better than on the console; it should never be what makes the game work. When a game needs a key '
+               'or a DM_ switch to draw or run correctly, the cause is in the shared core, and this form asks for that fix so every game gets it '
+               '(peanuts/docs/ARCHITECTURE.md). You can keep the key in your profile pull request meanwhile: link this issue in it. The '
+               'maintainer reads these in the triage pass. '
+               f'{LANGUAGE}\n'),
+            line('game', 'Game', 'Its name, title ID and version, as its card or sheet shows them.', 'Super Mario Odyssey, 0100000000010000, 1.4.1',
+                 required=True),
+            line('workaround', 'Key or switch that makes it work', 'The game.tsv key or DM_ switch, and its value.', 'core_preempt lock',
+                 required=True),
+            text('without', 'What happens without it', 'What you see or hear, and where in the game.', required=True),
+            line('device', 'Device and GPU driver', 'Device, chip, Android version, and the driver (Turnip and its version, or the system driver).',
+                 'AYN Thor Pro, Snapdragon 8 Gen 2, Android 13, Turnip 27.0.0-R2', required=True),
+            line('pr', 'Profile pull request', 'Its number, if there is one.', '#1234'),
+            text('log', 'Log, if you can', 'Drag in the log of a run without the key (hold the game\'s cover, Storage, Share log).'),
+            checks('rules', 'Rules', [("My post has no game files, keys, firmware or links to them, and doesn't ask for any.", True)]),
+        ],
+    }
+
+
 def question():
     return {
         'name': 'Question, device report or development topic',
@@ -550,6 +588,7 @@ FILES = {
     '2_build_problem.yml': with_notice(build_problem),
     '3_setup_problem.yml': with_notice(setup_problem),
     '4_builder_problem.yml': with_notice(builder_problem),
+    '5_core_fix_request.yml': host_gap,
     '6_feature_request.yml': with_notice(feature_request),
     '7_question.yml': with_notice(question),
 }

@@ -213,6 +213,14 @@ public final class BottomScreen {
     /** Home is drawn again when the answer of twoScreens may have changed (its render skips what did not change) */
     private static void screensChanged() { UI.post(Library::screensChanged); }
 
+    /** Settings from Home, on any device (Home's Find: the game list in About); false off Home */
+    static boolean toSettings() {
+        Runnable r = openSettings;
+        if (r == null) return false;
+        r.run();
+        return true;
+    }
+
     static boolean settings() {
         if (!showing() || openSettings == null || launch != null || setup) return false;
         openSettings.run();

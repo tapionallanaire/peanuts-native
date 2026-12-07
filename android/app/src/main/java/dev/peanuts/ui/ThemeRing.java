@@ -97,6 +97,16 @@ final class ThemeRing {
                     p.setShader(new SweepGradient(cx, cy, new int[] {0xFFF0A8E8, 0xFFB9A4FF, 0xFF8FE3E0, 0xFFC6F0A8, 0xFFF0A8E8}, null));
                     stroke(c, cx, cy, r, 3.5f);
                     break;
+                case Themes.GLASS:   // a ring of glass: a soft glow of the pools' blue and magenta outside, a tube lit white on top into sky blue
+                    p.setShader(new SweepGradient(cx, cy, new int[] {0x592F6BFF, 0x59FF4FA3, 0x5900B8C8, 0x592F6BFF}, null));
+                    stroke(c, cx, cy, r + 3 * d, 6);
+                    p.setShader(new LinearGradient(0, cy - r, 0, cy + r, new int[] {0xFFFFFFFF, 0xFF8FC8FF, 0xFF5A78C8}, new float[] {0, 0.5f, 1}, Shader.TileMode.CLAMP));
+                    stroke(c, cx, cy, r, 3.5f);
+                    p.setShader(null);
+                    p.setColor(0xCC0B0F1A);
+                    p.setAlpha(alpha * 0xCC / 255);
+                    stroke(c, cx, cy, r - 3.5f * d, 1.2f);
+                    break;
                 case Themes.WINTER:   // a wreath, with a bow at the bottom
                     Winter.ring(c, p, cx, cy, r, d, alpha);
                     break;

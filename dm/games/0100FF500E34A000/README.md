@@ -20,7 +20,7 @@ On the release list from 0.1.10 (`peanuts/release-titles.txt`, so in the default
 New Game → Sword Valley prologue (Mechon M72, the M82 boss) → Colony 9: Shulk and Reyn's
 first fights, the road into Colony 9 and the Commercial District, day to evening, save and load.
 
-- **Colony 9 roads: fixed by the profile's `Road fix` option (`DM_VK_UBWC_RAWVIEW`, restart).**
+- **Colony 9 roads: fixed by `DM_VK_UBWC_RAWVIEW` (restart), on for every game since; it was this profile's `Road fix` option.**
   Four shaders (`48b8ea8fad25398d`, `fe993ca274dfde1c`, `5119ea2c4c0a2211`, `efa9a20a7f820920`)
   read the 1280x720 A2B10G10R10 targets (NVN format `0x3d`) as uint shader images: their raw
   32-bit words. The replay had no uint view of that packed format, so the images read as unbound
@@ -28,9 +28,8 @@ first fights, the road into Colony 9 and the Commercial District, day to evening
   `class_twin` (`vka_tex.c`) gives packed 4-byte formats R32_UINT / R32_SINT twins, and an image
   with a view of another texel layout is made uncompressed (`VK_IMAGE_COMPRESSION_DISABLED_EXT`),
   since Turnip on a7xx keeps UBWC for it whatever its view formats and the R32_UINT view alone drew
-  the roads in black and grey blocks. The profile sets the option (`recommend any`), so this game
-  gets it on every device; with the option off (`DM_VK_UBWC_RAWVIEW=0`, or no such row in another
-  game's profile) every game's images are made as before. On the AYN Thor (Turnip v27.0.0-R1) the
+  the roads in black and grey blocks. The host does this for every game now, on every driver; with
+  `DM_VK_UBWC_RAWVIEW=0` every image is made as before. On the AYN Thor (Turnip v27.0.0-R1) the
   roads drew right; `TU_DEBUG=noubwc` did too, `sysmem`, `nolrz`, `DM_VK_UBWC=0` and
   `DM_VK_ZSHARE=0` did not.
 - **Frame pacing:** the game times its own 30 fps (33.23 ms a frame) and presents at interval 1,

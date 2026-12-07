@@ -11,6 +11,7 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vk_android.h"
+#include "vka_gate.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,9 +48,17 @@ static int str_get(const char *key, char *out, size_t n) {   // 1 = set (out hol
     return r;
 }
 int vka_env_str(const char *key, char *out, size_t n) { return str_get(key, out, n); }
+// An unset switch's default: a default gate's old one for a game below the gate's epoch (vka_gate.h), with one [gate] line for the switch in the run; else the call site's
+static double gate_default(const char *key, double def) {
+    const vka_gate *gt = vka_gate_of(vka_gates, VKA_NGATES, key, DM_GAME_BASELINE);
+    if (!gt) return def;
+    static _Atomic unsigned char said[VKA_NGATES + 1];
+    if (!atomic_exchange(&said[gt - vka_gates], 1)) { char b[192]; vka_gate_line(b, sizeof b, gt, DM_GAME_BASELINE); LOG("%s", b); }
+    return gt->old_default;
+}
 double vka_env_slow(vka_envc *c, const char *key, double def) {
     uint32_t g = atomic_load(&vka_env_gen);   // before the value: a change applied meanwhile makes the next call read again
-    char b[256]; double v = str_get(key, b, sizeof b) ? strtod(b, NULL) : def;
+    char b[256]; double v = str_get(key, b, sizeof b) ? strtod(b, NULL) : gate_default(key, def);
     // Refresh the cache only to a newer generation, one thread at a time (gen UINT32_MAX while v is written: readers take this slow path meanwhile); a thread whose g is
     // older than the cache's, or that loses the race, returns its value uncached
     uint32_t cur = atomic_load_explicit(&c->gen, memory_order_relaxed);
@@ -148,6 +157,8 @@ static void stats_line(uint64_t f) {
     { char ab[400]; vka_tex_alias_stats(ab, sizeof ab); VLOG("ctl: %s", ab); }
     { char cb[700]; vka_tex_cache_stats(cb, sizeof cb); VLOG("ctl: %s", cb); }
     VLOG("ctl: shader images in their declared format: %u shaders, %u bindings in their own format instead", vka_shader_imgdecl_count(), vka_draw_imgdecl_fallbacks());   // PEANUTS: the exact total (vka_shader.c)
+    VLOG("ctl: dynamic texture handles: %u shaders proven to read them from c2's tables (loaded), %u not proven (refused)", vka_shader_dyn_count(1), vka_shader_dyn_count(0));   // vka_shader.c dyn_refusal
+    { unsigned fm, fr; vka_shader_imgfloat_counts(&fm, &fr); VLOG("ctl: integer storage images read as float images: %u compute modules made, %u refused (DM_VK_IMG_FLOAT)", fm, fr); }
     { char im[600]; vka_imem_stats(im, sizeof im); VLOG("ctl: %s", im); }
     { char bs[1000]; vka_tex_big_stats(bs, sizeof bs); if (bs[0]) VLOG("ctl: %s", bs); }
     { char ss[300]; vka_tex_soft_stats(ss, sizeof ss); VLOG("ctl: %s", ss); }

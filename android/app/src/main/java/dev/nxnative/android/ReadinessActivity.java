@@ -297,7 +297,7 @@ public final class ReadinessActivity extends Activity {
     static void copy(Context c, String text) {
         ClipboardManager cm = c.getSystemService(ClipboardManager.class);
         if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Readiness report", text));
-        Toast.makeText(c, "Readiness report copied", Toast.LENGTH_SHORT).show();
+        dev.peanuts.ui.Toasts.makeText(c, "Readiness report copied", Toast.LENGTH_SHORT).show();
     }
 
     // ---- What the launcher knows without Vulkan (shared with GameActivity) ----

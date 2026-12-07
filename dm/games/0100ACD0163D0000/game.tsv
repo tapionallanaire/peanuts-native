@@ -34,6 +34,9 @@ mem_alias	0x58000000
 mem_stack	0x10000000
 app_pool	0xCD500000
 sys_resource	0x2000000
+# Unreal's allocator on a host malloc zone (hle_uemalloc.c layout UE3; the launcher passes the row as DM_UE_MALLOC): main 1.0.5's allocator object (bss), its vtable (25 slots) and the
+# allocator cut of patches.py with the instruction it leaves there (b 0x192fea4, a4040014). UE3 has no FMallocBinned3 name for the rewriter to find, so the row names this build only
+ue_malloc	feae83dc9e9fb34c77d0a62f1fa9ae9f	UE3	0x51818c0	0x329a408	0x192ec14	0x140004a4
 
 # ---- Shader split ----
 shader_groups	/BmGame/=bmgame

@@ -8,7 +8,7 @@ Update 16.0.2 (v2228224, Sunbreak included) over the base game, SDK 11.4.3. Capc
 |---|---|---|
 | `fps_target 60` | [`game.tsv`](game.tsv), `hle_fpslock.c` (`main` build `c9a3dd77…`) | the host raises RE Engine's frame limit from 30 to 60; see [Frame rate](#frame-rate) |
 | `present_interval display` | `game.tsv` | the game still asks for present interval 2; display mode ignores it. Both keys are needed for 60 |
-| `tex_flush_upload on`, `tex_dirty_upload on` | `game.tsv` | RE Engine fills small textures from the CPU in place (the menu cursor's 8 × 8 BC1 texture: 32 bytes written into a CPU-visible pool, no packaged layout, no `WriteTexels`); without them the cursor highlight composited black on black and the menus looked frozen |
+| [texture follow](../../../docs/reference/nvn-objects.md#cpu-written-textures-followed-for-every-game-texture-follow-android) (host default on Android since 0.1.11, `DM_VK_TEX_FOLLOW`) | none | RE Engine fills small textures from the CPU in place (the menu cursor's 8 × 8 BC1 texture: 32 bytes written into a CPU-visible pool, no packaged layout, no `WriteTexels`); without the upload the cursor highlight composited black on black and the menus looked frozen. The profile set `tex_flush_upload on` and `tex_dirty_upload on` until then; the Metal host (Mac, iOS) reads only the keys, so there these textures are no longer uploaded. Not run on a phone since the rows went. |
 | `mem_used 0x14800000` (328 MB) | `game.tsv` | the loaded modules take 0x13fa4000 (`main` alone 314 MB of text + ro + data), so `SetHeapSize(pool − 64 MB − bss)` (0xc9000000) failed at boot (`[mem] SetHeapSize … + modules … > app pool`). With 328 MB the heap is 2.88 GB |
 | 4 GB layout: `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | `game.tsv` | the NPDM declares no system resource, so there is no virtual address memory: 256 MB alias, 256 MB stacks, 3.25 GB heap region |
 | `pad_layout full` | `game.tsv` | a 3D action game: the camera on the right stick, the item bar on the D-pad |
@@ -97,3 +97,10 @@ General host changes first needed here; each applies to every game:
 - Texture layout: NVN's automatic block height now truncates for every game (`pick_tile(ah * 3 / 16)`), which matters for this game's sparse textures; not re-checked here ([Automatic block height truncates](../../../docs/reference/rendering.md#automatic-block-height-truncates)).
 - The 53 geometry shaders and the 121 fully dynamic handles (type 4) are not supported.
 - 8- and 16-bit integer formats feeding float inputs still go through the CPU conversion (red line 99).
+
+## Engine frame-limit row (`fps_lock`)
+
+`fps_lock c9a3dd7702075ecd90101f4555389582 fps_f32 0x1295b3f0/0x434` (16.0.2; until 2026-12 a row of `hle_fpslock.c`'s `k_locks`): RE Engine's frame limit, a float at
+`[main+0x1295b3f0]+0x434` (the pointer is a global in main's bss). The frame loop (`main+0x6b106c8`) sleeps until `[+0x430]` / `[+0x434]` sixtieths of a second have passed (`[+0x430]` = 60)
+and steps the game by the time that really passed (`+0x41c`), so a higher limit runs the game faster in frames at the same speed. The game sets 30 after boot; it also asks for present
+interval 2, which the profile's `present_interval display` ignores. From masagrator's FPSLocker config for this build (FPSLocker-Warehouse, `patches/0100B04011742000/C9A3DD7702075ECD.yaml`).

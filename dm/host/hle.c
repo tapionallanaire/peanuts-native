@@ -13,7 +13,13 @@ static const char *g_stub_name[MAX_STUB];
 static uint8_t g_stub_seen[MAX_STUB];
 extern uint64_t unimpl_stubs[MAX_STUB];   // 8 bytes per stub
 
+static uint8_t g_stub_eos[MAX_STUB];       // an EOS_* stub that the offline EOS stand-in answers (DM_EOS_STANDIN=1, hle_eos.c); 0 for every stub without the switch
+// The stand-in is hle_eos.c's; units linked without it (host unit tests) take these, with the stand-in off
+__attribute__((weak)) int eos_standin_on(void) { return 0; }
+__attribute__((weak)) uint64_t eos_standin_call(const char *name, const uint64_t *regs, int first) { (void)name; (void)regs; (void)first; return 0; }
+
 uint64_t unimpl_c(unsigned idx, uint64_t *regs) {
+    if (g_stub_eos[idx]) { int first = !g_stub_seen[idx]; g_stub_seen[idx] = 1; return eos_standin_call(g_stub_name[idx], regs, first); }
     if (!g_stub_seen[idx]) {   // once per stub (a counter in the byte wrapped every 256 calls: Ace Attorney Investigations Collection calls nnProfilerRecordHeartbeat every frame)
         g_stub_seen[idx] = 1;
         LOG("UNIMPL %s (x0=%#llx x1=%#llx x2=%#llx)", g_stub_name[idx], regs[0], regs[1], regs[2]);
@@ -68,6 +74,7 @@ uint64_t resolve_import(module_t *m, const char *name) {
     if (g_nstub >= MAX_STUB) die("stub overflow");
     unsigned k = g_nstub++;
     g_stub_name[k] = name;
+    g_stub_eos[k] = !strncmp(name, "EOS_", 4) && eos_standin_on();
     if (!stub_idx || (unsigned)g_nstub * 2 > stub_mask + 1) {   // the first stub, or past half full: (re)build at twice the size
         unsigned cap = stub_idx ? (stub_mask + 1) * 2 : 512;
         free(stub_idx); stub_idx = calloc(cap, sizeof *stub_idx); stub_mask = cap - 1;
@@ -101,6 +108,14 @@ enum { G_SVC, G_CNTPCT, G_CNTVCT, G_OBS, G_SPIN };
 static void (*g_obs_fn[OBS_MAX])(uint64_t *regs, int param); static int g_obs_have[OBS_MAX];
 void gate_obs_set(int id, void (*fn)(uint64_t *regs, int param)) { if (id <= 0 || id >= OBS_MAX) die("observation gate number out of range %d", id); g_obs_fn[id] = fn; }
 int gate_obs_present(int id) { return id > 0 && id < OBS_MAX && g_obs_have[id]; }
+int gate_obs_attached(int id) { return id > 0 && id < OBS_MAX && g_obs_fn[id]; }   // a callback serves it (hle_mod.c opens a mod library for a gate none serves)
+uint64_t dm_guest_x18(void) { return (uint64_t)(uintptr_t)dm_slot_get(18); }   // the guest's x18 at a gate, for a mod library (dm_mod.h)
+int gate_obs_max(void) { return OBS_MAX; }   // for hle_mod.c, which has no dm.h
+uint8_t *dm_module_base(const char *name, uint64_t *size) {   // a loaded module's base and size, for a mod library (dm_mod.h)
+    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, name)) { if (size) *size = g_mod[i].size; return g_mod[i].base; }
+    if (size) *size = 0;
+    return NULL;
+}
 typedef struct { uint64_t ret; int kind, arg; uint64_t orig; } gate_t;
 #define GATE_BITS 15                     // 32768 slots, gate count ≤ 8192, load factor ≤ 1/4 (spin wait gates: Tears of the Kingdom's main has 843)
 static gate_t g_gate[1u << GATE_BITS];

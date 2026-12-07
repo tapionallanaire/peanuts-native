@@ -247,6 +247,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
       if (!pp || !*pp) { fprintf(stderr, "DM_RUNTIME_PROFILE build with no DM_PROFILE_PATH: nxreplay has no game profile to load\n"); return 2; }
       const char *err = profile_rt_load(pp);
       if (err) { fprintf(stderr, "profile: %s (%s)\n", err, pp); return 2; }
+      { char ov[256]; profile_rt_env_overrides(ov, sizeof ov); if (*ov) fprintf(stderr, "profile: environment overrides %s\n", ov); }
       const char *sw = profile_rt_load_seed(getenv("DM_PROFILE_SEED"));
       if (sw) fprintf(stderr, "[RED] %s\n", sw);
     }

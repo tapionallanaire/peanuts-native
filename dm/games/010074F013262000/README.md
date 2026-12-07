@@ -74,20 +74,25 @@ Reviewed FPSLocker Warehouse 2.2.1 (`82D187FE9EF9BE92`) rows in `game.tsv` unloc
 - `mem_map_limit` (on for every game): startup attempts 1 MB physical commits until allocation
   fails, then frees its probe. An unlimited host lets it map all 60 GB; enforcing
   the hardware pool makes that probe stop at the expected physical limit.
-- **Address-space adaptation:** `nninitStartup` calls `main+0x128e58c`, reserving 60 GB.
-  Its first arena reserves 4 GB + 128 KB (`main+0x1241860`), so reducing only the
-  containing region cannot work. [patches.py](patches.py) changes that arena's
-  bump increment, subtraction and capacity together, to 512 MB + 128 KB, and its
-  containing region to 4 GB. All changes are gated by main build ID `82d187fe9ef9be921b8e1b1cddf7bd28`,
-  also reported for 2.2.0 below.
+- **Address space:** `nninitStartup` calls `main+0x128e58c`, reserving 60 GB.
+  Its first arena reserves 4 GB + 128 KB (`main+0x1241860`). The profile states the
+  NPDM's 39-bit address space (`address_space 39`), so the host gives the alias
+  region the Switch's 64 GB, reserved without commit, and both are the game's own
+  ([The Switch's alias region for a 39-bit address space](../../../docs/reference/memory.md#the-switchs-alias-region-for-a-39-bit-address-space)).
+  Before that, six cuts gated by main build ID `82d187fe9ef9be921b8e1b1cddf7bd28`
+  (also reported for 2.2.0 below) changed that arena's bump increment, subtraction
+  and capacity together, to 512 MB + 128 KB, and its containing region to 4 GB, so
+  they fit the 4.375 GB alias region; they are gone from the profile. The original
+  layout is the one the Mac run below played for 1,173.6 s with a 64 GB alias region.
   The SDK build takes the existing node-area and large-region alignment cuts.
 - A 40-second diagnostic run with the original arenas had 2,092.4 MB committed:
   about 203 MB in the first arena, about 1.8 GB in subsequent windows, and a 64 MB
   allocation near the end of the reservation. Original-layout opening battle
-  (`boot29wide`) commits 225.44 MB in the first arena. That leaves about 286 MB
-  of capacity in the compact first arena; later-game peaks remain unvalidated.
+  (`boot29wide`) commits 225.44 MB in the first arena. That left about 286 MB
+  of capacity in the compact first arena of the former cuts; with the original
+  4 GB arena later-game peaks have the game's own room.
 - Compact runs stayed at the title for over ten minutes without an allocator
-  failure. This validates the title allocation pattern, not later gameplay peaks.
+  failure (the former cut layout).
 - `pad_layout full` supplies both sticks and the D-pad.
 
 ### Update 2.2.0 and address-space evidence
@@ -184,7 +189,9 @@ iPad gameplay and DLC content beyond those menus remain unvalidated.
   retains the Switch physical-memory pool and all map work. The original-layout
   battle's reservation sequence predicts 159.56 MB of remaining outer space;
   corrected compact gameplay (`boot33compact512`) confirms bump `0xf6070000`,
-  a 512 MB + 128 KB first-arena capacity and about 225 MB committed there.
+  a 512 MB + 128 KB first-arena capacity and about 225 MB committed there. (That
+  was the former cut layout; with the 64 GB alias region the arena is the
+  original 4 GB one, whose window the 390 MB buffer fits.)
 
 ## Mac validation and remaining work
 

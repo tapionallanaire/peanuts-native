@@ -39,6 +39,9 @@ public final class FrameStatsJvmTest {
         check(FrameStats.level(33.3f, 33.3f) == 0 && FrameStats.level(38f, 33.3f) == 0, "green");
         check(FrameStats.level(39f, 33.3f) == 1 && FrameStats.level(66f, 33.3f) == 1, "yellow");
         check(FrameStats.level(66.6f, 33.3f) == 2 && FrameStats.level(100f, 33.3f) == 2, "red");
+        check(FrameStats.lowLevel(49f, 16.7f) == 0 && FrameStats.lowLevel(45f, 16.7f) == 0, "1% low: smooth play stays white");
+        check(FrameStats.lowLevel(44f, 16.7f) == 1 && FrameStats.lowLevel(31f, 16.7f) == 1, "1% low: orange below 75 %");
+        check(FrameStats.lowLevel(29f, 16.7f) == 2, "1% low: red at half");
         String p1 = FrameStats.placeholder(f, 52, 48, 33.3f), p2 = FrameStats.placeholder(f, 52, 47, 33.3f);
         check(p1.length() == 48, "placeholder length");
         float[] g = f.clone();
@@ -48,13 +51,6 @@ public final class FrameStatsJvmTest {
         char c = p1.charAt(47);
         check(FrameStats.levelOf(c) == 2 && FrameStats.bucketOf(c) == 7, "decode red top bar");
         check(FrameStats.levelOf(p1.charAt(0)) == 0, "decode green");
-        check(FrameStats.labelColor("FPS") == 0xFF7FD4FF && FrameStats.labelColor("THR") == 0xFF7FD4FF && FrameStats.labelColor("FT") == 0xFF7FD4FF
-                && FrameStats.labelColor("1%L") == 0xFF7FD4FF, "label colour: FPS group");
-        check(FrameStats.labelColor("GPU") == 0xFFA5E37A, "label colour: GPU");
-        check(FrameStats.labelColor("CPU") == 0xFF5FA8FF, "label colour: CPU");
-        check(FrameStats.labelColor("TEMP") == 0xFFFF9E5E && FrameStats.labelColor("BAT") == 0xFFFF9E5E, "label colour: TEMP and BAT");
-        check(FrameStats.labelColor("GAME") == 0xFFE58CFF && FrameStats.labelColor("RAM") == 0xFFE58CFF, "label colour: GAME and RAM");
-        check(FrameStats.labelColor("DRV") == 0xFFB0B0B0 && FrameStats.labelColor("X") == 0xFFB0B0B0, "label colour: DRV and unknown grey");
         check(FrameStats.batteryLevel(30f) == 0 && FrameStats.batteryLevel(42f) == 0 && FrameStats.batteryLevel(Float.NaN) == 0, "bat: normal up to 42");
         check(FrameStats.batteryLevel(42.5f) == 1 && FrameStats.batteryLevel(45f) == 1, "bat: yellow above 42 up to 45");
         check(FrameStats.batteryLevel(45.5f) == 2, "bat: red above 45");

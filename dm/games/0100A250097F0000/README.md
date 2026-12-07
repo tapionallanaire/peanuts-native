@@ -11,7 +11,7 @@ Playable offline on Android via the title screen's **Play offline** option. Titl
 
 - Title `0100A250097F0000`, base version `1.0.0` (`v0`) only; later title updates are not yet profiled.
 - Main `af996c8a822d1e8b902d91ed4019852d`, `subsdk0` (`NintendoSDK_movie`) `303578054faefc2198114b62e408c498`, `sdk` `e01ad5381c948c4ec3b0bb210b08d5c8`, Nintendo SDK 4, Unreal Engine 4.18 (Arc System Works RED) on NVN.
-- `sys_resource = 0x0` and `mem_used = 0x8000000` accommodate the ~78 MB rewritten module and `.bss` footprint on a `0xCD500000` app pool. `tex_flush_upload` and `tex_dirty_upload` are enabled for UE4 CPU-written textures.
+- `sys_resource = 0x0` and `mem_used = 0x8000000` accommodate the ~78 MB rewritten module and `.bss` footprint on a `0xCD500000` app pool. UE4 CPU-written textures: the profile set `tex_flush_upload` and `tex_dirty_upload` until 0.1.11; since then the replay's [texture follow](../../../docs/reference/nvn-objects.md#cpu-written-textures-followed-for-every-game-texture-follow-android) takes them for every game on Android (not run on a phone since the rows went; the Metal host reads only the keys).
 - `shader_split.py` extracts 10,679 shaders (7,858 pixel, 2,546 vertex, 272 compute, 3 geometry) and 2,546 vertex/pixel variation pairs from `RED/Content/Paks/pakchunk0-Switch.pak`.
 
 ## Device and drivers tested

@@ -25,6 +25,8 @@ final class PadFocus {
     /** The focus frame: a two-tone ring (white outside, dark inside) over a faint accent fill, rounded. Two tones so it shows on anything, the yellow primary buttons
      *  and the dark and cream pages alike: a single accent ring vanished on a button of the same yellow. The same look in a row, a tile, a tab, a button and a dialog's list */
     static Drawable frame(Context c) {
+        Drawable theme = dev.peanuts.ui.ThemeParts.focusFrame(c);   // a theme of parts draws its own (a ring of glass); null: this frame
+        if (theme != null) return theme;
         GradientDrawable outer = new GradientDrawable();
         outer.setColor((c.getColor(R.color.bn_accent) & 0x00FFFFFF) | 0x26000000);
         outer.setStroke(Ui.dp(c, 3), 0xFFFFFFFF);
@@ -49,6 +51,8 @@ final class PadFocus {
         final Drawable[] old = new Drawable[1];
         dev.peanuts.ui.FocusFrame.watch(w.getDecorView(), (was, now) -> {   // PEANUTS: one watcher per window: a relaunch that keeps the window (a chosen theme) left two, which put each other's frames back (dev.peanuts.ui.FocusFrame)
             if (lit[0] != null) { lit[0].setForeground(old[0]); lit[0] = null; old[0] = null; }
+            if (dev.peanuts.ui.ThemeParts.glides(w.getContext())) { dev.peanuts.ui.FocusGlide.follow(w.getDecorView(), now); return; }   // one gliding ring for the window
+            dev.peanuts.ui.FocusGlide.follow(w.getDecorView(), null);   // a window kept from a gliding look (Activity.recreate): its ring goes
             if (now == null || now.isInTouchMode() || now instanceof EditText || now instanceof ListView) return;
             lit[0] = now;
             old[0] = now.getForeground();
