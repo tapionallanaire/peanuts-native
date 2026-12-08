@@ -25,7 +25,7 @@ forms_mod = load('issue_forms')
 catalog_mod = load('games_catalog')
 
 TYPES = {'markdown', 'textarea', 'input', 'dropdown', 'checkboxes'}
-LABELS = {'bug', 'app', 'new-game', 'feature-request'}   # labels the repository has; a label it lacks is dropped by GitHub without a word
+LABELS = {'bug', 'app', 'new-game', 'feature-request', 'host-gap'}   # labels the repository has; a label it lacks is dropped by GitHub without a word
 PROBLEM_FORMS = ('1_game_problem.yml', '2_build_problem.yml', '3_setup_problem.yml')
 # Words of the app the forms send players to (buttons, rows, settings, card labels): each must still be in the app's text
 APP_WORDS = ('Newest build', 'Newest game run', 'Share log', 'Save to a folder', 'Readiness check', 'Copy report', 'Ready, with limits', 'Not ready', 'Back up saves',
@@ -143,6 +143,23 @@ class Catalog(unittest.TestCase):
             catalog_mod.refresh(root, said.append, fetch=offline)   # a new row offline gets no companion value, not a 'no'
             self.assertTrue((root / 'peanuts/games.tsv').read_text(encoding='utf-8').endswith('0100000000000003\tThird Game\n'))
 
+    def test_also_known_as(self):
+        # games.tsv's last column: the other names the app's game search finds a game by; refresh keeps it
+        three = next(g for g in self.catalog['games'] if g['title_id'] == '010055D009F78000')
+        self.assertEqual(three['aka'], ['FE3H'])
+        self.assertTrue(all(isinstance(g['aka'], list) for g in self.catalog['games']))
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / 'peanuts').mkdir()
+            (root / 'peanuts/release-titles.txt').write_text('0100000000000001\n', encoding='utf-8')
+            (root / 'peanuts/games.tsv').write_text('0100000000000001\tFirst Game\t\tno\t\t\tFG1, The First\n', encoding='utf-8')
+            (root / 'dm/games/0100000000000001').mkdir(parents=True)
+            (root / 'dm/games/0100000000000001/game.tsv').write_text('name\tFIRST GAME\nbuild\tv65536\t1.0.1\n', encoding='utf-8')
+            catalog_mod.refresh(root, lambda m: None, fetch=lambda token: {'0100000000000001'})
+            self.assertEqual((root / 'peanuts/games.tsv').read_text(encoding='utf-8'), '0100000000000001\tFirst Game\t\tyes\t\t\tFG1, The First\n')
+            self.assertEqual(catalog_mod.game_rows(root)['0100000000000001']['aka'], ['FG1', 'The First'])
+
 
 class IssueForms(unittest.TestCase):
     def setUp(self):
@@ -221,6 +238,21 @@ class IssueForms(unittest.TestCase):
         for name in ('1_game_problem.yml', '2_build_problem.yml'):
             self.assertEqual(element(self.forms[name], 'game')['attributes']['options'], want, name)
             self.assertFalse(required(element(self.forms[name], 'game_other')), name)
+
+    def test_the_free_text_example_is_a_catalog_game(self):   # the script names no game: the example is the catalog's first game with a display version
+        from unittest import mock
+        games = {'games': [
+            {'name': 'Fixture Quest', 'title_id': '0100000000AAA000', 'builds': [{'display': '', 'number': 65536}]},
+            {'name': 'Other Game', 'title_id': '0100000000BBB000', 'builds': [{'display': '1.2.2', 'number': 393216}]},
+        ]}
+        with mock.patch.object(forms_mod.catalog, 'build', lambda root, warn=None: games):
+            self.assertEqual(forms_mod.example_game(), ('Other Game', '0100000000BBB000', '1.2.2', 393216))
+            attrs = forms_mod.game_fields('x')[1]['attributes']
+        self.assertEqual(attrs['placeholder'], 'Other Game, 0100000000BBB000, 1.2.2')
+        self.assertIn('(1.2.2 or v393216)', attrs['description'])
+        name, title, shown, _ = forms_mod.example_game()
+        for form in ('1_game_problem.yml', '2_build_problem.yml'):
+            self.assertEqual(element(self.forms[form], 'game_other')['attributes']['placeholder'], f'{name}, {title}, {shown}', form)
 
     def test_builds_that_show_one_version_are_one_option(self):   # #1380: two byte-identical builds of a game share a display version
         from unittest import mock

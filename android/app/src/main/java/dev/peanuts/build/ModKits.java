@@ -26,7 +26,7 @@ import dev.peanuts.mods.PortInstall;
 /**
  * Mod kits (peanuts/docs/BUILD-KITS.md, "Mod kits"): the versioned conversion of a whole mod made for another version of a game, such as CTGP Deluxe's. A kit is
  * one recipe ({@link ModPort}), data only: no code, and nothing of the game or the mod. The APK brings the list (modkits.tsv: every version with its notes, and how
- * a mod is known) and, a bundled one, each port's newest kit (assets/kits/mods/); the kits release has the kits and newer lists, so a fix of a conversion needs no app
+ * a mod is known) and, a bundled one, each port's newest kit (assets/kits/mods/); the kits release of the app's line (Kits.tag) has the kits and newer lists, so a fix of a conversion needs no app
  * release. A mod that is added gets its kit then (dev.peanuts.ui.ModKitGet). Fetching, the releases'
  * key, the player's yes and the cache's writes are the build kits' ({@link Kits}); unlike a build kit, a mod kit belongs to no app version but names the port
  * level it needs ({@link ModPort#LEVEL}): an older app keeps the newest one it can run and says that a newer one needs an app update.
@@ -83,7 +83,7 @@ public final class ModKits {
     }
 
     /** A list's rows, or null when text is not a format 1 list. A row that is not well formed makes the whole list null: a damaged file is never half used. A later
-     *  app's rows do not stop an earlier one, as one list serves all app versions: a row of a kind this app does not know is passed over, a note of a kind it does not know
+     *  app's rows do not stop an earlier one, as one list serves all app versions of a line: a row of a kind this app does not know is passed over, a note of a kind it does not know
      *  is kept (What's new shows it without a heading), and a note's further columns are left out */
     static Book parse(String text) {
         if (text == null || !text.startsWith(HEAD + "\n")) return null;

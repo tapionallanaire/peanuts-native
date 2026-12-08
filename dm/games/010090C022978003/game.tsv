@@ -1,38 +1,19 @@
-# PEANUTS: Kingdom Hearts II Final Mix, program 3 of 010090C022978000; the application is the collection menu.
-# Host bring-up for the v0 SDK 20.5 build. No gameplay or Android rendering certification.
-
-# ---- Identity ----
+# Program 3 of the collection 010090C022978000 (Kingdom Hearts HD 1.5+2.5 ReMIX), base v0. See README.md.
 title_id	010090C022978003
 program_id	010090C022978003
-
-# ---- App ----
-name	KINGDOM HEARTS II FINAL MIX
-ipa	KingdomHeartsIiFinalMix.ipa
+name	Kingdom Hearts II Final Mix
+ipa	010090c022978003.ipa
 app_category	public.app-category.games
-
-# ---- Versions ----
 build	v0	1.0.0	main=e1bced80ffd14436980f7490b1d3c3e7	subsdk1=99e21f98a397434b534c1459fc38a2b8	sdk=bc204aae7319bab274894f1cc3f5da92
 package	v0
-shader_versions	v0
-
-# ---- Files ----
-# not loaded, main takes nothing from them the host does not supply: subsdk0 (NintendoSDK_Vulkan)
 modules	main subsdk1 sdk
-romfs_marker	kh2_fifth.pkg
-zip_store	.mp4:.pkg:.metallib
-
-# ---- Memory ----
+romfs_marker	kh2_first.pkg
+zip_store	.mp4:.pkg
+# Not measured on a device: mem_reserve, mem_alias.
 mem_reserve	0x100000000
 mem_alias	0x10000000
-mem_stack	0x10000000
-app_pool	0xCD500000
-# GetInfo must account for the three rewritten modules charged by SetHeapSize.
+# The rounded image charge for main, subsdk1 and sdk is 66 MiB.
 mem_used	0x4200000
-# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon (Big Brain Academy: Brain vs. Brain sets a heap only then)
 sys_resource	0x0
-
-# Direct Vulkan, not NVN: 48 embedded SPIR-V modules, 46 distinct (all validated as Vulkan 1.0).
-# Build ID, offset and length in the decompressed main, SHA-256 of the range including internal padding.
 guest_spirv	e1bced80ffd14436980f7490b1d3c3e7	41b79c	31e14	cf241a21f5a3f005976ac4ad6f08e65bac776adca22d0905802109b4bd7c5677
-shader_groups	/=romfs
-shader_note	Guest Vulkan receives SPIR-V directly from program 3; no NVN library or shader capture is claimed.
+shader_note	Native Vulkan; shader modules come from the verified SPIR-V bank in main.

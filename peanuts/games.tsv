@@ -11,9 +11,12 @@
 #              in that release and marks its row. Empty: it shipped in an earlier release
 #   contributors  optional: the GitHub accounts, comma-separated, of the community members who brought the game or a supported update
 #              of it to Peanuts Native; the README's Brought by column has a badge for each. Empty: none listed
+#   also known as  optional: other names players know the game by, comma-separated, for the app's game search (Settings, About, Games):
+#              a short name its initials do not give (FE3H), one for a pair of games (BDSP), a name of another region. The initials (SMO,
+#              BotW, MK8D) need no entry
 01006BB00C6F0000	The Legend of Zelda: Link's Awakening		yes
 01008CF01BAAC000	The Legend of Zelda: Echoes of Wisdom		yes
-010055D009F78000	Fire Emblem: Three Houses		yes
+010055D009F78000	Fire Emblem: Three Houses		yes			FE3H
 0100A6301214E000	Fire Emblem Engage		yes
 010093801237C000	Metroid Dread		yes
 0100000000010000	Super Mario Odyssey		yes
@@ -22,10 +25,10 @@
 01005CA01580E000	Persona 5 Royal		yes
 0100BA4026E94000	Castlevania: Belmont's Curse		yes
 01005270232F2000	OCTOPATH TRAVELER 0		yes
-0100000011D90000	Pokémon Brilliant Diamond		yes
-010018E011D92000	Pokémon Shining Pearl		yes
-0100ABF008968000	Pokémon Sword		yes
-01008DB008C2C000	Pokémon Shield		yes
+0100000011D90000	Pokémon Brilliant Diamond		yes			BDSP
+010018E011D92000	Pokémon Shining Pearl		yes			BDSP
+0100ABF008968000	Pokémon Sword		yes			SwSh
+01008DB008C2C000	Pokémon Shield		yes			SwSh
 01007EF00011E000	The Legend of Zelda: Breath of the Wild		yes
 0100F2C0115B6000	The Legend of Zelda: Tears of the Kingdom		yes
 0100606026F12000	FINAL FANTASY RESONANCE		yes
@@ -57,8 +60,8 @@
 01006AE02236C000	Double Dragon Revive		no	0.1.6	tapionallanaire
 01007A2027548000	Trails in the Sky 2nd Chapter		no	0.1.6	tapionallanaire
 010035F022078000	DRAGON BALL: Sparking! ZERO		no	0.1.6	dnyan007
-0100A3D008C5C000	Pokémon Scarlet		no	0.1.6
-01008F6008C5E000	Pokémon Violet		no	0.1.6
+0100A3D008C5C000	Pokémon Scarlet		no	0.1.6		SV
+01008F6008C5E000	Pokémon Violet		no	0.1.6		SV
 010051C0134F8000	DRAGON BALL Z: KAKAROT + A NEW POWER AWAKENS SET		no	0.1.6
 01008BC024FDE000	STEINS;GATE RE:BOOT		no	0.1.6	skyhong2002
 0100B8E016F76000	NieR:Automata The End of YoRHa Edition (Asian release)		no	0.1.6
@@ -75,10 +78,10 @@
 01009BF0072D4000	Captain Toad: Treasure Tracker		no	0.1.8	intermission88
 0100300012F2A000	Advance Wars 1+2: Re-Boot Camp		no	0.1.8	intermission88
 0100755017EE0000	FANTASY LIFE i: The Girl Who Steals Time		no	0.1.8	tapionallanaire
-010003F003A34000	Pokémon: Let's Go, Pikachu!		no	0.1.8	fireworksordie
-0100187003A36000	Pokémon: Let's Go, Eevee!		no	0.1.8	fireworksordie
+010003F003A34000	Pokémon: Let's Go, Pikachu!		no	0.1.8	fireworksordie	LGPE
+0100187003A36000	Pokémon: Let's Go, Eevee!		no	0.1.8	fireworksordie	LGPE
 0100F9D023176000	Viewfinder		no	0.1.8	dnyan007
-010089B01AB44000	SPY×ANYA: Operation Memories		no	0.1.8	nomnomab
+010089B01AB44000	SPY×ANYA: Operation Memories		no	0.1.8	nomnomab	SPY x ANYA
 0100BC0018138000	Super Mario RPG		no	0.1.8	intermission88
 0100563010E0C000	WarioWare: Get It Together!		no	0.1.8	intermission88
 0100739018020000	LEGO 2K Drive		no	0.1.8	intermission88
@@ -105,7 +108,7 @@
 0100A3501946E000	OCTOPATH TRAVELER II		no	0.1.10	zelkibuilds
 010088401495E000	THE HOUSE OF THE DEAD: Remake		no	0.1.10	Sed-El
 01007A3024D10000	THE HOUSE OF THE DEAD 2: Remake		no	0.1.10	Sed-El
-0100F6701FED4000	The Legend of Heroes: Trails through Daybreak II		no	0.1.10	tapionallanaire
+0100F6701FED4000	The Legend of Heroes: Trails through Daybreak II		no	0.1.10	tapionallanaire	Kuro no Kiseki II
 01002A000CD48000	Resident Evil 6		no	0.1.10	aldotms89
 0100276009872000	Ōkami HD		no	0.1.10	darth0n3
 01006C7021024000	MotoGP 25		no	0.1.10	ridhanwara
@@ -118,7 +121,7 @@
 010082400BCC6000	Untitled Goose Game	458752	no	0.1.10	Alliance-Sky
 01007E3006DDA000	Kirby Star Allies		no	0.1.10	intermission88
 01004A4010FEA000	Bayonetta 3		no	0.1.10
-0100FF500E34A000	Xenoblade Chronicles: Definitive Edition		no	0.1.10	tapionallanaire
+0100FF500E34A000	Xenoblade Chronicles: Definitive Edition		no	0.1.10	tapionallanaire	XC1
 010076F0049A2000	Bayonetta		no	0.1.10
 01007960049A0000	Bayonetta 2		no	0.1.10
 0100646009FBE000	Dead Cells		no	0.1.10	rossmessing

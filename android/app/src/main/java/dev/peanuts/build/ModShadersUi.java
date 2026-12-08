@@ -43,6 +43,9 @@ public final class ModShadersUi {
     private static final Set<String> failed = new HashSet<>();
     private static boolean running;
 
+    /** Whether a translation runs now: before() drops a second request without its then */
+    public static boolean running() { return running; }
+
     /**
      * Before titleId's game starts with packDir (play: true) or after a mod's install (false): true when the packer was asked (then runs on the main thread once
      * it has answered, however it ended), or it runs already (this request is dropped, as a second Play under the dialog must not start a second game); false

@@ -1,6 +1,5 @@
 # Game profile of Borderlands 3 Ultimate Edition (Switch, update 1.0.3 = v196608)
 # Format: see dm/games/README.md
-# PEANUTS: a Peanuts Native profile (whole file Peanuts' own)
 # Gearbox Software / Saber / Fractured Byte, Unreal Engine 4.20, SDK 16.2.3, NVN, Havok, Wwise, Bink 2.
 
 # ---- Identity ----
@@ -16,7 +15,6 @@ app_category	public.app-category.games
 build	v196608	1.0.3	main=ae2768797e3337ee209d7eab9574d475	sdk=835c229763ce5c1816a70f875bd70ccd
 package	v196608
 shader_versions	v196608
-android_builds	v196608
 
 # ---- Files ----
 # every module main imports from
@@ -29,8 +27,6 @@ zip_store	.bk2:.pak
 # The rewriter cuts the allocator (dm/tools/ue_malloc.py, UE 4.20 layout: slot 17) and scales the engine region to the alias region (dm/tools/ue_region.py).
 mem_reserve	0x1028000000
 mem_alias	0x1000000000
-mem_stack	0x10000000
-app_pool	0xCD500000
 # the NPDM declares 12 MB of system resource
 sys_resource	0xc00000
 # SwitchDeviceProfiles.ini caps r.Streaming.PoolSize at 200 MB (main+0xdd848e8), leaving bus, Character Select, and Covenant Pass textures stuck at low mips; 1000 MB keeps full detail (~4.1 GiB peak VmHWM on Odin 2).

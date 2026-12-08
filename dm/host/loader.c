@@ -87,6 +87,17 @@ void *guest_sym(const char *name) {
     pthread_rwlock_rdlock(&g_modules_mu); void *p = loaded_sym(name); pthread_rwlock_unlock(&g_modules_mu);
     return p;
 }
+// PEANUTS(upstream-candidate): search loaded modules after the caller's module (nn::ro::LookupNextSymbol / RTLD_NEXT)
+void *guest_sym_next(const void *caller, const char *name) {
+    pthread_rwlock_rdlock(&g_modules_mu);
+    module_t *cm = caller ? module_of(caller) : NULL;
+    int start = 0;
+    if (cm) for (int i = 0; i < g_nloaded; i++) if (g_loaded[i] == cm) { start = i + 1; break; }
+    void *p = NULL;
+    for (int i = start; i < g_nloaded && !p; i++) p = module_sym(g_loaded[i], name);
+    pthread_rwlock_unlock(&g_modules_mu);
+    return p;
+}
 // For modules with the patch area before the base (patch_off < 0) addresses in the patch area count too, as for modules whose patch area follows the image (crash reports, the GC pause's "in guest code" test)
 module_t *module_of(const void *p) {
     for (int i = 0; i < g_nmod; i++) {
@@ -320,9 +331,10 @@ void dm_fps_state_apply(void) {
     const char *e = getenv("DM_FPS_TARGET"); int t = e ? atoi(e) : DM_GAME_FPS_TARGET;
     if (t != 0 && t != 30 && t != 60) { LOG("[RED] DM_FPS_TARGET=%s: must be 0, 30 or 60; using the game's own frame step", e); t = 0; }
     float f = (float)t; memcpy(dm_fps_state, &f, sizeof f);
-    // PEANUTS: These exact builds have reviewed elapsed-time clocks on Android.
-    if (PLAT_ANDROID && t && (!strcmp(dm_main_build(), "4b159f0f7a360669738390ee8657b4f0") ||
-                             !strcmp(dm_main_build(), "277178b7dba1b6d4949a84778d4abc58"))) {
+    // PEANUTS: the elapsed-time frame step on Android: DM_FPS_ELAPSED_STEP=1, which the launcher passes for a profile with fps_step_elapsed 1 (a game whose rewritten
+    // clock counts elapsed time). The state page exists only for the main build its frame step names (the profile's patches.tsv step_* rows), so the step stays gated by that build
+    const char *es = getenv("DM_FPS_ELAPSED_STEP");
+    if (PLAT_ANDROID && t && es && !strcmp(es, "1")) {
         __atomic_store_n((uint32_t *)(dm_fps_state + 0x3c), 1, __ATOMIC_RELAXED);
     }
     // Render scale of the 3D views (the stubs at Tears of the Kingdom's main+0xd5cc0, Breath of the Wild's main+0x1266880): 1.0 keeps the game's own size and dynamic resolution;
@@ -545,6 +557,15 @@ void nro_load(module_t *m) {
     for (int i = 0; i < g_nmod; i++) if (g_mod[i].loaded && &g_mod[i] != m) n += rebind(&g_mod[i], m, 1);
     pthread_rwlock_unlock(&g_modules_mu);
     LOG("NRO %s loaded (load %u, base %p): %u imports of the modules loaded before bound to it", m->name, m->loads, m->base, n);
+}
+
+// The address an import of `name` binds to when no module defines it (an HLE function or a named stub), for an nn::ro lookup made while guest threads run: the stub table
+// grows under the module write lock, as at an NRO load (hle_ro.c, the offline EOS stand-in's LookupModuleSymbol)
+void *nro_import_stub(const char *name) {
+    pthread_rwlock_wrlock(&g_modules_mu);
+    uint64_t v = resolve_import(NULL, name);
+    pthread_rwlock_unlock(&g_modules_mu);
+    return (void *)(uintptr_t)v;
 }
 
 void nro_unload(module_t *m) {

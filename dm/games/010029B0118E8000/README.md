@@ -15,7 +15,7 @@ A contributor's tests on 1.0.3 (routes and durations not recorded):
 |---|---|---|
 | The shaders of `SHADERS.BNDL` | `shader_split.py` `bnd2_shaders` | the 2,112 GLSLC outputs are in zlib resources of a Criterion Bundle 2 ([GLSLC outputs in Criterion's Bundle 2 resources](../../../docs/reference/shaders.md#glslc-outputs-in-criterions-bundle-2-resources)) |
 | `fps_target 60`, `present_interval display` | [`game.tsv`](game.tsv), `hle_fpslock.c` | 60 fps (30 on the Switch), see [Frame rate](#frame-rate) |
-| The frame limiter's spin cut (`main+0x4835a4`) | [`patches.py`](patches.py) | the engine's own 30 fps wait |
+| The frame limiter's spin cut (`main+0x4835a4`) | [`patches.tsv`](patches.tsv) | the engine's own 30 fps wait |
 | `enc_thread on` | `game.tsv`, `nvn_rec.h` | the game waits on its fence every frame; see [Frame rate](#frame-rate) |
 
 The rest of the profile is what `profile_guess.py` made of the survey: the 3.25 GB heap of the hardware pool, no virtual address memory.
@@ -45,3 +45,11 @@ General changes first needed here; each applies to every game:
 - [GLSLC outputs in Criterion's Bundle 2 resources](../../../docs/reference/shaders.md#glslc-outputs-in-criterions-bundle-2-resources) (`shader_split.py`)
 - [A texture upgrade while a draw binds its arguments ends the pass](../../../docs/reference/rendering.md#a-texture-upgrade-while-a-draw-binds-its-arguments-ends-the-pass) (`nvn_mtl.m`)
 - `hle_fpslock.c`: frame times in system ticks, frame steps in seconds and a mode switch as frame-limit fields; the profile key `enc_thread`
+
+## Engine frame-limit row (`fps_lock`)
+
+Five `fps_lock` rows for main `799d1061182c1302e08e706b84ce76e5` (1.0.3; until 2026-12 rows of `hle_fpslock.c`'s `k_locks`): Criterion's frame timing. A uint32 in main's
+bss (`main+0xf0043c`, `mode_u32`) selects the engine's 60 fps mode, in which it takes its frame time from the timer object at `[main+0xed96a8]`: `+0x30` the frame in system ticks (19.2 MHz,
+640,000 at 30 fps; `ticks_u32` scale 19200000) and `+0x28` a tenth of it (scale 1920000); the game's own step, at `[main+0xeffc60]` `+0x30` (2D) and `+0x50` (3D), is a float of seconds per
+frame (`secs_f32`). Its limiter, a spin on the system tick at `main+0x483588..+0x4835a4`, is cut by the rewriter (`patches.py`). From masagrator's FPSLocker config for this build
+(FPSLocker-Warehouse, `patches/010029B0118E8000/799D1061182C1302.yaml`; the frame-time instruction found by theboy181).

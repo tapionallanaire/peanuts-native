@@ -67,21 +67,19 @@ public final class FrameStats {
         return 1;
     }
 
-    /** The label colours by group: FPS (and THR, FT, 1%L), GPU, CPU, TEMP (the SoC) and BAT, GAME and RAM, DRV; any other label is grey */
-    public static final int LABEL_FPS = 0xFF7FD4FF, LABEL_GPU = 0xFFA5E37A, LABEL_CPU = 0xFF5FA8FF, LABEL_SOC = 0xFFFF9E5E, LABEL_MEM = 0xFFE58CFF,
-            LABEL_DEFAULT = 0xFFB0B0B0;
-
-    /** The colour of a row's label, by its text (Hud) */
-    public static int labelColor(String label) {
-        switch (label) {
-            case "FPS": case "THR": case "FT": case "1%L": return LABEL_FPS;
-            case "GPU": return LABEL_GPU;
-            case "CPU": return LABEL_CPU;
-            case "TEMP": case "BAT": return LABEL_SOC;
-            case "GAME": case "RAM": return LABEL_MEM;
-            default: return LABEL_DEFAULT;
-        }
+    /**
+     * The 1% low's: 0 down to 75 % of the target's rate, 2 at half of it or below, else 1. Looser than {@link #level}, as the 1% low is always below the average
+     * and would read orange through smooth play
+     */
+    public static int lowLevel(float fps, float target) {
+        float pace = 1000f / target;
+        if (fps >= pace * 0.75f) return 0;
+        if (fps <= pace * 0.5f) return 2;
+        return 1;
     }
+
+    /** The frame rate's blue (the bottom screen's FPS slider, StatsView) */
+    public static final int LABEL_FPS = 0xFF7FD4FF;
 
     /** BAT's status from the battery temperature: 0 up to 42 °C, 1 (yellow) above 42, 2 (red) above 45; no reading (NaN) is 0 */
     public static int batteryLevel(float tempC) {

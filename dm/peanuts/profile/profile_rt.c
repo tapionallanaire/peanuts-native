@@ -89,6 +89,20 @@ const char *profile_rt_load(const char *path) {
     return NULL;
 }
 
+// The switches profile_rt_env_overrides reads: each a profile key whose default is on for every game, with DM_<KEY> to turn it back off (or on) for one run
+static const struct { const char *env; uint32_t *field; } env_keys[] = {
+    {"DM_AVC_LOW_LATENCY", &g_profile.avc_low_latency},   // movie_avc_android.c open_codec
+    {"DM_RENDER_COND", &g_profile.render_cond},           // hle_nvn.c, vka_exec.c, nvn_mtl.m: conditional rendering evaluated at replay
+};
+void profile_rt_env_overrides(char *msg, size_t n) {
+    size_t k = 0; if (n) msg[0] = 0;
+    for (size_t i = 0; i < sizeof env_keys / sizeof env_keys[0]; i++) {
+        const char *e = getenv(env_keys[i].env); if (!e || (strcmp(e, "0") && strcmp(e, "1"))) continue;
+        *env_keys[i].field = (uint32_t)(e[0] - '0');
+        if (k < n) { int w = snprintf(msg + k, n - k, "%s%s=%s", k ? " " : "", env_keys[i].env, e); if (w > 0) k += (size_t)w; }
+    }
+}
+
 const unsigned char *dm_vk_prewarm_seed; size_t dm_vk_prewarm_seed_len;
 static unsigned char *g_seed;
 

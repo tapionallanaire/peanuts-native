@@ -41,13 +41,14 @@ static int rtp_load(uint32_t *word, int low_ram, const char *env, int need, unsi
 static module_t modules[1];
 module_t *g_mod = modules; int g_nmod = 1;
 static uint8_t heap[0x1000] __attribute__((aligned(16))), mainimg[0x400] __attribute__((aligned(16)));
-// The alias region: the host's partition puts it right below the stack region and the heap, so the fake heap base is this buffer + the profile's alias and stack sizes (only
-// compared, never read); the guest has mapped this buffer's pages while alias_mapped, nothing else of the region
+// The alias region (hle_svc.c dm_guest_alias_range): this buffer, the run's size larger than the profile's mem_alias (as with address_space 39 or DM_ALIAS_SIZE), so a range
+// worked out from the profile's size would miss it; the guest has mapped this buffer's pages while alias_mapped, nothing else of the region
 static uint8_t alias[0x1000] __attribute__((aligned(16))); static int alias_mapped = 1;
+void dm_guest_alias_range(uint64_t *base, size_t *cap) { if (base) *base = (uint64_t)(uintptr_t)alias; if (cap) *cap = (size_t)DM_GAME_MEM_ALIAS + 0x40000000; }
 static int inside(const uint8_t *b, size_t bn, uint64_t a, size_t n) { uint64_t x = (uint64_t)(uintptr_t)b; return a >= x && n <= bn && a - x <= bn - n; }
 int dm_guest_heap_readable(uint64_t a, size_t n) { return inside(heap, sizeof heap, a, n); }
 void dm_guest_heap_range(uint64_t *base, size_t *open_len) {
-    *base = (uint64_t)(uintptr_t)alias + (uint64_t)DM_GAME_MEM_ALIAS + (uint64_t)DM_GAME_MEM_STACK; *open_len = 0x100000;
+    *base = (uint64_t)(uintptr_t)heap; *open_len = 0x100000;
 }
 uint64_t dm_guest_unmapped(uintptr_t a, size_t n) { return inside(alias, sizeof alias, a, n) && alias_mapped ? 0 : 1; }
 uint64_t dm_guest_read_mapped(void *dst, uintptr_t a, size_t n) {

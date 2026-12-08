@@ -6,8 +6,8 @@
 #   text       what it is, as a sentence for players; empty for someone whose games say it all (peanuts/games.tsv)
 #   requests   the pull requests of an important contribution, as plain numbers (#711 to #713); empty otherwise
 intermission88	Tools	The builder for PC, Mac and Linux	With packs on every thread on Windows, and Oodle and Unreal shaders on macOS and Apple Silicon.	#13, #70, #72, #328, #481, #889
-intermission88	App	Stats on the bottom screen	Play time, the stats page, its console mode and frame rate cap, and its new look.	#282, #289, #523, #955 to #957, #1410
-intermission88	App	The overlay's pill	And an overlay that hides while the stats page shows, the in-game menu's look, and its settings on one row each.	#516, #538, #1201, #1419
+intermission88	App	Stats on the bottom screen	Play time, the stats page, its console mode and frame rate cap, its new look, frame generation's pill and a pause button.	#282, #289, #523, #955 to #957, #1410, #1789, #1853
+intermission88	App	The overlay's pill	And an overlay that hides while the stats page shows, the in-game menu's look, its settings on one row each, and the table in the same look.	#516, #538, #1201, #1419, #1658
 intermission88	App	Sort on Home	By last played, name, recently added and play time.	#557
 intermission88	Graphics		The CRT filter's Dot matrix and LCD3x looks, and the filter on the bottom screen's companion too.	#1543, #1548
 intermission88	Project		The guide for adding a game (`peanuts/docs/NEW-GAME.md`).	#34

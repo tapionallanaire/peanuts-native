@@ -13,7 +13,7 @@ for f in */game.tsv; do
     case "$rows" in *fps_steps*) m="$m H";; esac
     case "$rows" in *fps_decouple*) m="$m G";; esac
     case "$rows" in *fps_step_elapsed*|*fps_hold*) m="$m F";; esac
-    [ -f "$t/patches.py" ] && grep -qE '^FRAME_STEP[[:space:]]*=' "$t/patches.py" && case "$m" in *F*) ;; *) m="$m F";; esac
+    { { [ -f "$t/patches.py" ] && grep -qE '^FRAME_STEP[[:space:]]*=' "$t/patches.py"; } || { [ -f "$t/patches.tsv" ] && grep -qE "^step_(put|reloc_site)$(printf '\t')" "$t/patches.tsv"; }; } && case "$m" in *F*) ;; *) m="$m F";; esac
     case "$rows" in *fps_plan*|*fps_memory*) m="$m E";; esac
     case "$rows" in *fpslocker*) m="$m D";; esac
     case "$rows" in *fps_limit_present*) m="$m B";; esac

@@ -51,7 +51,7 @@ final class UsersUi {
         int p = Ui.dp(a, 20); box.setPadding(p, Ui.dp(a, 8), p, 0); box.addView(f);
         new PadFocus.Builder(a).setTitle(title).setView(box).setPositiveButton("OK", (d, w) -> {
             String n = Users.clean(f.getText().toString());
-            if (n.isEmpty()) { Toast.makeText(a, "A user needs a name", Toast.LENGTH_SHORT).show(); return; }
+            if (n.isEmpty()) { dev.peanuts.ui.Toasts.makeText(a, "A user needs a name", Toast.LENGTH_SHORT).show(); return; }
             done.accept(n);
         }).setNegativeButton("Cancel", null).show();
     }

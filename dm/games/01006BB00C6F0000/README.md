@@ -6,7 +6,7 @@ Update 1.1.0 (v131072) over the base game, SDK 8.2.0. Grezzo's engine on Nintend
 
 | Setting | Where | Why |
 |---|---|---|
-| Physics completion task `release` → `ret` | [`patches.py`](patches.py) `CUTS`, `main` `909e904a…` at `main+0x10cd070` | a late destructor wiped the rebuilt task and crashed the physics workers; see [Physics](#physics) |
+| Physics completion task `release` → `ret` | [`patches.tsv`](patches.tsv) `CUTS`, `main` `909e904a…` at `main+0x10cd070` | a late destructor wiped the rebuilt task and crashed the physics workers; see [Physics](#physics) |
 | Float vertex inputs 1–5 for `147c829e79fb322f`, `03c43da3e3f46da8`, `079700f3577e311f`, `15c02683a10f8e9d`, `2344874045b1e758` | [`shader_facts_manual.tsv`](shader_facts_manual.tsv) | the integer-input guess declared them `uint4` while the game feeds 16-bit or 8-bit normalized formats; see [Rendering](#rendering) |
 | 4 GB layout: `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | [`game.tsv`](game.tsv) | no system resource in the NPDM: the game uses `SetHeapSize`. 13 Sentinels' partition (256 MB in front + 256 MB alias + 256 MB stack + 3.25 GB heap), "until measured" |
 | `depth_mode zero` | `game.tsv` | the game sets the near = 0 depth mode, so the pipeline bases made before it runs (the NSP script's Mac prebuild, and a [pipeline archive made offline](../../../docs/development.md#the-pipeline-archive-made-offline) for the iPhone when one is built with `DM_PSO_GPUS`) take its vertex shaders' `main0_z` entries (the host itself follows the mode the game sets) |
@@ -67,7 +67,7 @@ Game-specific findings; the general host changes they led to are listed under [F
 <!-- PEANUTS begin: picture shapes -->
 ## Picture shapes (Android)
 
-**Untested.** Game settings › Display offers **Fill the screen** on 1.1.0 through 3 `aspect_plan` rows that nobody has seen on a device (`aspect_plan_untested 1`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
+**Untested.** Game settings › Display offers **Fill the screen** on 1.1.0 through 3 `aspect_plan` rows that nobody has seen on a device (the game is not in `peanuts/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
 <!-- PEANUTS end -->
 
@@ -98,3 +98,14 @@ General host changes first needed here; each applies to every game:
 - `game.tsv` still says "In bring-up" and its memory values "until measured".
 
 - <!-- PEANUTS --> The [targeted shader split](../../../android/SHADERS.md#targeted-split) uses [35 observed RomFS files](shader_files.tsv) out of 3,836 on 1.1.0. A full split took 4.8 s and the targeted one 1.7 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+
+## Engine frame-limit row (`fps_lock`)
+
+`fps_lock 909e904af78ac1b8deefe97ab2ccdb51 extra_vsyncs_u8 0x1c97188/0x4e2` (1.1.0, until 2026-12 a row of `hle_fpslock.c`'s `k_locks`): Grezzo's frame controller (`main+0xc910`, a virtual
+method; its decision at `main+0xca64..+0xcb28`). Each frame it counts the vsyncs the last frame missed (`[gfx+0x81ac]` minus `+0x4dc`), takes one off when that frame's CPU time (system tick,
+limit 13,333,332 ns at `main+0x1cab1f8`) and GPU time (`[gfx+0x81c0]`, limit 14,166,666 ns at `main+0x1cab1e8`) were both under their limits, clamps the count to [`+0x4e2` least, `+0x4e3`
+most] on the game manager and writes it to `+0x4e1` (and the extra world step to `+0x4e0`); `main+0x17800` then asks the window for interval `+0x4e1` + 1. The constructor (`main+0x7370`)
+sets least 0, most 1; boost entry sets most = least, boost exit most = 1 again, and a level sets its own least (`main+0x858234`). The game manager is the pointer at `main+0x1c97188` (made at
+`main+0x1bc18`). On the Thor the game's work fills the 16.7 ms and a few frames in a hundred run late, each a flip to 30 and back (50-58 fps on the overlay); with least = most = 0 those
+frames show one vsync late instead and the world steps once a frame as at 60. Cap 60 writes 0, 0; 30 writes 1, 1; the bytes the game had come back at the game's own frame rate. Found
+2026-11-12 (LAS recomp's pace.c describes the same bytes for 1.0.1; the layout did not change).

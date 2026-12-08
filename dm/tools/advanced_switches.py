@@ -52,9 +52,9 @@ AREA_RULES = (   # first match wins, for a seeded row of class switch or player
 def read_env():
     """{name: (class, meaning)} from docs/env_switches.tsv"""
     out = {}
-    for l in ENV.read_text().split('\n')[1:]:
+    for l in ENV.read_text(encoding='utf-8').split('\n')[1:]:
         f = l.split('\t')
-        if len(f) == 3 and f[0]: out[f[0]] = (f[1], f[2])
+        if len(f) in (3, 6) and f[0]: out[f[0]] = (f[1], f[2])   # a default gate's row has epoch, old_default and retire_by after its meaning
     return out
 
 
@@ -76,7 +76,7 @@ def load():
     rows = []
     if TABLE.exists():
         header = False
-        for l in TABLE.read_text().split('\n'):
+        for l in TABLE.read_text(encoding='utf-8').split('\n'):
             if not l or l.startswith('#'): continue
             f = l.split('\t')
             if not header: header = True; continue
@@ -99,14 +99,14 @@ def profile_keys():
     keys, ids = set(), set()
     for p in (REPO / 'dm/games').glob('*/game.tsv'):
         ids.add(p.parent.name)
-        for l in p.read_text().split('\n'):
+        for l in p.read_text(encoding='utf-8').split('\n'):
             if l and not l.startswith('#'): keys.add(l.split('\t')[0])
     return keys, ids
 
 
 def java_strings():
     out = []
-    for p in (REPO / 'android/app/src/main/java').rglob('*.java'): out.append(p.read_text(errors='replace'))
+    for p in (REPO / 'android/app/src/main/java').rglob('*.java'): out.append(p.read_text(encoding='utf-8', errors='replace'))
     return '\n'.join(out)
 
 
@@ -183,9 +183,9 @@ if __name__ == '__main__':
     if sys.argv[1:] == ['--check']:
         keys, ids = profile_keys()
         wp = REPO / 'wiki/Settings-Advanced.md'
-        bad = problems(load(), env, keys, ids, java_strings(), wp.read_text() if wp.exists() else '')
-        if not TABLE.exists() or TABLE.read_text() != text(load()): bad.append('docs/advanced_settings.tsv is not in the canonical form (run dm/tools/advanced_switches.py)')
+        bad = problems(load(), env, keys, ids, java_strings(), wp.read_text(encoding='utf-8') if wp.exists() else '')
+        if not TABLE.exists() or TABLE.read_text(encoding='utf-8') != text(load()): bad.append('docs/advanced_settings.tsv is not in the canonical form (run dm/tools/advanced_switches.py)')
         print('\n'.join(bad))
         sys.exit(1 if bad else 0)
-    TABLE.write_text(text(rows))
+    TABLE.write_text(text(rows), encoding='utf-8', newline='\n')   # LF on Windows too: the file is kept byte for byte (.gitattributes: -text)
     print(f'{TABLE.relative_to(REPO)}: {len(rows)} rows, ' + ', '.join(f'{t} {sum(1 for r in rows if r["tier"] == t)}' for t in TIERS))

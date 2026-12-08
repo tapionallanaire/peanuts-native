@@ -50,7 +50,7 @@ final class LinkPlay {
                     x.dismiss();
                     if (w == 0) {
                         if (p(a).edit().putString(k("mode", id), "off").commit()) done.run();
-                        else Toast.makeText(a, "Could not save Link Play settings.", Toast.LENGTH_LONG).show();
+                        else dev.peanuts.ui.Toasts.makeText(a, "Could not save Link Play settings.", Toast.LENGTH_LONG).show();
                     } else visit(a, g, done);
                 }).setNegativeButton("Cancel", null).show();
     }
@@ -94,7 +94,7 @@ final class LinkPlay {
             boolean saved = p(a).edit().putString(k("addr", id), LinkPlayConfig.address(address))
                     .putString(k("room", id), normalizedCode != null ? normalizedCode : rawCode.trim())
                     .putBoolean(k("internet", id), inet.isChecked()).putString(k("mode", id), "visit").commit();
-            if (!saved) { Toast.makeText(a, "Could not save Link Play settings.", Toast.LENGTH_LONG).show(); return; }
+            if (!saved) { dev.peanuts.ui.Toasts.makeText(a, "Could not save Link Play settings.", Toast.LENGTH_LONG).show(); return; }
             d.dismiss();
             done.run();
         }));

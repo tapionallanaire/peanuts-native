@@ -18,7 +18,7 @@ int main(void) {
     char b0[256];   // PEANUTS: push_desc_qcom_old line
 
     // Turnip: the Turnip rules only
-    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_TURNIP, .mesh_ext = 1, .vin_dyn_ext = 1, .prof_one_lane = 1, .prof_prepass_cut = 1, .prof_oq_split = 1, .prof_push_desc_off = 1}, r, 16);   // PEANUTS: push_desc_qcom_old
+    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_TURNIP, .mesh_ext = 1, .vin_dyn_ext = 1, .prof_one_lane = 1, .prof_prepass_cut = 1, .prof_push_desc_off = 1}, r, 16);   // PEANUTS: push_desc_qcom_old
     CHECK((v = val(r, n, "DM_VK_PSO_SLOTS")) && !strcmp(v, "1"), "Turnip: one compile slot");
     CHECK((v = val(r, n, "DM_VK_PRESENT_GATE_WAIT")) && !strcmp(v, "30"), "Turnip: 30 ms present gate wait");
     CHECK((v = val(r, n, "DM_VK_ZSHARE_MAX_MB")) && !strcmp(v, "0"), "Turnip: no color zero-share limit");
@@ -27,22 +27,23 @@ int main(void) {
     CHECK((v = val(r, n, "DM_VK_SHUFFLE_LDS")) && !strcmp(v, "1"), "Turnip: shuffles through workgroup memory");
     CHECK((v = val(r, n, "DM_VK_QUAD_SHFL")) && !strcmp(v, "1"), "Turnip: quad shuffles as quad operations");   // PEANUTS
     CHECK((v = val(r, n, "DM_VK_CS_WARM")) && !strcmp(v, "1"), "Turnip: the compute warm-up");   // PEANUTS
-    CHECK(!val(r, n, "DM_VK_MESH") && !val(r, n, "DM_VK_GS_FILL") && !val(r, n, "DM_VK_ONE_LANE") && !val(r, n, "DM_VK_OQ_SPLIT_PASS") && !val(r, n, "DM_VK_PREWARM") && !val(r, n, "DM_VK_DYN_FILTER"),   // PEANUTS(upstream-candidate)
+    CHECK(!val(r, n, "DM_VK_MESH") && !val(r, n, "DM_VK_GS_FILL") && !val(r, n, "DM_VK_ONE_LANE") && !val(r, n, "DM_VK_PREWARM") && !val(r, n, "DM_VK_DYN_FILTER"),   // PEANUTS(upstream-candidate)
           "Turnip: no Qualcomm rule");
     CHECK(!val(r, n, "DM_VK_DEPTH_ONLY_BLEND"), "Turnip: draws that write no colour drawn as asked");   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND
     CHECK((v = val(r, n, "DM_VK_PUSH_DELTA")) && !strcmp(v, "1"), "Turnip: partial pushes");   // PEANUTS: #503
     CHECK(!val(r, n, "DM_VK_PUSH_DESC"), "Turnip: push descriptors stay on with the profile's push_desc_qcom_old off");   // PEANUTS
+    CHECK(!val(r, n, "DM_VK_DESC_LOCK"), "Turnip: descriptor writes not serialized");   // PEANUTS: DM_VK_DESC_LOCK
     CHECK(n == 9, "Turnip: 9 rules, got %d", n);   // PEANUTS: 9 (DM_VK_QUAD_SHFL, DM_VK_CS_WARM, DM_VK_PUSH_DELTA)
 
     // Qualcomm's driver (512.800 or later), mesh draws through compute, profile with every key
-    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .mesh_ext = 1, .memu = 1, .vin_dyn_ext = 1, .prof_one_lane = 2, .prof_prepass_cut = 3, .prof_oq_split = 1, .prof_push_desc_off = 1}, r, 16);   // PEANUTS: push_desc_qcom_old
+    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .mesh_ext = 1, .memu = 1, .vin_dyn_ext = 1, .prof_one_lane = 2, .prof_prepass_cut = 3, .prof_push_desc_off = 1}, r, 16);   // PEANUTS: push_desc_qcom_old
     CHECK((v = val(r, n, "DM_VK_MESH")) && !strcmp(v, "0"), "Qualcomm: mesh extension off");
     CHECK((v = val(r, n, "DM_VK_GS_FILL")) && !strcmp(v, "1"), "Qualcomm: GS fill");
     CHECK(!val(r, n, "DM_VK_DEPTH_ONLY_BLEND"), "Qualcomm 512.800 or later: draws that write no colour drawn as asked");   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND before 512.800 only
     CHECK((v = val(r, n, "DM_VK_ONE_LANE")) && !strcmp(v, "1"), "Qualcomm: profile's one-lane shaders");
-    CHECK((v = val(r, n, "DM_VK_OQ_SPLIT_PASS")) && !strcmp(v, "1"), "Qualcomm: profile's occlusion split pass");
     CHECK(!val(r, n, "DM_VK_MESH_PREPASS_SKIP"), "Qualcomm through compute: the prepass cut does not apply");
     CHECK(!val(r, n, "DM_VK_PUSH_DESC"), "Qualcomm 512.800+: push descriptors stay on with the profile's push_desc_qcom_old off");   // PEANUTS
+    CHECK(!val(r, n, "DM_VK_DESC_LOCK"), "Qualcomm 512.800+: descriptor writes not serialized");   // PEANUTS: DM_VK_DESC_LOCK
     CHECK(!val(r, n, "DM_VK_PREWARM") && !val(r, n, "DM_VK_VIN_DYN") && !val(r, n, "DM_VK_DYN_FILTER") && !val(r, n, "DM_VK_PSO_SLOTS") && !val(r, n, "DM_VK_CS_WARM") && !val(r, n, "DM_VK_QUAD_SHFL"), "Qualcomm 512.800+: no old-driver or Turnip rule");   // PEANUTS(upstream-candidate): DM_VK_DYN_FILTER, DM_VK_CS_WARM, DM_VK_QUAD_SHFL
     // ... with its mesh shaders (DM_VK_MESH=1): the prepass cut is on
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .mesh_ext = 1, .prof_prepass_cut = 3}, r, 16);
@@ -58,21 +59,22 @@ int main(void) {
     CHECK((v = val(r, n, "DM_VK_VIN_DYN")) && !strcmp(v, "0"), "old Qualcomm: vertex input dynamic state off");
     CHECK((v = val(r, n, "DM_VK_DYN_FILTER")) && !strcmp(v, "0"), "old Qualcomm: dynamic state filter off");   // PEANUTS(upstream-candidate)
     CHECK((v = val(r, n, "DM_VK_DEPTH_ONLY_BLEND")) && !strcmp(v, "1"), "old Qualcomm: draws that write no colour blend their targets");   // PEANUTS
+    CHECK((v = val(r, n, "DM_VK_DESC_LOCK")) && !strcmp(v, "1"), "old Qualcomm: descriptor writes one thread at a time, whatever the profile");   // PEANUTS: DM_VK_DESC_LOCK
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .qcom_old = 1, .memu = 1}, r, 16);
     CHECK(!val(r, n, "DM_VK_VIN_DYN"), "old Qualcomm without the extension: nothing to turn off");
     // PEANUTS begin: push descriptors off for layouts only with the profile's push_desc_qcom_old off (#888); a profile without it keeps them on, as before the switch
     CHECK(!val(r, n, "DM_VK_PUSH_DESC"), "old Qualcomm, profile without push_desc_qcom_old: push descriptors stay on");
-    CHECK(n == 6 && (v = val(r, n, "DM_VK_DEPTH_ONLY_BLEND")) && !strcmp(v, "1"), "old Qualcomm, empty profile: 6 rules with the depth-only blend, got %d", n);   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND (prewarm, dynamic filter, depth-only blend, GS fill, declared image formats off, push delta)
+    CHECK(n == 7 && (v = val(r, n, "DM_VK_DEPTH_ONLY_BLEND")) && !strcmp(v, "1") && val(r, n, "DM_VK_DESC_LOCK"), "old Qualcomm, empty profile: 7 rules with the depth-only blend and the descriptor lock, got %d", n);   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND, DM_VK_DESC_LOCK (prewarm, dynamic filter, depth-only blend, descriptor lock, GS fill, declared image formats off, push delta)
     int n0 = n;
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .qcom_old = 1, .memu = 1, .prof_push_desc_off = 1}, r, 16);
     CHECK((v = val(r, n, "DM_VK_PUSH_DESC")) && !strcmp(v, "0") && n == n0 + 1, "old Qualcomm, push_desc_qcom_old off: push descriptors off for layouts (%d rules, %d without)", n, n0);
-    CHECK(n == 7 && val(r, n, "DM_VK_DEPTH_ONLY_BLEND"), "old Qualcomm, push_desc_qcom_old off: the depth-only blend as well, 7 rules, got %d", n);   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND does not depend on the key
+    CHECK(n == 8 && val(r, n, "DM_VK_DEPTH_ONLY_BLEND") && val(r, n, "DM_VK_DESC_LOCK"), "old Qualcomm, push_desc_qcom_old off: the depth-only blend and the descriptor lock as well, 8 rules, got %d", n);   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND does not depend on the key
     vka_auto_line(b0, sizeof b0, &r[n - 1], VKA_DRV_QCOM, "");
     CHECK(!strcmp(b0, "[auto] DM_VK_PUSH_DESC=0 because driver_id=8 (?), driver version before 512.800, the profile's push_desc_qcom_old off"), "push_desc line: %s", b0);
     // PEANUTS end
 
     // PEANUTS begin: PanVK (driver_id = 20): Mesa submit-thread / quad-op / partial-push rules only, no Qualcomm-only or Turnip-only workarounds
-    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_PANVK, .mesh_ext = 1, .vin_dyn_ext = 1, .prof_one_lane = 1, .prof_prepass_cut = 1, .prof_oq_split = 1, .prof_push_desc_off = 1}, r, 16);
+    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_PANVK, .mesh_ext = 1, .vin_dyn_ext = 1, .prof_one_lane = 1, .prof_prepass_cut = 1, .prof_push_desc_off = 1}, r, 16);
     CHECK((v = val(r, n, "DM_VK_PRESENT_GATE_WAIT")) && !strcmp(v, "30"), "PanVK: 30 ms present gate wait");
     CHECK((v = val(r, n, "DM_VK_FSR3_WAVE")) && !strcmp(v, "1"), "PanVK: FSR 3.1 quad shuffles");
     CHECK((v = val(r, n, "DM_VK_QUAD_SHFL")) && !strcmp(v, "1"), "PanVK: quad shuffles as quad operations");
@@ -83,10 +85,29 @@ int main(void) {
     CHECK(!val(r, n, "DM_VK_MESH") && !val(r, n, "DM_VK_GS_FILL") && !val(r, n, "DM_VK_ONE_LANE") && !val(r, n, "DM_VK_OQ_SPLIT_PASS") && !val(r, n, "DM_VK_PREWARM") && !val(r, n, "DM_VK_DYN_FILTER") && !val(r, n, "DM_VK_IMG_DECL") && !val(r, n, "DM_VK_PUSH_DESC"),
           "PanVK: no Qualcomm rule");
     CHECK(n == 5, "PanVK: 5 rules, got %d", n);
+    // PEANUTS begin: which driver versions are "Qualcomm before 512.800" (vka_qcom_old, V.qcom_old in vka_dev.c): driverID 8 and 512.x below 512.800 only
+    CHECK(vka_qcom_old(VKA_DRV_QCOM, 0x802a4000u), "512.676.0 (AYN Thor, Adreno 740) is old");
+    CHECK(vka_qcom_old(VKA_DRV_QCOM, 512u << 22 | 676u << 12 | 53u), "512.676.53 is old");
+    CHECK(vka_qcom_old(VKA_DRV_QCOM, 0x802fa029u), "512.762.41 (Snapdragon 8 Gen 3) is old");
+    CHECK(vka_qcom_old(VKA_DRV_QCOM, 512u << 22 | 799u << 12 | 0xfffu), "512.799.4095 is old");
+    CHECK(vka_qcom_old(VKA_DRV_QCOM, 512u << 22), "512.0.0 is old");
+    CHECK(!vka_qcom_old(VKA_DRV_QCOM, 512u << 22 | 800u << 12), "512.800.0 is not");
+    CHECK(!vka_qcom_old(VKA_DRV_QCOM, 512u << 22 | 863u << 12 | 7u), "512.863.7 is not");
+    CHECK(!vka_qcom_old(VKA_DRV_QCOM, 512u << 22 | 1023u << 12), "512.1023 is not");
+    CHECK(!vka_qcom_old(VKA_DRV_QCOM, 511u << 22 | 676u << 12) && !vka_qcom_old(VKA_DRV_QCOM, 513u << 22 | 676u << 12) && !vka_qcom_old(VKA_DRV_QCOM, 842u << 22 | 8u << 12), "another major is not");
+    CHECK(!vka_qcom_old(VKA_DRV_TURNIP, 0x802a4000u) && !vka_qcom_old(9, 0x802a4000u) && !vka_qcom_old(0, 0x802a4000u), "another driver with the same version number is not");
+    CHECK(!vka_qcom_old(VKA_DRV_TURNIP, 0x06802063u), "Turnip T30 is not");
+    vka_qcom_version(0x802fa029u, b0, sizeof b0);
+    CHECK(!strcmp(b0, "512.762.41"), "version as written: %s", b0);
+    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .qcom_old = vka_qcom_old(VKA_DRV_QCOM, 0x802a4000u), .memu = 1}, r, 16);
+    for (int i = 0; i < n; i++) if (!strcmp(r[i].key, "DM_VK_DESC_LOCK")) vka_auto_line(b0, sizeof b0, &r[i], VKA_DRV_QCOM, "Qualcomm Technologies Inc. Adreno Vulkan Driver");
+    CHECK(!strcmp(b0, "[auto] DM_VK_DESC_LOCK=1 because driver_id=8 (Qualcomm Technologies Inc. Adreno Vulkan Driver), driver version before 512.800"), "descriptor lock line: %s", b0);
+    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .qcom_old = vka_qcom_old(VKA_DRV_QCOM, 512u << 22 | 863u << 12), .memu = 1}, r, 16);
+    CHECK(!val(r, n, "DM_VK_DESC_LOCK"), "512.863: no descriptor lock");
     // PEANUTS end
 
     // Another driver (Mali, 9): nothing; the cap on the output is kept
-    CHECK(vka_auto_rules(&(vka_auto_in){.driver_id = 9, .mesh_ext = 1, .vin_dyn_ext = 1, .prof_one_lane = 1, .prof_prepass_cut = 1, .prof_oq_split = 1, .prof_push_desc_off = 1}, r, 16) == 0, "other driver: no rule");   // PEANUTS: push_desc_qcom_old
+    CHECK(vka_auto_rules(&(vka_auto_in){.driver_id = 9, .mesh_ext = 1, .vin_dyn_ext = 1, .prof_one_lane = 1, .prof_prepass_cut = 1, .prof_push_desc_off = 1}, r, 16) == 0, "other driver: no rule");   // PEANUTS: push_desc_qcom_old
     CHECK(vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_TURNIP}, r, 2) == 2, "at most max rules");
 
     // The line

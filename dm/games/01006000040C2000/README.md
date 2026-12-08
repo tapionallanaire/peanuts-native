@@ -9,7 +9,7 @@ Status: brought up on the Mac. It boots, passes the start screen, the play-style
 | Setting | Where | Why |
 |---|---|---|
 | The heap memory layout (`mem_reserve 0x100000000`, `mem_alias 0x10000000`, no system resource) | [`game.tsv`](game.tsv) | the NPDM declares no system resource, so `nninitStartup` sets a 3.15 GB heap; the guesser's Unreal rule gave no heap and the app quit at launch; see [Memory](#memory) |
-| `tex_flush_upload on`, `tex_dirty_upload on` | [`game.tsv`](game.tsv) | the texture streamer writes mip data into CPU-uncached pools with no flush; without both keys the 3D scene was black; see [Rendering](#rendering) |
+| [texture follow](../../../docs/reference/nvn-objects.md#cpu-written-textures-followed-for-every-game-texture-follow-android) (host default on Android since 0.1.11, `DM_VK_TEX_FOLLOW`) | none | the texture streamer writes mip data into CPU-uncached pools with no flush; without the upload the 3D scene was black; see [Rendering](#rendering). The profile set `tex_flush_upload on` and `tex_dirty_upload on` until then; the Metal host (Mac, iOS) reads only the keys, so there these textures are no longer uploaded. |
 
 ## Memory
 
@@ -17,7 +17,7 @@ Status: brought up on the Mac. It boots, passes the start screen, the play-style
 
 ## Rendering
 
-The deferred G-buffer pass writes six targets. Without the texture keys only the normals (smooth, from the vertices) and a mask came out; base colour and the lit scene stayed 0, while the UI drew: `packaged textures: first uploads 0`. The texture streamer (`main+0x2485ea0`) copies each cooked mip level into the buffer `RHILockTexture2D` (`main+0x27f5990`) returns, and the unlock writes it into the texture's storage, in `CPU_UNCACHED | GPU_CACHED` pools (flags 0xe2) that take no flush. With the keys: 977 first uploads by that menu.
+The deferred G-buffer pass writes six targets. Without the texture keys only the normals (smooth, from the vertices) and a mask came out; base colour and the lit scene stayed 0, while the UI drew: `packaged textures: first uploads 0`. The texture streamer (`main+0x2485ea0`) copies each cooked mip level into the buffer `RHILockTexture2D` (`main+0x27f5990`) returns, and the unlock writes it into the texture's storage, in `CPU_UNCACHED | GPU_CACHED` pools (flags 0xe2) that take no flush. With the keys: 977 first uploads by that menu. Since 0.1.11 the replay's [texture follow](../../../docs/reference/nvn-objects.md#cpu-written-textures-followed-for-every-game-texture-follow-android) takes them for every game, and the profile no longer sets the keys.
 
 The streamed textures are sparse (flag 0x20, no packaged layout), DXT1 / DXT5 (0x45, 0x48) and BGRA8 (0x9c), one level each, pre-swizzled in the game's files. `RHILockTexture2D` sizes its buffer from a per-level table at texture +0x120 that follows the host's level layout (the unpadded level size: 0x78000 for a 960×384 DXT5 level, which the host stores in 0x80000), and the copy takes the cooked size; see [Found on this game](#found-on-this-game).
 

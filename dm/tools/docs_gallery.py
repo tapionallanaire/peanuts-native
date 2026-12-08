@@ -73,4 +73,4 @@ if __name__ == '__main__':
     if '--check' in sys.argv[1:]:
         if OUT.read_text(encoding='utf-8') != text: sys.exit(f'{OUT.name}: the gallery is out of date: run dm/tools/docs_gallery.py')
     else:
-        OUT.write_text(text, encoding='utf-8')
+        OUT.write_text(text, encoding='utf-8', newline='\n')   # LF on Windows too: the file is kept byte for byte (.gitattributes: -text)

@@ -65,6 +65,7 @@ final class Overlay {
             {"driver", "GPU driver"},   // PEANUTS: frame time table (Hud)
             {"tag", "Build tag"},
             {"memory", "Memory: the game's and the phone's"},
+            {"power", "Power draw (W)"},   // PEANUTS: the table's power row (dev.peanuts.overlay.Hud)
     };
 
     /** The master switch and, below it, one switch per item (main screen dialog, in-game settings) */

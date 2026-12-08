@@ -187,7 +187,7 @@ deleted) gets the copy back when the module's part is the recorded one and every
 that changed, the module is rewritten; a copy cut short leaves files without a key, which the rewrite replaces. Each copy goes under the 4 GB of every game's
 kept copies when it is made, as the library's (`shader_reuse.py room`), and none that would leave less than 2 GB free.
 
-`build_src.sha256` (the SHA-256 of the rewriter's files and every patch file, the same for every module) is written, for a kept module and a restored one, as a
+`build_src.sha256` (the SHA-256 of the rewriter's files and the patch files it loaded: `sdk_patches.py` and the game's own `patches.py`, the same for every module) is written, for a kept module and a restored one, as a
 rewrite of any module writes it now: the lines of `patch_nso.py` that write it are taken from its source and run (`rewrite_reuse.py write_build_src`), so its
 list of files has one source. Before, a kept module left the file of the rewrite it was made with, and a restore the copy's where the pack had none. The key's
 list of the rewriter's files (`pack_android.py REWRITER`) is not that list: it has `nso_match.py`, which the file leaves out, and of the patch files only
@@ -262,12 +262,13 @@ keeps, across builds, the result of every plain file job (`<PN_REUSE_DIR>/split/
 - the names and SHA-256s of the files and folders beside it whose name starts with its stem (the name without its last extension), and for a Next Level
   Games index those of every file its reader can open (below);
 - the job's direct-scan entry (its recorded containers, `DM_SPLIT_DIRECT`);
-- a common part: the tools' and the profile's sources (`digest_sources`), `split_reuse.py` itself and the `_nxyaz0` module (or none), Unity's common strings
+- a common part: the tools' and the profile's sources (`digest_sources`: shader_split.py and the modules of dm/gfx/tools, dm/tools, dm/games and dm/peanuts it imports, so a tool it never imports does not start the scan over), `split_reuse.py` itself and the `_nxyaz0` module (or none), Unity's common strings
   from main, the zstd dictionaries, `DM_SPLIT_SELECTED`, the split's environment and Python's version. Another common part (other tools, another main whose
   strings differ) starts the kept results over.
 
 The stem rule ("a file's reader opens nothing beside it but files whose name starts with its stem") was checked against every reader `shader_split.py`
-runs for a plain file job, `scan_file_in` and what it calls, and `direct_file` for the direct scan:
+runs for a plain file job, `scan_file_in` and what it calls (the readers `shader_readers.py` lists, one `ssr_<name>.py` each), and `direct_file` for the
+direct scan:
 
 - They read the file alone: VFS3 (`vfs3_members`), Koei Tecmo's IDRK / PDRK (`idrk_shaders`; a large container goes through a temporary file), DRPF
   (`drp.py`), Criterion's Bundle 2, Alchemy's igArchive, Heaps' PAK, Three Houses' SPKG and chunked zlib (`kt_shaders`), Unreal Engine 3, Retro Studios'
