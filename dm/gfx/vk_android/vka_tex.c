@@ -1824,12 +1824,20 @@ static int img_own(vka_img *im, VkCommandBuffer cb) {   // caller holds g_tmu; 1
     vka_imem_zowned();
     if (g_zown++ < 16) VLOG("zero-shared image serial %llu %ux%u layers %u format %#x: memory of its own at its first write (%.1f MiB, frame %llu, %u texture IDs written again)", (unsigned long long)im->serial,
                             im->w, im->h, im->layers, im->d.format, im->bytes / 1048576.0, (unsigned long long)vka_frame(), nid);
-    return 1;
+    return 2;
 }
+static void rewrite_pool_slots_now(vka_img *im);
 void vka_tex_own(vka_img *im, VkCommandBuffer cb) {
     if (!im || !im->m.z) return;   // (m.z changes on the recording thread only)
     if (!vka_up_on() && cb && cb == vka_rp_cb() && vka_rp_is_open()) vka_rp_end();   // (no upload batch: the clear goes into cb, outside a pass)
-    pthread_mutex_lock(&g_tmu); img_own(im, cb); pthread_mutex_unlock(&g_tmu);
+    pthread_mutex_lock(&g_tmu);
+    int r = img_own(im, cb);
+    if (r == 2) im->holds++;
+    pthread_mutex_unlock(&g_tmu);
+    if (r == 2) {
+        rewrite_pool_slots_now(im);
+        pthread_mutex_lock(&g_tmu); im_unhold_locked(im); pthread_mutex_unlock(&g_tmu);
+    }
 }
 
 // PEANUTS begin: Adreno's low-resolution depth (LRZ) across depth buffers, after nx2android's Vulkan backend (gfx_vk_exec.c lrz_touch / pass_commit, commits
@@ -4034,7 +4042,7 @@ static int img_storage_upgrade(vka_img *im, VkCommandBuffer cb, VkFormat need) {
     static _Atomic int k; if (atomic_fetch_add(&k, 1) < 16)
         VLOG("texture serial %llu %ux%u format %#x (VkFormat %d) flags %#x: bound as a shader image %s, remade with storage use%s (content copied, %d texture IDs rewritten)",
              (unsigned long long)im->serial, im->w, im->h, im->d.format, im->f.vk, im->d.flags, listed ? "without the image flag" : "through a view in another format", listed ? "" : " and that format in its list", named);
-    return 1;
+    return 2;
 }
 
 // A shader-image binding's view format need, when it is another uncompressed format of im's texel size that im's format list lacks: the pair is learned for every size of
@@ -4569,6 +4577,51 @@ VkImageView vka_tex_alias_copy(int id, VkCommandBuffer cb, uint8_t dim, uint32_t
     return g_csa_r[slot].view;
 }
 // PEANUTS end
+// PEANUTS(upstream-candidate): when img_storage_upgrade or img_own swaps im->img mid-submission (id_view / vka_tex_own), redirty_ids only queues the pool slots for the next
+// submission's vka_tex_prepare. Any subsequent draw or dispatch in the current submission that reads im through the bindless pool (set 1) would still see the old VkImage and
+// miss the writes just recorded to the new one (NBA 2K26's static arena cubemap bake writes its working 128x128x12 cubemap as a storage image and immediately reads it through
+// set 1 in the same submission to populate the crowd probe cubemap). Update every registered pool slot of im in set 1 right away (caller holds an im->holds ref, not g_tmu).
+static void rewrite_pool_slots_now(vka_img *im) {
+    if (!g_set || !im) return;
+    struct { int id; treg_ent e; } st[64], *list = st; int n = 0, cap = 64;
+    pthread_mutex_lock(&g_tmu);
+    for (int i = 0; i < g_ntreg; i++) {
+        const treg_ent *t = treg_at(i); int id = treg_id(i);
+        if (id <= 0 || id >= TREG_GPU || !t->t.serial) continue;
+        smap_ent *se = map_get(t->t.serial);
+        if (!se || se->im != im) continue;
+        if (n == cap) {
+            int nc = cap * 2;
+            void *p = list == st ? malloc((size_t)nc * sizeof *list) : realloc(list, (size_t)nc * sizeof *list);
+            if (!p) break;
+            if (list == st) memcpy(p, st, (size_t)n * sizeof *list);
+            list = p; cap = nc;
+        }
+        list[n].id = id; list[n].e = *t; n++;
+    }
+    pthread_mutex_unlock(&g_tmu);
+    if (!n) return;
+    enum { BATCH = 64 }; VkWriteDescriptorSet w[BATCH]; VkDescriptorImageInfo ii[BATCH]; int nw = 0;
+    for (int k = 0; k < n; k++) {
+        int id = list[k].id; const treg_ent *e = &list[k].e;
+        if (id >= (int)(e->img ? g_nimg_slots : g_ntex_slots)) continue;
+        VkImageView sv = treg_dead(id, e) ? VK_NULL_HANDLE : view_of(e, im, -1, 0, VK_FORMAT_UNDEFINED, 0, NULL);
+        if (!sv) continue;
+        pthread_mutex_lock(&g_tmu);
+        const treg_ent *cur = treg_lookup(id);
+        int same = cur && cur->t.serial == e->t.serial && cur->img == e->img;
+        int put = same && slot_put_locked(e->img ? 2 : 0, id, sv, im->serial, 1);
+        if (put && !e->img && g_pfb_st && sv != g_null_view) g_pfb_st[id] &= (uint8_t)~PFB_NULL;
+        pthread_mutex_unlock(&g_tmu);
+        if (!put) continue;
+        ii[nw] = (VkDescriptorImageInfo){VK_NULL_HANDLE, sv, VK_IMAGE_LAYOUT_GENERAL};
+        w[nw] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_set, .dstBinding = e->img ? 2 : 0, .dstArrayElement = (uint32_t)id, .descriptorCount = 1,
+                                       .descriptorType = e->img ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &ii[nw]};
+        if (++nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
+    }
+    if (nw) vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL);
+    if (list != st) free(list);
+}
 static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage, vka_img **imo, VkFormat force, VkFormat *actual, vksm_stamp *stamp) {   // PEANUTS
     int writes = wbf_view_writes(storage); storage &= VKA_VIEW_STORAGE;   // (VKA_VIEW_RO: a shader image the shader only reads)
     pthread_mutex_lock(&g_tmu);
@@ -4598,9 +4651,9 @@ static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage,
     }
     // PEANUTS end
     VkFormat need = storage ? img_view_learn_fmt(ovr ? ovr : vf.vk, im) : VK_FORMAT_UNDEFINED;   // (a storage view in a format the image's list lacks: learned, the image remade below)
-    if (storage && im->m.z) { pthread_mutex_lock(&g_tmu); img_own(im, cb); pthread_mutex_unlock(&g_tmu); }   // (a shader image: memory of its own before the draw writes it; vka_tex_id_storage_pending ended the pass)
+    if (storage && im->m.z) { pthread_mutex_lock(&g_tmu); int owned = img_own(im, cb); pthread_mutex_unlock(&g_tmu); if (owned == 2) rewrite_pool_slots_now(im); }   // (a shader image: memory of its own before the draw writes it; vka_tex_id_storage_pending ended the pass)
     if (!storage && im->m.size >= big_min()) { pthread_mutex_lock(&g_tmu); im->nsamp++; pthread_mutex_unlock(&g_tmu); }   // (DM_VK_BIGIMG_MB: bound for sampling)
-    if (storage && (!(im->usage & VK_IMAGE_USAGE_STORAGE_BIT) || need)) { pthread_mutex_lock(&g_tmu); int ok = img_storage_upgrade(im, cb, need); pthread_mutex_unlock(&g_tmu); if (!ok && !(im->usage & VK_IMAGE_USAGE_STORAGE_BIT)) { pthread_mutex_lock(&g_tmu); im_unhold_locked(im); pthread_mutex_unlock(&g_tmu); return VK_NULL_HANDLE; } }
+    if (storage && (!(im->usage & VK_IMAGE_USAGE_STORAGE_BIT) || need)) { pthread_mutex_lock(&g_tmu); int ok = img_storage_upgrade(im, cb, need); pthread_mutex_unlock(&g_tmu); if (!ok && !(im->usage & VK_IMAGE_USAGE_STORAGE_BIT)) { pthread_mutex_lock(&g_tmu); im_unhold_locked(im); pthread_mutex_unlock(&g_tmu); return VK_NULL_HANDLE; } if (ok == 2) rewrite_pool_slots_now(im); }
     // Bound as a shader image the shader writes (the binding's DMSH_VK_BF_RW, or a host pass's output): the GPU writes it (nvn_mtl.m mtl_tex_gpu_owned: ShaderWrite usage), so
     // its storage is no longer its content. Without this a CPU write near a tracked image's pages re-uploaded stale storage over what a compute pass wrote (DKB's 1x1 R16F
     // texture, re-uploaded in the level). A shader image only read is not a write (vka_wbfollow.h wbf_view_writes: Mario Tennis Fever's glyph cache)
