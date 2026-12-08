@@ -6,6 +6,8 @@
 
 Fixes #<!-- the issue this closes, or delete the line --> <!-- PEANUTS: issue and dependency lines -->
 Depends on: #<!-- the open pull request this one needs first, or delete the line -->
+<!-- A maintainer's migration (label migration: moves a game's special case out of shared code into its profile in one change) proves the output the same:
+Identical output: what was compared, on which games and builds, and that it matched byte for byte. CONTRIBUTING.md, "Migrations". -->
 
 ## Checked
 

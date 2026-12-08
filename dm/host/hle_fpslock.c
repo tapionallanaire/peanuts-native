@@ -28,125 +28,27 @@
 // put its floor back, until the game restarted. So a floor row never writes above that maximum, and a rate needing more vsyncs than that is not offered (row_holds)
 // The vsync kinds hold only rates that divide 60 (60, 30, 20, 15); the rate kinds any target (rate_ok)
 // And a step count: a framework that runs a whole number of fixed steps each frame and presents at that many vsyncs, picked by a mode field before it (a profile's fps_steps rows; steps_tick)
-// PEANUTS: new EXTRA_VSYNCS_U8 lock kind (Link's Awakening / Echoes of Wisdom frame-controller rows below use it) — a game tweak, candidate for an overlay once peanuts.tsv exists.
+// PEANUTS: new EXTRA_VSYNCS_U8 lock kind (Link's Awakening's and Echoes of Wisdom's fps_lock rows use it).
 // And a frame controller's range of extra vsyncs as two bytes, the least then the most it may wait (Link's Awakening's Grezzo controller: its 30 fps mode is one extra vsync with two
 // world steps a frame; a late frame takes it there, a quick one back, no hysteresis). Target 60 writes 0, 0 (never 30: a late frame shows one vsync late instead), 30 writes 1, 1.
 // The game rewrites both itself (boost on and off, a level's own least), so the row is re-asserted at every present; the game keeps setting its present interval (follows_game)
-enum { FPS_F32, VSYNCS_I32, MS_F32, FPS_I32, TICKS_U32, SECS_F32, MODE_U32, FPS_F64, MIN_VSYNCS_I32, STEPS_I32, EXTRA_VSYNCS_U8 };
+// And a game's own present interval (1 = 60 fps, 2 = 30 fps) and its interval mode (vsyncs - 1), which the game sets itself (NieR:Automata's display object, its fps_lock
+// rows): written 60 / rate (and that - 1) only while the game holds one of its own two values, never put back at the game's own (the game sets them again), and
+// the interval's change logged as "<name> <was> → <now> (<rate> fps; <source>)" (the mode's not at all)
+enum { FPS_F32, VSYNCS_I32, MS_F32, FPS_I32, TICKS_U32, SECS_F32, MODE_U32, FPS_F64, MIN_VSYNCS_I32, STEPS_I32, EXTRA_VSYNCS_U8, INTERVAL_I32, INTERVAL_MODE_U32 };
 #define MS_MARGIN 0.5f
 static float ms_want(int fps) { return 1000.0f / (float)fps - (fps == 60 ? MS_MARGIN : 0); }
 // deref: after [main + ptr_off], nderef more pointers, each at the object reached so far + deref[i] (an object behind a global, then members)
 typedef struct { const char *build, *what; uint64_t ptr_off; uint32_t field; uint8_t kind, copies; uint32_t scale; uint8_t nderef; uint16_t deref[3]; } lock_t;
-static int vsync_kind(int kind) { return kind == VSYNCS_I32 || kind == MIN_VSYNCS_I32 || kind == STEPS_I32 || kind == EXTRA_VSYNCS_U8; }   // PEANUTS: EXTRA_VSYNCS_U8 (see enum above)
+static int vsync_kind(int kind) { return kind == VSYNCS_I32 || kind == MIN_VSYNCS_I32 || kind == STEPS_I32 || kind == EXTRA_VSYNCS_U8 || kind == INTERVAL_I32 || kind == INTERVAL_MODE_U32; }   // PEANUTS: EXTRA_VSYNCS_U8 (see enum above)
 static int follows_game(int kind) { return kind == MIN_VSYNCS_I32 || kind == STEPS_I32 || kind == EXTRA_VSYNCS_U8; }   // the game still sets its present interval itself (dm_fps_lock_engine leaves these out) — PEANUTS: EXTRA_VSYNCS_U8
 // PEANUTS: TICKS_U32 too: the frame time it writes is any rate's, but the game presents in whole vsyncs (Pokemon Sword at a 45 or 40 cap: 33.4 ms frames, the same
 // as at 30; AYN Thor, 2026-11-24), so 45 and 40 were applied and shown as caps the game did not run at
 static int rate_ok(int kind, int target) { return !(vsync_kind(kind) || kind == TICKS_U32) || 60 % target == 0; }
-static const lock_t k_locks[] = {
-    // Donkey Kong Bananza v458752: sead's dynamic present interval controller (main+0x204a18, called each frame from the framework's main+0x203674). It picks the interval from
-    // the last frame's start to the later of its submission and its GPU end, clamps it to [+0, +4] (its settings, 1 and 3, made in nnMain at main+0x5bf180 and copied in by
-    // main+0x5bfb20), and hands 60 / interval to the framework's frame rate (main+0x204c60, framework+0xe0) and the interval to the window (main+0x204c00, framework+0x88): the
-    // game's logic steps by that interval, as BotW's VFR does (docs/reference/frame-rate.md). A floor of 2 makes the game itself run at 30 and stay at the right speed.
-    // The controller is at [framework+0x218] (main+0x5bfb00); the framework at [app], the app object at main+0x26cc208 (nnMain main+0x5bdff4, its GOT slot main+0x2455ca0)
-    { "e25c90c1c136638885659fd55bf8a03b", "sead frame-rate controller minimum interval", 0x26cc208, 0x0, MIN_VSYNCS_I32, 1, 0, 2, {0x0, 0x218} },
-    // PEANUTS: per-game lock row (Link's Awakening EXTRA_VSYNCS_U8)
-    // The Legend of Zelda: Link's Awakening 1.1.0: Grezzo's frame controller (main+0xc910, a virtual method; its decision at main+0xca64..+0xcb28). Each frame it counts the vsyncs the
-    // last frame missed ([gfx+0x81ac] − +0x4dc), takes one off when that frame's CPU time (system tick, limit 13,333,332 ns at main+0x1cab1f8) and GPU time ([gfx+0x81c0], limit
-    // 14,166,666 ns at main+0x1cab1e8) were both under their limits, clamps the count to [+0x4e2 least, +0x4e3 most] on the game manager and writes it to +0x4e1 (and the extra world
-    // step to +0x4e0); main+0x17800 then asks the window for interval +0x4e1 + 1. The constructor (main+0x7370) sets least 0, most 1; boost entry sets most = least, boost exit most = 1
-    // again, and a level sets its own least (main+0x858234). The game manager is the pointer at main+0x1c97188 (made at main+0x1bc18). On the Thor the game's work fills the 16.7 ms
-    // and a few frames in a hundred run late, each a flip to 30 and back (50-58 fps on the overlay); with least = most = 0 those frames show one vsync late instead and the world
-    // steps once a frame as at 60. Found 2026-11-12 (LAS recomp's pace.c describes the same bytes for 1.0.1; the layout did not change)
-    { "909e904af78ac1b8deefe97ab2ccdb51", "Grezzo frame controller extra vsyncs", 0x1c97188, 0x4e2, EXTRA_VSYNCS_U8, 1 },
-    // PEANUTS: per-game lock row (Echoes of Wisdom EXTRA_VSYNCS_U8)
-    // The Legend of Zelda: Echoes of Wisdom 1.1.0 (v196608): Grezzo's frame governor, rewritten since Link's Awakening (no least / most bytes: the clamp pattern is not in this
-    // main). The game manager is a static object at main+0x34bd4b0 (bss; made at main+0x33b1e4, handed to its per-frame task object {vtable main+0x3085020, manager} at
-    // main+0x3432d4); its frame task main+0x345da0 (vtable +0x78; the governor from +0x346b8c) takes this frame's cost as the larger of the CPU time since the last frame less the
-    // acquire wait (manager +0x3a8, main+0x3472d0) and the GPU time ([gfx+0xbd88] ns, gfx = [[main+0x34cadd0]+8]), and runs a two-state machine: mode +0x3b0 (0 = 60, 1 = 30),
-    // one frame at or over 1/60 s (+0x3e5, the "last frame slow" byte, or the +0x3e0 count reaching 1) enters mode 1 for a hold of 12 frames (+0x3d8), renewed while any held frame
-    // ran slow (+0x3dc, never cleared here), and the present interval request [gfx+0xbcc8] gets (int)(60 / rate + 0.5): 2 at the entry (main+0x346d38), 1 on the way back
-    // (main+0x346e00), applied by the presenter main+0x3610c4 (nvnWindowSetPresentInterval through main+0x32ca34). The byte before all that, +0x3e4, is the governor's enable: the
-    // scene code sets it 1 entering play (main+0x1685dc8) and 0 leaving (main+0x167bc0c, main+0x168a760); with it 0 the task's other branch (main+0x346d50) writes interval 1 and
-    // clears the mode and counts. So this row's two bytes are +0x3e4 enable and +0x3e5 last-frame-slow: target 60 writes 0, 0 (governor off: the game itself asks for interval 1
-    // every frame, as in menus), 30 writes 1, 1 (governor on and "slow": mode 1, interval 2, held). Re-asserted at every present because the scene code sets the enable again. On
-    // the Thor the game saw 1.3 ms of CPU and 4.4 ms of GPU yet sat at 30: a frame once over 1/60 s puts it there, and at interval 2 every frame measures over 1/60 s, so the hold
-    // renews itself for good. Found 2026-11-12 from main 9f221e1a (ptr_off 0: the field is at main + field)
-    { "9f221e1afa65ba5443e955158ab97da8", "Grezzo frame governor enable", 0, 0x34bd894, EXTRA_VSYNCS_U8, 1 },
-    // PEANUTS: per-game lock row (Persona 5 Royal VSYNCS_I32)
-    // Persona 5 Royal 1.0.2 (main d4b150b29a931cd3): a present-interval field at the end of a pointer chain from a global in main's
-    // bss, [main+0x2327b90] -> +0x10 -> +0x60 -> +0x8, field +0xf14 (an int32, 1 = 60 fps, 2 = 30 fps). Found from a build-ID-matched
-    // community cheat for this exact build (ChanseyIsTheBest/NX-60FPS-RES-GFX-Cheats, titles/01005CA01580E000/cheats/D4B150B29A931CD3.txt,
-    // credited in the game's README), decoded instruction by instruction against Atmosphere's own cheat VM opcode reference (four
-    // "Load Register with Memory Value" loads chaining the offsets above, a "Legacy Arithmetic" add of 0xf14, then a "Store Static
-    // Value to Register Memory Address" of 1 or 2) rather than taken on faith; the earlier cheats database write-up ("[60 FPS LIMIT]"
-    // at main+0x29f24) was checked against this main and found to land inside .text, i.e. a code patch, not a usable memory field, so
-    // it is not the row used here. [main+0x2327b90] itself was confirmed to sit in main's own .bss (past the data segment's end, inside
-    // its declared bss size), consistent with a runtime object pointer; the exact function that constructs or re-asserts the chain was
-    // not located by a linear adrp/ldr sweep of main's text in the time available, so this row is unconfirmed beyond the chain's shape
-    // and its location in bss — the Thor test must check both the frame rate and that nothing else broke. A second, independently
-    // build-ID-matched lead for the same fix lives in the "sdk" module (357efc198e728cb5d55265aff304f03c, StevensND/switch-port-mods,
-    // credited in the game's README): at sdk+0x486da0 the original code is `csel w8, w9, w8, gt; str w8, [x0, #0xf24]` (confirmed by
-    // disassembling the extracted sdk), and the community's two patches replace the csel with a plain `movz w8, #1` (60 fps) or
-    // `movz w8, #0` ("Uncap"). That is a static code patch (not a k_locks row): it cannot be toggled at runtime the way fps_target is
-    // elsewhere, and this project does not carry a code-patch mechanism for arbitrary "sdk"-module cuts, so it is not implemented;
-    // it corroborates that this SDK build has its own present-interval choice to make, independent of main's chain. No side effects
-    // (dialogue/animation speed, physics) are documented for either community fix: multiple reports describe "no game-breaking bugs",
-    // "performance... mostly the same", consistent with Persona 5 Royal's engine stepping by real time rather than by the frame, unlike
-    // Animal Crossing: New Horizons (see dm/games/01006F8002326000/README.md, which found the opposite for that game).
-    { "d4b150b29a931cd381e2a30318fc299f", "Persona 5 Royal present interval", 0x2327b90, 0xf14, VSYNCS_I32, 1, 0, 3, {0x10, 0x60, 0x8} },
-    // PEANUTS: per-game lock rows (Pokemon Sword / Shield 1.3.2, TICKS_U32)
-    // Game Freak's engine keeps a table of frame times in ns by present interval at main+0x203eeb0 (u64: 16666667, 33333334, 50000000, 66666667,
-    // 83333334; the same offset in both mains). The game runs in mode 1 (interval 2, 33333334 ns) and divides the measured frame time by its
-    // entry (Sword main+0x680fc4, main+0x687fc8). The community's 60 fps patch for 1.3.2 passes 1 to the present interval call (Sword
-    // main+0x18a2c88, Shield main+0x18a2d18) and makes the interval-2 entry 16666667; here the row writes the entry's low word (the high word
-    // is 0) and, being an engine row, makes presentation follow the cap instead of the game's interval 2 (hle_nvn.c fps_present_cap)
-    { "a3b75bcd3311385aeed67fbeeb79cbb7", "Game Freak frame time of interval 2", 0, 0x203eeb8, TICKS_U32, 1, 1000000000 },
-    { "a16802625e7826bf83b6f9708e475b91", "Game Freak frame time of interval 2", 0, 0x203eeb8, TICKS_U32, 1, 1000000000 },
-    // PEANUTS end
-    // Pokemon Brilliant Diamond 1.3.0: Unity's Application.targetFrameRate. Its icall registration (main+0xe34e60) resolves to main+0xdc8e70 -> +0x5fa640,
-    // which stores w0 at main+0x4afc868; the getter at +0x5fa630 reads the same int32. The game sets 30 when entering the field; display pacing alone does not remove that cap.
-    { "94ceae325c205c4b9d6f7235552f28fd", "Unity targetFrameRate", 0, 0x4afc868, FPS_I32, 1 },
-    // PEANUTS: Pokemon Shining Pearl 1.3.0, Brilliant Diamond's twin: the engine code is at the same place in its main (the setter at main+0x5fa630 stores w0 at main+0x4afc868,
-    // the getter at +0x5fa620 reads it; read from the build's own code, 2026-11-15)
-    { "38f59cbda2eb9c44b72f94c4d25935a2", "Unity targetFrameRate", 0, 0x4afc868, FPS_I32, 1 },
-    // Monster Hunter Rise 16.0.2: RE Engine's frame limit, a float at [main+0x1295b3f0]+0x434 (the pointer is a global in main's bss). The frame loop (main+0x6b106c8) sleeps until
-    // [+0x430] / [+0x434] sixtieths of a second have passed ([+0x430] = 60) and steps the game by the time that really passed (+0x41c), so a higher limit runs the game faster in frames
-    // at the same speed. The game sets 30 after boot; it also asks for present interval 2, which the profile's present_interval display ignores.
-    // From masagrator's FPSLocker config for this build (FPSLocker-Warehouse, patches/0100B04011742000/C9A3DD7702075ECD.yaml)
-    { "c9a3dd7702075ecd90101f4555389582", "RE Engine frame limit", 0x1295b3f0, 0x434, FPS_F32, 1 },
-    // Luigi's Mansion 3 1.4.0: Next Level Games' frame limiter. At the end of each frame the main thread calls the frame callbacks (main+0xb7c308) with the milliseconds since the frame
-    // started; the limiter (main+0x7a3e70) runs jobs or sleeps until 33.333 ms have passed, the float at main+0x13c94dc (read only there, at main+0x7a3ea8 and main+0x7a3f18), and the game
-    // steps by the time that really passed. The game asks for present interval 2 too, which the profile's present_interval display ignores; both are needed
-    { "79e5950ffa85acf63e28c9aec051eac2", "NLG frame limiter target", 0, 0x13c94dc, MS_F32, 1 },
-    // Need for Speed: Hot Pursuit Remastered 1.0.3: Criterion's frame timing. A uint32 in main's bss (main+0xf0043c) selects the engine's 60 fps mode, in which it takes its frame time from
-    // the timer object at [main+0xed96a8]: +0x30 the frame in system ticks (19.2 MHz, 640,000 at 30 fps) and +0x28 a tenth of it; the game's own step, at [main+0xeffc60] +0x30 (2D) and +0x50
-    // (3D), is a float of seconds per frame. Its limiter, a spin on the system tick at main+0x483588..+0x4835a4, is cut by the rewriter (patches.py). From masagrator's FPSLocker config for this
-    // build (FPSLocker-Warehouse, patches/010029B0118E8000/799D1061182C1302.yaml; the frame-time instruction found by theboy181)
-    { "799d1061182c1302e08e706b84ce76e5", "Criterion 60 fps mode", 0, 0xf0043c, MODE_U32, 1, 0 },
-    { "799d1061182c1302e08e706b84ce76e5", "Criterion frame ticks", 0xed96a8, 0x30, TICKS_U32, 1, 19200000 },
-    { "799d1061182c1302e08e706b84ce76e5", "Criterion frame ticks / 10", 0xed96a8, 0x28, TICKS_U32, 1, 1920000 },
-    { "799d1061182c1302e08e706b84ce76e5", "Criterion 2D game step", 0xeffc60, 0x30, SECS_F32, 1, 0 },
-    { "799d1061182c1302e08e706b84ce76e5", "Criterion 3D game step", 0xeffc60, 0x50, SECS_F32, 1, 0 },
-    // EA SPORTS FC 27 1.8d.310c: the game's frame regulator, an object at [main+0xda20e38] (its constructor, main+0x99e80c8, sets 60.0). Its tick (main+0x99ea580) waits until
-    // 1 / [+0x8] seconds have passed since the last frame; [+0x10] is the rate it reports. main+0x5d501c0 sets both to 30.0 whenever GameRenderSettings.Enable is 1 (fmov v1.2d, #30.0;
-    // stur q1, [x9, #8]), a constant of the Switch build, so it is written here. The simulation's own rate is Frostbite's SimulationTimeSettings, set below by name: on a build without
-    // this row the game keeps 30 fps at the right speed (the simulation at 60 and the regulator at 30: match clock as at 30). The game asks for present interval 2
-    // (BaseDisplaySettings.PresentInterval), which the profile's present_interval display ignores
-    { "a48c0de3bc353efa0e4d359bde05ef24", "FIFA frame regulator", 0xda20e38, 0x8, FPS_F64, 2, 0 },
-    // PEANUTS: 1.8d.6523: main+0x5d66b50 loads the regulator and writes both doubles at +0x8; main+0x9a09100 reads its rate from +0x8.
-    { "570dc9f1750fa7ea9df20b95b482d039", "FIFA frame regulator", 0xda450d8, 0x8, FPS_F64, 2, 0 },
-    // PEANUTS: EA SPORTS FC 27 1.8d.f570 (v524288): the same regulator behind [main+0xda5d0f8]. Found 2026-11-19 by disassembly of this main (the earlier mains were not at hand
-    // for nso_fnmap.py): the setter main+0x5d75d90 is 1.8d.310c's and 1.8d.6523's (GameRenderSettings.Enable at +0x1f5, fmov v1.2d, #30.0; stur q1, [x9, #8] at main+0x5d75db8), and the tick
-    // main+0x9a1ddc0 reads the rate as ldr d0, [x8, #8] from the same global
-    { "464512b32a94dd3b6517a5b5d711d0d0", "FIFA frame regulator", 0xda5d0f8, 0x8, FPS_F64, 2, 0 },
-    // PEANUTS: NBA 2K26 1.03 (v196608, Visual Concepts engine): g_FrameLockStruct at main+0xbc9c588 holds nine per-channel vsync lock int32s at +0x24 (main+0xbc9c5ac; channel 0 = 2,
-    // channels 1..8 = 1) and the resolved g_FrameLock int32 at +0x4c (main+0xbc9c5d4); VCScreen_SetFrameLock (main+0x30d4e80) mirrors the interval to [[main+0x9c745d8]+0]+0x8d1c.
-    // All three hold vsync counts (1 = 60 fps, 2 = 30 fps); the profile's present_interval display lets presentation follow the cap. Found by disassembly of main e7d2cd194bd65809
-    { "e7d2cd194bd65809aeca4fa9cef26fed", "VC FrameLock channels", 0, 0xbc9c5ac, VSYNCS_I32, 9 },
-    { "e7d2cd194bd65809aeca4fa9cef26fed", "VC FrameLock value", 0, 0xbc9c5d4, VSYNCS_I32, 1 },
-    { "e7d2cd194bd65809aeca4fa9cef26fed", "VCScreen present interval", 0x9c745d8, 0x8d1c, VSYNCS_I32, 1, 0, 1, {0} },
-};
-#define NLOCKS ((int)(sizeof k_locks / sizeof k_locks[0]))
+// The rows themselves are the profile's (game.tsv fps_lock rows, one set per main build; the launcher passes them as DM_FPS_LOCK_ROWS, parsed by fpslocker_rows.h
+// fpl_parse): each names its kind, its place (a field at main + offset, or behind a global pointer and up to three members), its copies, its scale (a ticks row's
+// ticks a second) and its name in the log. What a row's addresses are and how they were found is in its game's README.md
+#define NLOCKS FPL_MAX_ROWS
 // Fixed steps per frame, the profile's fps_steps rows (dm/games/game.py; one per main build): a framework at [main + global] then [that + each member], whose frame function picks
 // a step count into a field from a mode field before its update, runs the update that many fixed steps, and sets the window's present interval to the count. Mario Kart World 1.8.0
 // (dm/games/0400C3F00006E000/README.md, Frame rate cap): procFrame main+0x69cbb0, mode +0x210 (0 = 1 step, or 2 after its own work overran; 1 = 1; 2 = 2, the game's 30 fps form for
@@ -227,49 +129,43 @@ static int fpslocker_tick(void) {
     return 1;
 }
 
-// NieR 1.0.3 exposes its preset minimum but ships fixed mode-specific fallbacks.
-// Keep the native current-scale and UV controller intact; only select its
-// verified lower bound. This is independent of the FPS choice.
-// The 1.0.3 builds the rewrite cuts (patches.py): the scale clamp and the publish branch that are checked, the two fallback floors the cuts
-// replace, and the preset minimum. The Asian release (0100B8E016F76000) shifts the function by 0x13c0; its preset minimum is the target of the
-// relocation of the slot the function loads it through (main+0x12c8500).
-// display is the game's display object: its first word points to the NVN device (the present interval at +0x9c160), and +0x504 is the frame-interval
-// mode (0: 60 fps, 1: 30 fps) the setter main+0x9c0590 (Asian release; the global's 0x13c0 before) writes; in the Asian release it is the target of the
-// relocation of the slot that setter reads (main+0x12c2d18).
-static const struct { const char *build; uint32_t clamp, publish, floor0, floor1, minimum, display; } k_nier_dr[] = {
-    {"3c10ec35c5ef4c3686b4053afb0e58e7", 0x9bf568, 0x9bf578, 0x9bf528, 0x9bf534, 0x128e068, 0x192be00},
-    {"98397a10419894652f372d4dc1b6fc2c", 0x9c0928, 0x9c0938, 0x9c08e8, 0x9c08f4, 0x128f130, 0x192d600},
-};
+// A game's native dynamic resolution, kept to a verified floor (the profile's drs_floor row, DM_DRS_FLOOR_ROWS; fpslocker_rows.h dfl_parse): its controller's scale
+// range is two floats at main + place, the minimum then the maximum. DM_DYNAMIC_RESOLUTION=1 (the launcher's Dynamic resolution, offered for a pack whose rewrite
+// carries the DYNAMIC_RESOLUTION capability) with every check holding (the words of the rewritten controller) keeps the minimum at the row's floor and the native
+// current-scale and UV controller intact; otherwise both bounds stay at 1.0, full resolution. Written whenever they differ. Independent of the frame rate cap.
+// NieR:Automata 1.0.3 has the rows (its README.md, "Frame interval and dynamic resolution")
 static void dynamic_resolution_tick(void) {
-    static int state = -1, dynamic, row;
+    static int state = -1, dynamic;
     static uint8_t *base;
+    static struct dfl_row row;
     if (state < 0) {
         state = 0;
-        for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main"))
-            for (int k = 0; k < (int)(sizeof k_nier_dr / sizeof *k_nier_dr); k++) if (!strcmp(g_mod[i].build_id, k_nier_dr[k].build)) { base = g_mod[i].base; row = k; }
+        for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) {
+            int n = dfl_parse(getenv("DM_DRS_FLOOR_ROWS"), g_mod[i].build_id, &row);
+            if (n < 0) LOG("[RED] main: DM_DRS_FLOOR_ROWS: a malformed dynamic-resolution floor row (drs_floor); none applied");
+            if (n > 0) base = g_mod[i].base;
+        }
         if (!base) return;
         const char *e=getenv("DM_DYNAMIC_RESOLUTION");
         if (e && strcmp(e,"0") && strcmp(e,"1")) LOG("[RED] DM_DYNAMIC_RESOLUTION=%s: must be 0 or 1; keeping full resolution",e);
         dynamic=e && !strcmp(e,"1");
         if (dynamic) {
-            uint32_t clamp = 0, publish = 0;
-            uint64_t floors[2] = {0};
-            if (!rd((uint64_t)(base + k_nier_dr[row].clamp), &clamp, 4) || !rd((uint64_t)(base + k_nier_dr[row].publish), &publish, 4) ||
-                !rd((uint64_t)(base + k_nier_dr[row].floor0), &floors[0], 8) || !rd((uint64_t)(base + k_nier_dr[row].floor1), &floors[1], 8) ||
-                clamp != 0x1e254c80u || publish != 0x54000489u ||
-                floors[0] != 0x72a7f00c5280000cull || floors[1] != 0x72a7f00c5280000cull) {
-                LOG("[RED] dynamic resolution needs a verified native scale/UV rewrite; keeping full resolution");
-                dynamic = 0;
+            for (unsigned k = 0; k < row.nchecks && dynamic; k++) {
+                uint64_t have = 0;
+                if (!rd((uint64_t)(base + row.check[k].off), &have, row.check[k].width) || have != row.check[k].want) dynamic = 0;
             }
+            if (!dynamic) LOG("[RED] dynamic resolution needs a verified native scale/UV rewrite; keeping full resolution");
         }
         state=1;
-        LOG("main: NieR dynamic resolution %s (DM_DYNAMIC_RESOLUTION)",dynamic?"on; native controller, 70–100% scale":"off; full resolution");
+        float fl; memcpy(&fl, &row.floor_bits, sizeof fl);
+        if (dynamic) LOG("main: %s on; native controller, %d-100%% scale (DM_DYNAMIC_RESOLUTION)", row.what, (int)(fl * 100.0f + 0.5f));
+        else LOG("main: %s off; full resolution (DM_DYNAMIC_RESOLUTION)", row.what);
     }
     if (!state) return;
     uint32_t cur[2];
-    uint64_t a = (uint64_t)(base + k_nier_dr[row].minimum);
+    uint64_t a = (uint64_t)(base + row.place);
     if (!rd(a, cur, sizeof cur)) return;
-    uint32_t minimum = dynamic ? 0x3f333333u : 0x3f800000u;
+    uint32_t minimum = dynamic ? row.floor_bits : 0x3f800000u;
     if (cur[0] != minimum) {
         uint32_t *p = (uint32_t *)(uintptr_t)a;
         dm_guest_write_prepare(p, 4);
@@ -378,12 +274,23 @@ static int ue_rows(const module_t *m, lock_t *out, int *missing) {
 
 // The running main's engine limiters, found once: by the first present (dm_fps_lock_tick) or by the graphics layer's present cap, which may ask first (dm_fps_lock_engine, from the acquire)
 #define NROWS (NLOCKS + 4 + NSTEPS)
-static lock_t ue[3], target_lock, steps[NSTEPS > 0 ? NSTEPS : 1]; static const lock_t *rows[NROWS]; static int nrow, nier, ue_missing; static uint8_t *base; static uint32_t display;
+static lock_t ue[3], target_lock, steps[NSTEPS > 0 ? NSTEPS : 1]; static const lock_t *rows[NROWS]; static int nrow, ue_missing; static uint8_t *base;
 static pthread_once_t g_found = PTHREAD_ONCE_INIT;
+static struct fpl_rows g_fpl; static lock_t prof_lock[FPL_MAX_ROWS];   // the profile's rows (lock_find): their names stay in g_fpl
+_Static_assert(FPL_FPS_F32 == FPS_F32 && FPL_VSYNCS_I32 == VSYNCS_I32 && FPL_MS_F32 == MS_F32 && FPL_FPS_I32 == FPS_I32 && FPL_TICKS_U32 == TICKS_U32 && FPL_SECS_F32 == SECS_F32 &&
+               FPL_MODE_U32 == MODE_U32 && FPL_FPS_F64 == FPS_F64 && FPL_MIN_VSYNCS_I32 == MIN_VSYNCS_I32 && FPL_STEPS_I32 == STEPS_I32 && FPL_EXTRA_VSYNCS_U8 == EXTRA_VSYNCS_U8 &&
+               FPL_INTERVAL_I32 == INTERVAL_I32 && FPL_INTERVAL_MODE_U32 == INTERVAL_MODE_U32,
+               "fpslocker_rows.h fpl_parse numbers the kinds as lock_t does");
 static void lock_find(void) {
     for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) {
-        for (int k = 0; k < (int)(sizeof k_nier_dr / sizeof *k_nier_dr); k++) if (!strcmp(g_mod[i].build_id, k_nier_dr[k].build)) { base = g_mod[i].base; nier = 1; display = k_nier_dr[k].display; }
-        for (int k = 0; k < NLOCKS; k++) if (!strcmp(g_mod[i].build_id, k_locks[k].build)) { rows[nrow++] = &k_locks[k]; base = g_mod[i].base; }
+        int nl = fpl_parse(getenv("DM_FPS_LOCK_ROWS"), g_mod[i].build_id, &g_fpl);   // the profile's rows of this build, in the profile's order
+        if (nl < 0) LOG("[RED] main: DM_FPS_LOCK_ROWS: a malformed engine frame-limit row (fps_lock); none applied");
+        for (int k = 0; k < nl; k++) {
+            const struct fpl_row *P = &g_fpl.row[k];
+            prof_lock[k] = (lock_t){ g_mod[i].build_id, P->what, P->ptr_off, P->field, P->kind, P->copies, P->scale, P->nderef, {P->deref[0], P->deref[1], P->deref[2]} };
+            rows[nrow++] = &prof_lock[k]; base = g_mod[i].base;
+        }
+        if (nl > 0) LOG("main: %d engine frame-limit row%s of the profile for build %s (fps_lock)", nl, nl == 1 ? "" : "s", g_mod[i].build_id);
         if (target_row(&g_mod[i], &target_lock)) { rows[nrow++] = &target_lock; base = g_mod[i].base; }
         int nue = ue_rows(&g_mod[i], ue, &ue_missing);
         for (int k = 0; k < nue; k++) { rows[nrow++] = &ue[k]; base = g_mod[i].base; }
@@ -395,12 +302,12 @@ static void lock_find(void) {
     }
     fb_find();
 }
-// Whether the host writes fps_target into an engine limiter of this main (a row for its build, NieR's frame interval, Unreal's variables or Frostbite's simulation rate, found by name).
+// Whether the host writes fps_target into an engine limiter of this main (a row for its build, Unreal's variables or Frostbite's simulation rate, found by name).
 // Without one, and without a frame step state page, nothing makes the game follow the cap, so the graphics layer keeps the game's own present interval (hle_nvn.c fps_present_cap):
 // presenting at a cap the game does not step by runs a fixed-step game fast or slow (Tears of the Kingdom 1.4.2 at 2x with DM_FPS_TARGET=60)
 // A floor or a step count does not fix the rate on its own terms: the game still sets its present interval (at or above the floor; the step count, which at a cap below 60 is the cap's)
-static int floor_only(void) { for (int r = 0; r < nrow; r++) if (!follows_game(rows[r]->kind)) return 0; return nrow > 0 && !nier && !fb.n; }
-int dm_fps_lock_engine(void) { pthread_once(&g_found, lock_find); return (nrow || nier || fb.n) && !floor_only(); }
+static int floor_only(void) { for (int r = 0; r < nrow; r++) if (!follows_game(rows[r]->kind)) return 0; return nrow > 0 && !fb.n; }
+int dm_fps_lock_engine(void) { pthread_once(&g_found, lock_find); return (nrow || fb.n) && !floor_only(); }
 int dm_fps_lock_floor(void) { pthread_once(&g_found, lock_find); for (int r = 0; r < nrow; r++) if (follows_game(rows[r]->kind)) return 1; return 0; }   // the game picks its interval at or above a floor the host writes, or by the step count it writes
 static int steps_row(void) { pthread_once(&g_found, lock_find); for (int r = 0; r < nrow; r++) if (rows[r]->kind == STEPS_I32) return 1; return 0; }
 // The cap: DM_FPS_TARGET or the profile's fps_target at start, then whatever the front end sets while the game runs (dm_fps_target_set: the Android launcher's in-game panel,
@@ -450,7 +357,7 @@ static int row_holds(const lock_t *L, int t) {
     return !mx || 60 / t <= mx;
 }
 static int holds(int t) {
-    int ok = (nier && 60 % t == 0) || fb.n;
+    int ok = fb.n;
     for (int r = 0; r < nrow && !ok; r++) ok = row_holds(rows[r], t);
     return ok;
 }
@@ -789,23 +696,23 @@ void dm_fps_lock_tick(void) {
     if (fpslocker_tick()) return;   // PEANUTS: one engine-FPS method at a time
     dynamic_resolution_tick();   // separate from the FPS cap
     static int state = -2, nlog[NROWS], target, gen = -1, start_cap; static const char *src; static uint8_t over[NROWS];
-    static uint32_t orig[NROWS][10]; static uint8_t have_orig[NROWS][10];   // what a row held before the host first wrote it: put back when the cap goes to 0 while the game runs
+    static uint32_t orig[NROWS][2]; static uint8_t have_orig[NROWS][2];   // what a row held before the host first wrote it: put back when the cap goes to 0 while the game runs
     if (state == -1) return;
     if (state == -2) {
         pthread_once(&g_found, lock_find);
-        if (!nrow && !nier && !fb.n && !ue_missing) { state = -1; return; }
+        if (!nrow && !fb.n && !ue_missing) { state = -1; return; }
         int t = dm_fps_target();
         if (t && ue_missing) LOG("[RED] main: Unreal %s not found by the rewriter (ue_cvar.py NAMES; game profile ue_fps_cvar): the game's own frame limit stays", DM_GAME_UE_FPS_CVAR);
-        if (!nrow && !nier && !fb.n) { state = -1; return; }
+        if (!nrow && !fb.n) { state = -1; return; }
         state = 0;
     }
     int g = dm_fps_target_gen();
     if (g != gen) {   // the start, or a cap set while the game runs
         int first = gen < 0, t = dm_fps_target(); gen = g; src = g_target_src;
         if (!t) {
-            if (first) { for (int r = 0; r < nrow; r++) LOG("main: %s left as the game sets it (%s)", rows[r]->what, src); if (nier) LOG("main: NieR frame interval left as the game sets it (%s)", src);
+            if (first) { for (int r = 0; r < nrow; r++) LOG("main: %s left as the game sets it (%s)", rows[r]->what, src);
                          if (fb.n) LOG("main: Frostbite simulation rate left as the game sets it (%s)", src); }
-            else for (int r = 0; r < nrow; r++) {   // back to the game's own: the values the game had before the host wrote them (NieR and Frostbite keep the last cap until the game sets them again)
+            else for (int r = 0; r < nrow; r++) {   // back to the game's own: the values the game had before the host wrote them (the interval kinds and Frostbite keep the last cap until the game sets them again)
                 uint64_t obj = row_obj(rows[r]); if (!obj) continue;
                 // PEANUTS: EXTRA_VSYNCS_U8 restore path
                 if (rows[r]->kind == EXTRA_VSYNCS_U8) {   // the two bytes the game had (least 0, most 1 in play)
@@ -813,7 +720,7 @@ void dm_fps_lock_tick(void) {
                                            LOG("main: %s back to the game's least %u most %u (%s)", rows[r]->what, orig[r][0] & 0xff, (orig[r][0] >> 8) & 0xff, src); }
                     continue;
                 }
-                for (int c = 0; c < rows[r]->copies && c < 10; c++) if (have_orig[r][c] && rows[r]->kind != FPS_F64) {
+                for (int c = 0; c < rows[r]->copies && c < 2; c++) if (have_orig[r][c] && rows[r]->kind != FPS_F64) {
                     uint32_t *p = (uint32_t *)(uintptr_t)(obj + rows[r]->field + 4 * (uint64_t)c); dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, orig[r][c], __ATOMIC_RELAXED);
                     int k = rows[r]->kind; float fv; memcpy(&fv, &orig[r][c], sizeof fv);
                     if (k == FPS_F32 || k == MS_F32 || k == SECS_F32) LOG("main: %s back to the game's %g (%s)", rows[r]->what, fv, src);
@@ -842,28 +749,6 @@ void dm_fps_lock_tick(void) {
             if (!holds(target)) {
                 LOG("main: frame rate cap %d fps (%s) is not one this game can hold: the game's own frame rate instead", target, src);
                 dm_fps_target_set(0, "a start cap this game cannot hold"); return;
-            }
-        }
-    }
-    if (nier && 60 % target == 0) {
-        // NieR:Automata US/EU 1.0.3 (3c10ec35c5ef4c3686b4053afb0e58e7):
-        // - [base + 0x192be00] points to the NVN graphics device object whose +0x9c160 holds the present interval (1 = 60 FPS, 2 = 30 FPS),
-        //   and base + 0x192c304 (+0x504) holds the requested interval mode (0 = 60 FPS, 1 = 30 FPS).
-        // Resolution policy is applied independently above, so 30/60 FPS does
-        // not implicitly enable or disable the native resolution controller.
-        uint64_t p = 0; static int nlog_nier;
-        uint32_t want = (uint32_t)(60 / target), want_mode = want - 1, cur_mode = 0;
-        if (rd((uint64_t)(uintptr_t)(base + display + 0x504), &cur_mode, sizeof cur_mode) && cur_mode != want_mode && (cur_mode == 0 || cur_mode == 1)) {
-            uint32_t *dst = (uint32_t *)(uintptr_t)(base + display + 0x504);
-            dm_guest_write_prepare(dst, sizeof *dst);
-            __atomic_store_n(dst, want_mode, __ATOMIC_RELAXED);
-        }
-        if (rd((uint64_t)(uintptr_t)(base + display), &p, sizeof p) && p) {
-            uint64_t a = p + 0x9c160; uint32_t cur = 0;
-            if (rd(a, &cur, sizeof cur) && cur != want && (cur == 1 || cur == 2)) {
-                uint32_t *dst = (uint32_t *)(uintptr_t)a;
-                dm_guest_write_prepare(dst, sizeof *dst); __atomic_store_n(dst, want, __ATOMIC_RELAXED);
-                if (nlog_nier++ < 8) LOG("main: NieR frame interval %u → %u (%d fps; %s)", cur, want, target, src);
             }
         }
     }
@@ -907,6 +792,14 @@ void dm_fps_lock_tick(void) {
                 want = L->scale / (uint32_t)target;
                 if (cur == want || cur < L->scale / 120 || cur > L->scale / 10) continue;
                 snprintf(was, sizeof was, "%u", cur);
+            } else if (L->kind == INTERVAL_I32 || L->kind == INTERVAL_MODE_U32) {   // the game's own 1 or 2 (mode 0 or 1) only; never put back (no orig)
+                int mode = L->kind == INTERVAL_MODE_U32;
+                want = 60 / (uint32_t)target - (uint32_t)mode;
+                if (cur == want || cur < 1u - (uint32_t)mode || cur > 2u - (uint32_t)mode) continue;
+                uint32_t *p = (uint32_t *)(uintptr_t)a;
+                dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, want, __ATOMIC_RELAXED);
+                if (!mode && nlog[r] < 8) { nlog[r]++; LOG("main: %s %u → %u (%d fps; %s)", L->what, cur, want, target, src); }
+                continue;
             } else if (L->kind == MODE_U32) {
                 want = 1;
                 if (cur) continue;   // already 1, or not this switch: 0 is the engine's default
@@ -921,7 +814,7 @@ void dm_fps_lock_tick(void) {
                 }
                 snprintf(was, sizeof was, "%u", cur);
             }
-            if (c < 10 && !have_orig[r][c]) { orig[r][c] = cur; have_orig[r][c] = 1; }
+            if (c < 2 && !have_orig[r][c]) { orig[r][c] = cur; have_orig[r][c] = 1; }
             uint32_t *p = (uint32_t *)(uintptr_t)a;
             dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, want, __ATOMIC_RELAXED);
             if (nlog[r] < 8) { nlog[r]++; char now[24];

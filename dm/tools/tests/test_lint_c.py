@@ -182,6 +182,13 @@ class Toolchain(unittest.TestCase):
         self.assertEqual(lint.baseline_llvm(lint.BASELINE.read_text()), m.group(1),
                          'dm/tools/lint_c_baseline.tsv was made with another LLVM than lint-c.yml downloads: run lint_c.py tidy --update with that release')
 
+    def test_compdb_defaults_to_the_profile_ci_parses_with(self):
+        """compdb without --game or GAME takes lint-c.yml's GAME (the profile the baseline was made with), a profile of the repository"""
+        game = lint.default_game()
+        self.assertTrue((REPO / 'dm/games' / game / 'game.tsv').is_file(), game)
+        self.assertEqual(lint.default_game('env:\n  GAME: 0100ABCDEF012000   # a comment\n'), '0100ABCDEF012000')
+        with self.assertRaises(SystemExit): lint.default_game('env:\n  LLVM_VERSION: 23.1.4\n')
+
 
 if __name__ == '__main__':
     unittest.main()

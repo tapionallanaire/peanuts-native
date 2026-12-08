@@ -30,7 +30,7 @@ public class Context {
     }
 }''',
     'dev/nxnative/android/BuildConfig.java': '''package dev.nxnative.android;
-public final class BuildConfig { public static final String NX_KITS = "remote", VERSION_NAME = "0.1.10", NX_KITS_KEY = ""; public static final boolean NX_MOD_KITS = true; }''',
+public final class BuildConfig { public static final String NX_KITS = "remote", VERSION_NAME = "0.1.10", NX_KITS_KEY = "", NX_PROFILES = ""; public static final boolean NX_MOD_KITS = true; }''',
 }
 
 
@@ -62,6 +62,11 @@ class Wiring(unittest.TestCase):
         self.assertIn("def nxKits = providers.gradleProperty('nxKits').getOrElse('bundled')", g, 'every build bundles the tables unless it asks for remote: no APK ships before its kits are published')
         self.assertIn('''nxGames.each { include nxKits == 'remote' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }''', g, 'a remote tools.zip keeps game.tsv for PackCheck')
         self.assertIn("include 'dm/games/*/patches.py'", g, 'and every patches.py: patch_nso.py loads them all')
+        self.assertIn("if (nxKits != 'remote') include 'dm/games/*/patches.tsv'", g, 'a game\'s patch tables ride in its kit: a remote tools.zip has no copy that could differ')
+        self.assertNotIn("            include 'dm/games/*/patches.tsv'", g)
+        self.assertIn("new File(baked, 'patches-sha256.tsv')", g, 'a remote APK knows its patch tables by SHA-256 (a kit file no manifest names must have them)')
+        self.assertIn('BAKED_TABLES = "kits/patches-sha256.tsv"', read(BUILD / 'Kits.java'))
+        self.assertIn('RewriteKey.placed(t, gd, kit)', read(APP / 'src/main/java/dev/nxnative/android/PackCheck.java'), 'the launcher\'s key reads the kit the build placed')
         self.assertIn("tasks.register('nxKits')", g)
         self.assertIn("new File(baked, 'manifest.tsv').text = manifest", g, 'the manifest the remote APK carries')
         self.assertIn("buildConfigField 'String', 'NX_KITS_KEY'", g, "a remote APK carries the releases' public key")
@@ -93,8 +98,38 @@ class Wiring(unittest.TestCase):
         self.assertIn('r("Build kits", "kit")', read(APP / 'src/main/java/dev/peanuts/ui/SettingsSections.java'))
         self.assertIn('dev.peanuts.build.KitsAhead', read(APP / 'src/main/AndroidManifest.xml'))
         k = read(BUILD / 'Kits.java')
-        self.assertIn('static final String BASE = "https://github.com/igawa6/peanuts-native/releases/download/kits/";', k, 'only the app\'s own releases')
+        self.assertIn('static final String BASE = "https://github.com/igawa6/peanuts-native/releases/download/" + tag(BuildConfig.VERSION_NAME) + "/";', k, "only the app's own releases, its line's")
         self.assertNotIn('import android.util', k, 'Kits runs on a plain JVM in this test')
+
+    def test_unsigned_kits_wiring(self):
+        """D4 (iii): Allow unsigned build kits lives in Settings › App › Build kits with its warning; Use a kit file… asks per kit, naming the file, version,
+        source and game; the mark shows on the card, the game page, the sheet, the build and run logs and a shared build log; the launcher's game table never
+        loses the signed index for an unsigned row (the KitsJvmTest cases prove the rules)"""
+        ui = APP / 'src/main/java/dev/peanuts/ui'
+        k = read(ui / 'KitsUi.java')
+        self.assertIn('"Allow unsigned build kits"', k)
+        for words in ('The project has not checked it', 'It can make that game build or play wrongly', 'It cannot change other games or the app'):
+            self.assertIn(words, k, 'the warning says what it means')
+        self.assertIn('Kits.allowUnsigned(a, true)', k[k.index('"Allow unsigned build kits?"'):], 'on asks once more')
+        imp = read(ui / 'KitImportUi.java')
+        for words in ('"File: "', '"Version: "', '"Source: "', '"Game: "', 'u.titleId', 'Kits.acceptUnsigned(app, u.sha256)', 'Kits.declineUnsigned(app, u.sha256)'):
+            self.assertIn(words, imp)
+        lib = read(ui / 'Library.java')
+        self.assertIn('Kits.mark(', lib)
+        sig = lib[lib.index('private String signature('):]
+        self.assertIn('Kits.unsignedState(a)', sig[:sig.index('for (Row r : show)')], 'Home draws the covers again when the switch or an unsigned kit changes')
+        self.assertNotIn('Kits.mark(a, r.id(), r.title != null ? r.title.packDir : null)', lib, 'the cover reads the pack upstream\'s entry names, as the page and status do')
+        self.assertIn('Kits.mark(a, r.id(), markPack(r))', lib)
+        self.assertIn('Library.kitsChanged()', k, 'the switch draws Home again')
+        self.assertIn('Library.kitsChanged()', imp, 'a yes draws Home again')
+        self.assertIn('dev.peanuts.build.Kits.mark(c, f.titleId', read(ui / 'GamePage.java'))
+        self.assertIn('Kits.mark(a, titleId, pack)', k, 'the game sheet\'s Build kit row')
+        self.assertIn('Kits.shareLine(c, t, pack(c, t))', read(BUILD / 'BuildLogShare.java'))
+        self.assertIn('Kits.UNSIGNED_LOG', read(BUILD / 'BuildService.java'), 'the build log\'s start lines')
+        self.assertIn('dev.peanuts.build.Kits.runNote(this, id, packDir)', read(APP / 'src/main/java/dev/nxnative/android/GameActivity.java'), 'the run log\'s start lines')
+        prof = read(APP / 'src/main/java/dev/nxnative/android/Profile.java')
+        self.assertIn('getMethod("index", String.class, boolean.class).invoke(null, table, false)', prof, 'a row of an unsigned kit never costs the signed index')
+        self.assertIn('Allow unsigned build kits', read(ui / 'SettingsHelp.java'))
 
     def test_no_dead_end_after_the_notification(self):
         """The stop's notification opens the Builds page: a missing kit offers the yes there too, not a Retry that stops again (#1377)"""

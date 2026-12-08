@@ -16,6 +16,7 @@ public final class AdvancedTableJvmTest {
         java.util.Map<String, String> meanings = AdvancedTable.meanings(new String(Files.readAllBytes(Paths.get(a[1])), StandardCharsets.UTF_8));
         check(rows.size() == meanings.size(), "one row for each env_switches row: " + rows.size() + " / " + meanings.size());
         for (AdvancedTable.Row r : rows) check(meanings.containsKey(r.name), r.name + " has a meaning");
+        check("Keeps it.".equals(AdvancedTable.meanings("DM_VK_X\tswitch\tKeeps it.\t3\t1\t2027-01-04\n").get("DM_VK_X")), "a default gate's row: the meaning without its gate columns");
 
         // PEANUTS begin: no Peanuts profile has a render_cfg row (the Switch 2 profiles are not carried), so DM_GFX_QUALITY's real row is internal; a game-only
         // friendly row of the same form, for one Switch 1 title ID, stands in for it

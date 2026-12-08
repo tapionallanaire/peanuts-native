@@ -54,10 +54,11 @@ class Wiring(unittest.TestCase):
 
     def test_controls(self):
         a = (REPO / 'android/app/src/main/java/dev/nxnative/android/GameActivity.java').read_text()
-        for k in ('dev.peanuts.ui.GameControls.host(controlsHost = peanutsControls())', 'dev.peanuts.ui.GameControls.clear(controlsHost)', 'Native.graphicsModeSet(-1, 1 - m)', 'Native.fpsCapSet(v)'):
+        for k in ('dev.peanuts.ui.GameControls.host(controlsHost = peanutsControls())', 'dev.peanuts.ui.GameControls.clear(controlsHost)', 'Native.graphicsModeSet(-1, 1 - m)', 'Native.fpsCapSet(v)',
+                  'Lsfg.rows(act, box, frameGenNow(), () -> Lsfg.push(act))', 'if (p) pause(); else unpause();'):
             self.assertIn(k, a)
         s = (UI / 'StatsView.java').read_text()
-        for k in ('openControl(v, true)', 'openControl(v, false)', 'GameControls.host()', 'popup != null', 'h.capRunning()', 'fpsBlock'):
+        for k in ('openControl(v, MODE)', 'openControl(v, CAP)', 'openControl(v, FG)', 'fgRefresh = h.frameGenRows(box)', 'h.frameGenShown()', 'h.paused(h.paused() == 0)', 'pauseIcon();', 'GameControls.host()', 'popup != null', 'h.capRunning()', 'fpsBlock'):
             self.assertIn(k, s)
 
 

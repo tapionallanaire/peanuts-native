@@ -33,11 +33,6 @@ app_pool	0xCD500000
 # the NPDM declares 20 MB of system resource
 sys_resource	0x1400000
 
-# ---- NVN ----
-# 64 vertex shaders (Unreal's particle vertex factories, as in FINAL FANTASY RESONANCE, the same engine version) pick their texture and sampler slots at run time from c2's tables;
-# the translator cannot trace them to one slot, and without the key their draws were skipped ([RED] dynamic texture handles, first run on the Thor 2026-11-23)
-tex_dyn_slots	on
-
 # ---- Shader split ----
 # The two shader libraries of the IoStore container Dungeons-Switch.utoc / .ucas (uepak.py; the PC build decodes them with unoodle, DM_OODLE_OOZ): the engine's global shaders and the game's material shaders
 shader_groups	ShaderArchive-Global-=global ShaderArchive-=game

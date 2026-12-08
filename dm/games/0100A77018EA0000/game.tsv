@@ -1,4 +1,4 @@
-# PEANUTS: Dragon Quest Monsters: The Dark Prince, base 1.0.0. Bring-up only.
+# Dragon Quest Monsters: The Dark Prince, base 1.0.0. See README.md.
 title_id	0100A77018EA0000
 program_id	0100A77018EA0000
 name	Dragon Quest Monsters: The Dark Prince
@@ -10,14 +10,13 @@ package	v0
 shader_versions	v0
 modules	main subsdk0 sdk
 romfs_marker	Data/globalgamemanagers
-zip_store	.assets:.awb:.dat:.ress:.metallib
+zip_store	.assets:.awb:.dat:.ress
 
-# Initial survey layout, not measured at runtime. The NPDM declares 16 MiB of system resource.
-mem_reserve	0x140000000
-mem_alias	0x118000000
-mem_stack	0x10000000
-app_pool	0xCD500000
+# Alias raised to 16 GiB from the generated 4.375 GiB, where the game crashed; measured basis in README.md, Memory.
+# The NPDM declares 16 MiB of system resource.
+mem_reserve	0x440000000
+mem_alias	0x400000000
 sys_resource	0x1000000
 
 shader_groups	/Data/=data
-shader_note	0100A77018EA0000 shaders (provisional profile)
+shader_note	Dragon Quest Monsters: The Dark Prince shaders

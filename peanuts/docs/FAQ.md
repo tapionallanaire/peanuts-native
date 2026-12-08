@@ -158,6 +158,10 @@ Later, add or remove folders in Settings › Library. **Rescan** reads them agai
 
 The first build of a game needs its build kit, a small file with the game's shader list and fixes (usually under 1 MB), from the Peanuts Native releases on GitHub. The app asks first: nothing is downloaded until you tap **Allow build kit downloads** on the build card (or on the Builds page, where the notification of the stopped build leads), or turn on **Download build kits** in Settings › App › **Build kits**. After that the app keeps the kits of your games ready on Wi-Fi, so a build starts at once and works without internet. A kit holds data only, never code, and the app takes the releases' list of kits only when it carries their signature. GitHub sees your IP address and which game's kit was downloaded, as it does for app updates. No files, keys or saves are sent. Playing never needs the internet. To build without it, download the kit on another device from the releases page and pick it with **Use a kit file…**.
 
+### Can I use a build kit that is not from the releases?
+
+Only if you turn on **Allow unsigned build kits** in Settings › App › **Build kits**. It is off by default. An unsigned kit is a kit file no Peanuts Native release names, from someone else or made by you, and the project has not checked it: it can make that game build or play wrongly. It cannot change other games or the app, because a kit holds data only and the app refuses one with code. Pick it with **Use a kit file…**: the app names the file, its version and source, and the game, and uses it only after you tap **Use this kit**, a yes for that one file. A kit can also add a game this app version does not include; the game shows from the next start of the app. Games that use one say **Unsigned kit** on their card and page, and in their logs and shared build logs, so please say so in an issue. Turned off again, nothing is deleted: such a game builds with its signed kit again, a game built with an unsigned kit asks to be rebuilt first, and a game only an unsigned kit adds is not supported until you turn it on again.
+
 ### How do I update the app, and what happens to my games?
 
 The app asks GitHub at each start. A newer version opens its page once, and a button in Home's header and Settings › App › **App update** lead back to it. **Update** downloads it, checks it and hands it to Android, which asks before it installs. Games, builds, saves, mods and settings stay. Nothing is downloaded or installed on its own.
@@ -332,7 +336,7 @@ The app rewrites all of the game's code and translates every shader on the devic
 
 Yes. The build goes on if you leave the app. A second game you build waits in the build queue until the first one is done (see the next question). Some builds start the game once to capture shaders, so close any running game first.
 
-While a build runs or waits, the home screen has a **Screens off** button left of the Settings gear. It makes every screen black at the lowest brightness and keeps the device awake, so a long build does not wear an OLED panel. A tap on a screen brings the app back, and the cover goes away by itself when the build ends. It is new in 0.1.2 and little tested.
+While a build runs or waits, the **Builds** page has a **Screens off** button next to its title. It makes every screen black at the lowest brightness and keeps the device awake, so a long build does not wear an OLED panel. A tap on a screen brings the app back, and the cover goes away by itself when the build ends. It is new in 0.1.2 and little tested.
 
 ### Can I build several games one after the other?
 
@@ -436,11 +440,11 @@ Yes. Files compressed with nsz (`.nsz`, `.xcz`) build like `.nsp` and `.xci`, al
 
 ### Can I build on a PC or a Mac instead?
 
-Yes. A script prepares the game on a computer and pushes it to the device over USB debugging. See [BUILDER.md](BUILDER.md). It is tested end to end on macOS and on Linux. Windows is written but not yet tested. Games that make shaders while they run, for example Fire Emblem: Three Houses and Octopath Traveler 0, must be built on the device.
+Yes. On Windows, [Peanuts Native Builder](https://github.com/davdxpx/peanuts-native-builder), the official Peanuts Native Builder, prepares the game on the PC and copies it to the device over USB debugging: drop the game's files on its window. Get it from its [latest release](https://github.com/davdxpx/peanuts-native-builder/releases/latest). On macOS and Linux a script does the same, tested end to end on both: see [BUILDER.md](BUILDER.md). Games that make shaders while they run, for example Fire Emblem: Three Houses and Octopath Traveler 0, must be built on the device.
 
 ### Can I use a pack made on a computer or on another phone?
 
-Yes. A game's pack is what Build makes: its code for this app and its shaders. **Export pack…** on a built game's **Storage** tab writes it as one `.zip`, and the desktop builder makes one too ([BUILDER.md](BUILDER.md)).
+Yes. A game's pack is what Build makes: its code for this app and its shaders. **Export pack…** on a built game's **Storage** tab writes it as one `.zip`, and a build on a computer makes one too ([BUILDER.md](BUILDER.md)).
 
 - For a game that is not built yet, open its sheet and tap **Import pack…** under Build. Pick the `.zip`, or the pack's folder (the one with `pack.tsv` and `shaders/`).
 - When the game is a dump folder or a `.nup`, the pack is checked against that file and the game is ready to play at once.
@@ -535,15 +539,15 @@ It works on the app's side, so it is there for every game, but not every part of
 
 ### Can I change how the overlay looks?
 
-Yes. Settings › Graphics › **Overlay**, then tap the row. **Style** is **Table** (the default), **Pill** or **Classic**. The pill is one line that floats at the top centre: the frame rate, a short graph of the newest frames and the temperature, and more with the **Full** preset. **Preset** is **Minimal**, **Normal**, **Full** or **Custom** (each item by hand). **Position** has six places, **Size** goes from 75% to 200%, and **With bottom stats** hides the overlay while the second screen shows the game's stats.
+Yes. Settings › Graphics › **Overlay**, then tap the row. **Style** is **Table** (the default), **Pill** or **Classic**. The table is a column of rows in the same colours as the pill: the frame rate, a graph of the newest frames, then the phone (temperature, power, battery, RAM) and the driver's name at the bottom. The pill is one line that floats at the top centre, in the in-game menu's colours: the frame rate in a segment of its own (yellow while the game keeps its pace, orange or red when it is slow) and the temperature; the **Full** preset adds a short graph of the newest frames, the 1% low, the battery and RAM. **Preset** is **Minimal**, **Normal**, **Full** or **Custom** (each item by hand: tap **Items** to open the list). **Position** is top or bottom, and left, centre or right; **Size** is a slider from 75% to 200%, and **With bottom stats** hides the overlay while the second screen shows the game's stats.
 
 ### What do Fit, Stretch and Fill the screen do?
 
-The game's page › **Graphics** › **Display** (the **Performance** tab on a narrow screen). **Fit (keep aspect)**, the default, keeps the game's 16:9 picture with bars on a screen of another shape. **Stretch to screen** fills the screen by stretching the picture. Some games also offer **Fill the screen**: the game draws for your screen's shape, with nothing stretched and no bars, from its next start. Most games that offer it have not been tried that way on a device yet, and the choice then says so: if the game looks wrong or does not start, pick **Fit** to go back.
+The game's page › **Graphics** › **Display** (the **Performance** tab on a narrow screen). **Fit (keep aspect)**, the default, keeps the game's 16:9 picture with bars on a screen of another shape. **Stretch to screen** fills the screen by stretching the picture. Some games also offer **Fill the screen**: the game draws for your screen's shape, with nothing stretched and no bars, from its next start. Most games that offer it have not been tried that way on a device yet, and the choice then says so: if the game looks wrong or does not start, pick **Fit** to go back. A game without it says so in the same place: **Fill: not available for this game yet**, or **Fill: not available for this version of the game yet** when only another version of the game has it.
 
 ### Is there a CRT look?
 
-Yes. Settings › Graphics › **CRT filter** is **Off**, **Scanlines**, **CRT** (scanlines, a mask and a vignette) or **Curved CRT** for every game; each game can have its own in its page's **Graphics** area. The in-game panel's **Display** tab changes it while you play.
+Yes. Settings › Graphics › **CRT filter** is **Off**, **Scanlines**, **CRT** (scanlines, a mask and a vignette), **Curved CRT**, **Dot matrix** (a handheld LCD's round dots) or **LCD3x** (an LCD's red, green and blue subpixels) for every game; each game can have its own in its page's **Graphics** area. On a phone with two screens (the AYN Thor), **CRT filter on the bottom screen** draws the same look on a game's companion screen too (Android 13 and later). The in-game panel's **Display** tab changes it while you play.
 
 ### Can I play on a TV or monitor?
 
@@ -910,6 +914,8 @@ Mods are in the game's page, not in the build sheet. The game must be built firs
 
 A mod made for another game, or for another version of the game, is refused with a message that names the build or title ID it is for. Nothing is installed then.
 
+A mod's zip can also come straight from the browser or a file manager: in its download's **Open with**, or **Share**, pick **Add mod** (Peanuts Native). The app finds the game from the zip (a mod a mod kit knows, such as CTGP Deluxe, or the game's title ID folder in it) and asks once before it adds it; when it cannot tell, it lists the built games. It installs as **Add** does. A RAR or a 7z file is not added: extract it with a file manager, then share a zip or add the folder in **Mods & Cheats**.
+
 To remove a mod, tap the bin at the end of its row and confirm with **Delete**. Its files are deleted from the device. The game and its saves are not changed.
 
 ### How do I turn a mod on or off?
@@ -969,7 +975,7 @@ Open an issue at https://github.com/igawa6/peanuts-native/issues and pick the fo
 - **Game problem**: a game crashes, freezes, shows a black screen, draws wrong, runs slowly, or its sound, controls or saves misbehave. It asks for the log of that run: hold the game's cover › **Storage** › **Share log** right after the problem, before you start the game again, or Settings › Help › **Share log**. Its file name starts with the game's title ID.
 - **Build problem**: adding a game went wrong (the import, Prepare or the companion fails, stops, never finishes, or the app closes during it). It asks for the `.zip` of **Share log** › **Newest build**, attached as it is.
 - **Setup or app problem**: keys, firmware, the game folder and the library (a missing game, **Wrong version**, **File gone**), storage, installing a driver, a companion or a mod, saves, the second screen, or the app itself.
-- **Desktop builder problem**: building a game on a computer ([BUILDER.md](BUILDER.md)) fails.
+- **Desktop builder problem**: building a game on a computer ([BUILDER.md](BUILDER.md)) fails. A problem with Peanuts Native Builder itself, the Windows app, goes to [its own issues](https://github.com/davdxpx/peanuts-native-builder/issues).
 - **Feature request**: one idea per post; search first and add a 👍 to an existing one.
 
 **Requests for new games are not accepted** as issues, nor requests for another version or DLC of a game: such issues are closed. The games and versions the app supports are in the README's Supported games list.

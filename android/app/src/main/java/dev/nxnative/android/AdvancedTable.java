@@ -120,8 +120,8 @@ final class AdvancedTable {
     static java.util.Map<String, String> meanings(String text) {
         java.util.Map<String, String> out = new java.util.HashMap<>();
         for (String line : text.split("\n")) {
-            String[] f = line.split("\t", 3);
-            if (f.length == 3 && f[0].startsWith("DM")) out.put(f[0], f[2]);
+            String[] f = line.split("\t", -1);   // a default gate's row has epoch, old_default and retire_by after the meaning
+            if (f.length >= 3 && f[0].startsWith("DM")) out.put(f[0], f[2]);
         }
         return out;
     }

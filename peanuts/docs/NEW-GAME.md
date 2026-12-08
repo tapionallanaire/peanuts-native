@@ -113,7 +113,7 @@ Three kinds were met, and each shows within minutes, before any long step. Such 
 
 | Kind | How it shows | Seen on |
 |---|---|---|
-| The shaders are in an archive format that has no reader | The split ends with `shaders: 0`, or with only the handful in `main` (`sources main 12`), and the survey's RomFS table is a few very large files of one extension with no known header magic. Look at the first bytes of the largest one: `head -c 16 <file> \| xxd` on the `--heads` folder is enough | Diablo III: 23 `.cpk` files of Blizzard's own format (magic `d4 c3 b2 a1`, not CRI's `CPK `). Crash Team Racing Nitro-Fueled was one: 401 `.pak` files of the Alchemy engine (magic `IGA\x1a`), until `shader_split.py` got a reader for them (`iga_shaders`: 1,933 shaders in `shaders_nx.pak`). Farming Simulator before them |
+| The shaders are in an archive format that has no reader | The split ends with `shaders: 0`, or with only the handful in `main` (`sources main 12`), and the survey's RomFS table is a few very large files of one extension with no known header magic. Look at the first bytes of the largest one: `head -c 16 <file> \| xxd` on the `--heads` folder is enough | Diablo III: 23 `.cpk` files of Blizzard's own format (magic `d4 c3 b2 a1`, not CRI's `CPK `). Crash Team Racing Nitro-Fueled was one: 401 `.pak` files of the Alchemy engine (magic `IGA\x1a`), until `shader_split.py` got a reader for them (`iga_shaders`: 1,933 shaders in `shaders_nx.pak`). A new reader is a file of its own, `dm/gfx/tools/ssr_<name>.py`, with the magics it claims and its scan, listed in `shader_readers.py` (its header has the contract). Farming Simulator before them |
 | The game compiles its shaders while it runs | The survey lists a `GLSLC` module (`subsdk0`), `main` imports `glslcCompile`, and the split prints `[RED] main holds GLSL sources and imports glslcCompile, but there are no captured GLSLC outputs in …/glslc_capture` | Crash Team Racing Nitro-Fueled (5 GLSL sources in `main`). The Binding of Isaac: Afterbirth+ is the same with no warning line: its GLSL is in two NRO files and in `.vs` / `.fs` RomFS files, which the survey's rule does not count, so only the zero says so |
 | No shader anywhere in the files | `shaders: 0 ()`, no `[RED]` line, and the pack step refuses: `[RED] the profile … has no shader in its shader_map.tsv, and does not say that the game has none` | The Binding of Isaac: Afterbirth+. Before taking a zero for this kind, rule out the two above |
 
@@ -134,8 +134,13 @@ mkdir dm/games/<TITLE ID> && cp "$P"/*.tsv dm/games/<TITLE ID>/
 Then:
 
 - In `game.tsv`, set `name` (the game's name), `ipa`, the `build` row's display version (the `?` after `v<version>`) and `shader_note`. Replace the header comments with what the profile is. Leave the shader keys and the tables as the tools wrote them: their bytes are in the shader library's stamp.
-- Write the note, `dm/games/<TITLE ID>/README.md`: status, builds, shaders, memory, found on this game, open. Add its row to the games table in `dm/games/README.md`.
-- Check: `python dm/tools/tests/test_docs.py` (every profile has a note and a row) and `bash peanuts/scripts/check-profiles.sh`.
+- Write the note, `dm/games/<TITLE ID>/README.md`: Status, Tested on, Builds and Open, then shaders, memory and what was found on this game. Add its row to the games table in `dm/games/README.md`.
+- Write its smoke route, `dm/games/<TITLE ID>/smoke.tsv`, from your run in [step 7](#7-test-on-the-device): the save it starts from, the presses that reach play, and the frame the game has presented by a given second ([CONTRIBUTING.md, The smoke route](CONTRIBUTING.md#the-smoke-route)).
+- Check: `python dm/tools/tests/test_docs.py` (every profile has a note and a row) and `bash peanuts/scripts/check-profiles.sh`. Once the profile is committed, `python peanuts/scripts/pr_ready.py` checks every rule a new profile meets ([CONTRIBUTING.md, The profile rules](CONTRIBUTING.md#the-profile-rules)) and says how to fix what it finds.
+- A key that makes the game work rather than better is a core problem. The ledger in `dm/tools/docs_patches.py` marks most of them
+  `goal: host` (for example `core_preempt`; a few host keys such as `gpu_timestamps` are game facts). Keep the key in your profile
+  for now, and open a "Core fix request" issue if none exists for it yet (ARCHITECTURE.md). `tex_flush_upload` and `tex_dirty_upload` are not
+  needed on Android: the replay's texture follow takes the textures they took for every game (`DM_VK_TEX_FOLLOW`); a profile may still set them.
 
 ## 5. Pack
 
@@ -186,7 +191,8 @@ For a gameplay test, import the base **and** the update, select the updated vers
 ## 8. The pull request
 
 - Revert the local `build.gradle` line. A pull request brings source only: no pack, APK, `.nup`, log with game data, or key.
-- Run the checks ([CONTRIBUTING.md](CONTRIBUTING.md#testing)): `dm/tools/tests/test_docs.py`, `test_android_games.py`, `test_android_gamefonts.py`, `test_android_gamelist.py`, `peanuts/tests/*.py`, `dm/peanuts/profile/gen_runtime_profile.py check-all`, `peanuts/scripts/check-profiles.sh`, then `peanuts/scripts/check-publish.sh origin/dev`.
+- Run the checks ([CONTRIBUTING.md](CONTRIBUTING.md#testing)): `peanuts/scripts/pr_ready.py` (nothing to fix), `dm/tools/tests/test_docs.py`, `test_android_games.py`, `test_android_gamefonts.py`, `test_android_gamelist.py`, `peanuts/tests/*.py`, `dm/peanuts/profile/gen_runtime_profile.py check-all`, `peanuts/scripts/check-profiles.sh`, then `peanuts/scripts/check-publish.sh origin/dev`.
 - The Supported games tables of `README.md` and `peanuts/docs/README.github.md` list the games of `peanuts/release-titles.txt`, the release's games. The maintainer adds a game to that list after our own device runs, never the pull request. They and the issue forms follow it on main by themselves (`.github/workflows/catalog.yml`), so never edit the tables by hand. If the profile's name is in capitals, give the game's row in `peanuts/games.tsv` the name players know.
 - Attached: the keys files of each driver's run (no `vk_prewarm.bin`). In the profile: `shader_files.tsv`, with the full and targeted split times and that their tables match. In the note's Status: the frame times and game speed per cap.
-- The description says what ran on which device and driver, the build ID from the log, the companion's state, and what was not tested (known issues).
+- Only the game's own files: an engine change goes in its own pull request first. The one exception is a maintainer's migration, which moves a game's special case out of shared code into its profile in one change, with the label `migration` and an `Identical output:` line as proof ([CONTRIBUTING.md, Migrations](CONTRIBUTING.md#migrations)).
+- Open it with the game form (add `?template=game.md` to the compare page's address). The description says what ran on which device and driver, the build ID from the log, the companion's state, and what was not tested (known issues).

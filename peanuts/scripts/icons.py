@@ -225,6 +225,8 @@ ICONS = {
     "developer": [("s", "M8 6.5 2.75 12 8 17.5M16 6.5 21.25 12 16 17.5"), ("k", circle(12, 12, 1.9))],
     "flask": [("s", "M9.5 3.5h5M10.25 3.5v6L4.9 18a1.7 1.7 0 0 0 1.45 2.5h11.3A1.7 1.7 0 0 0 19.1 18l-5.35-8.5v-6"), ("k", "M9.9 13.5h4.2l2.7 4.5H7.2Z")],
     "usb": [("s", "M8.5 3v4.5M15.5 3v4.5"), ("s", "M5.75 7.5h12.5v3.75a6.25 6.25 0 0 1-12.5 0Z"), ("s", "M12 17.5V21"), ("k", circle(12, 11.4, 1.8))],
+    "glass": [("s", rrect(3.5, 3.5, 17, 17, 5.5)), ("s", "M7.6 11.6 11.6 7.6M7.6 15.4 15.4 7.6"),
+              ("k", "M18.2 15A3.2 3.2 0 0 1 15 18.2V16.6A1.6 1.6 0 0 0 16.6 15Z")],   # the Theme page's Glass switch: a pane of glass, two glints, the light its rim bends
 
     # Stats page tiles
     # the SoC temperature: a thermometer, its bulb the kernel (#523, drawn by hand in this style by intermission88)

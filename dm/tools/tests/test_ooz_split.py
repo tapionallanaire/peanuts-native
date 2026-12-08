@@ -69,6 +69,23 @@ class Worker(Env):
             with self.assertRaisesRegex(RuntimeError, 'waited'): shader_split.oodle_ask(b'abc', 4)
         shader_split._OODLE = None
 
+    def test_lzna_and_bitknit_go_to_the_game_decoder(self):
+        """a stream ooz cannot decode (LZNA 5, Bitknit 11) closes a running ooz worker and starts the game's own decoder; with no game decoder the ooz worker takes it as before"""
+        import ooz_split, rewrite_wait, shader_split
+        lzna, kraken = b'\x8c\x05abc', b'\x8c\x06abc'
+        self.assertTrue(shader_split.ooz_cannot(lzna)); self.assertTrue(shader_split.ooz_cannot(b'\xcc\x8b'))
+        for other in (kraken, b'\x8c\x0a', b'\x8c\x0c', b'\x8c', b'\x05\x05'): self.assertFalse(shader_split.ooz_cannot(other))
+        shader_split._OODLE = None
+        with mock.patch.object(ooz_split, 'argv', lambda: [sys.executable, str(self.fake)]), mock.patch.object(ooz_split, 'mark', lambda: None):
+            self.assertEqual(shader_split.oodle_ask(lzna, 4), (b'zzzz', False), 'no game decoder: the ooz worker gets it')
+            self.assertTrue(shader_split._OODLE_OOZ)
+            os.environ.update(DM_UE_HOST=sys.executable, DM_UE_HOST_LIB='libgame.so', DM_UE_MODULES=str(self.tmp))
+            self.assertEqual(shader_split.oodle_ask(kraken, 4), (b'zzzz', False), 'Kraken stays with the running ooz worker')
+            with mock.patch.object(rewrite_wait, 'wait', side_effect=RuntimeError('game decoder')):
+                with self.assertRaisesRegex(RuntimeError, 'game decoder'): shader_split.oodle_ask(lzna, 4)
+            self.assertIsNone(shader_split._OODLE, 'the ooz worker was closed for the LZNA stream')
+        shader_split._OODLE = None
+
     def test_unreal_ooz_worker_never_waits(self):
         import rewrite_wait, ue_ondevice
         with mock.patch.object(rewrite_wait, 'wait', side_effect=AssertionError('waited')):

@@ -35,12 +35,24 @@ shader_note	Visual Concepts 2K .iff ZIP archives indexed by 0A (Oodle LZNA-compr
 depth_mode	zero
 # One-time arena light-probe bake samples bindless texture pool slots on their first frame; without eager pool uploads they read empty black and leave players and crowd unlit
 option	DM_VK_EAGER_TEX	Arena lighting fix	Uploads texture pool entries on registration so the arena light-probe bake does not read empty slots on its first frame.	restart
-# See README.md: Turnip and Qualcomm runs both require eager texture pool uploads so the first-frame arena light-probe bake does not read empty slots
+# README.md, Notes (arena lighting): Turnip and Qualcomm runs both require eager texture pool uploads so the first-frame arena light-probe bake does not read empty slots
 recommend	any	option.DM_VK_EAGER_TEX=on
-# See README.md: Qualcomm 676.0 system driver renders a corrupted strip on the bottom-right broadcast scoreboard bar and runs ~7-10 ms heavier on GPU than Turnip
+# README.md, Open: Qualcomm 676.0 system driver renders a corrupted strip on the bottom-right broadcast scoreboard bar and runs ~7-10 ms heavier on GPU than Turnip
 recommend	driver.id=8	driver=18
 
 # ---- Frame rate ----
-# Visual Concepts engine frame lock (g_FrameLockStruct + VCScreen_SetFrameLock in hle_fpslock.c): default to 30 fps (game's own) while allowing 60 fps in Frame rate cap
+# The game owns its 30 fps; a Frame rate cap of 60 sets the Visual Concepts frame lock (the fps_lock rows below) so it runs at 60 at full speed
 fps_target	30
 present_interval	display
+# fps_lock <main build> <kind> <place> <copies> <scale> <name>: an engine frame limit the host sets to the frame rate cap (hle_fpslock.c; README.md, Engine frame-limit rows)
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5ac	1	0	VC FrameLock channel 0
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5b0	1	0	VC FrameLock channel 1
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5b4	1	0	VC FrameLock channel 2
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5b8	1	0	VC FrameLock channel 3
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5bc	1	0	VC FrameLock channel 4
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5c0	1	0	VC FrameLock channel 5
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5c4	1	0	VC FrameLock channel 6
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5c8	1	0	VC FrameLock channel 7
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5cc	1	0	VC FrameLock channel 8
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5d4	1	0	VC FrameLock value
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	0x9c745d8/0x0/0x8d1c	1	0	VCScreen present interval

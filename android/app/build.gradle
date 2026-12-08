@@ -29,9 +29,11 @@ nxGames.each { g ->
 // PEANUTS: -PnxGenericHost=true builds one libnxhost.so/libnxlaunch.so for nxGames instead of one compiled-in pair per title.
 // Each title still needs its own runtime profile data (dm/peanuts/profile/gen_runtime_profile.py), packed into assets below, not a compiled header.
 def nxGenericHost = nxEmbedded || providers.gradleProperty('nxGenericHost').getOrElse(providers.gradleProperty('nxApp').getOrElse('') == 'peanuts' ? 'true' : 'false') == 'true'   // PEANUTS: on by default for the Peanuts app; -PnxGenericHost=false gives one host per title
+// The mod libraries (android/host/CMakeLists.txt): one CMake target pn_mod_<name> per folder of dm/mods, packed beside libnxhost.so; the host opens one only for a gate it serves (dm/host/hle_mod.c)
+def nxModLibs = (file('../../dm/mods').listFiles() ?: []).findAll { it.isDirectory() }.collect { "pn_mod_${it.name}".toString() }.sort()
 // -PnxPlay=true builds a second app (dev.nxnative.android.play, "Banana Native") that installs beside the test app, so test installs leave it alone
 def nxPlay = providers.gradleProperty('nxPlay').getOrElse('false') == 'true'
-// -PnxApp=<suffix> builds another test app, dev.nxnative.android.<suffix> ("Banana Native <suffix>", or -PnxLabel), beside the test app: one game's bring-up (-PnxApp=mkw) installs
+// -PnxApp=<suffix> builds another test app, dev.nxnative.android.<suffix> ("Peanuts Native <suffix>", or -PnxLabel), beside the test app: one game's bring-up (-PnxApp=mkw) installs
 // without replacing the test app other agents run. It is a test app (saves-test/), with its own files folder (Android/data/dev.nxnative.android.<suffix>/files: env.txt, logs)
 def nxApp = nxEmbedded ? 'peanuts' : providers.gradleProperty('nxApp').getOrElse('')
 if (nxApp && !(nxApp ==~ /[a-z][a-z0-9]*/)) throw new GradleException("nxApp must be lower-case letters and digits, not $nxApp")
@@ -66,9 +68,11 @@ if ((nxLive || nxRelease) && !(signStore && signAlias && signPass && new File(si
 def nxMinSdk = (providers.gradleProperty('nxMinSdk').getOrElse('31') as int)
 if (nxMinSdk < 31 || nxMinSdk > 33) throw new GradleException("nxMinSdk must be 31, 32 or 33, not $nxMinSdk")
 // PEANUTS end
-def nxLabel = providers.gradleProperty('nxLabel').getOrElse(nxApp ? "Banana Native $nxApp" : '')
 def nxAppId = providers.gradleProperty('nxAppId').getOrElse(nxApp)   // PEANUTS: -PnxAppId=<suffix> (with -PnxApp=peanuts) installs a development build beside the Peanuts Native app, with its own data
 if (nxAppId && !(nxAppId ==~ /[a-z][a-z0-9]*/)) throw new GradleException("nxAppId must be lower-case letters and digits, not $nxAppId")   // PEANUTS
+// PEANUTS: the release is "Peanuts Native" without -PnxLabel (0.1.11's first APK said "Banana Native peanuts"); any other build of the app "Peanuts Native dev",
+// one beside it "Peanuts Native <its -PnxAppId>" (-PnxAppId=peanutstest: "Peanuts Native peanutstest"), another test app "Peanuts Native <its -PnxApp>"
+def nxLabel = providers.gradleProperty('nxLabel').getOrElse(nxRelease ? 'Peanuts Native' : nxApp ? "Peanuts Native ${nxAppId == 'peanuts' ? 'dev' : nxAppId}" : '')
 // The build tag the launcher shows over the game and in its main screen, and writes as the first line of each game log: branch@commit[+dirty] (no build time: the commit and the signer identify a build)
 def gitOut = { List<String> a -> try { providers.exec { workingDir(file('../..')); commandLine(['git'] + a); ignoreExitValue = true }.standardOutput.asText.get().trim() } catch (Exception e) { '' } }
 def commit = gitOut(['rev-parse', '--short=12', 'HEAD'])
@@ -91,7 +95,7 @@ if (!(nxPackEngine in ['fake', 'native'])) throw new GradleException("nxPackEngi
 if (nxEmbedded && nxPackEngine != 'native') throw new GradleException('The embedded Peanuts host requires nxPackEngine=native; fake packs cannot be used by Duet')
 // PEANUTS: build kits (peanuts/docs/BUILD-KITS.md). -PnxKits=bundled keeps every game's tables in tools.zip as before (the default, for every build); remote
 // leaves them out of the APK, and the app downloads each game's build kit (./gradlew nxKits) when it builds the game. A release turns it on with -PnxKits=remote
-// once the kits of its version are on the kits release (peanuts/scripts/release-kits.sh): an APK without its kits published could build nothing
+// once the kits of its version are on its line's kits release (peanuts/scripts/release-kits.sh): an APK without its kits published could build nothing
 def nxKits = providers.gradleProperty('nxKits').getOrElse('bundled')
 if (!(nxKits in ['bundled', 'remote'])) throw new GradleException("nxKits must be bundled or remote, not $nxKits")
 if (nxKits == 'remote' && !(nxGenericHost && nxPackEngine == 'native')) throw new GradleException('-PnxKits=remote needs the generic host and the native pack engine')
@@ -217,6 +221,18 @@ def androidThreadTuningOf = { String game ->
     }.join(';')
 }
 // PEANUTS end
+// PEANUTS begin: Unreal's allocator at fixed addresses (game.tsv ue_malloc rows, for a main the rewriter cannot search: Unreal Engine 3), as the launcher's DM_UE_MALLOC
+// (Profile.ueMalloc): "<main build>,<layout>,<object>,<vtable>,<cut>,<cut instruction>", ';' between rows; dm/host/ue_malloc_row.h parses it, empty without rows
+def ueMallocOf = { String game ->
+    tsvRows(game, 'ue_malloc').collect { c ->
+        c = c.collect { it.trim() }
+        if (c.size() != 7 || !(c[1] ==~ /[0-9a-f]{32}/) || !(c[2] in ['UE5', 'UE4_27', 'UE5_6', 'UE3', 'UE4_20'])
+                || !c[3..5].every { it ==~ /0x[0-9a-f]{1,16}/ } || !(c[6] ==~ /0x[0-9a-f]{1,8}/))
+            throw new GradleException("$game: invalid ue_malloc row")
+        c[1..6].join(',')
+    }.join(';')
+}
+// PEANUTS end
 def fpsLockerOf = { String game ->
     // PEANUTS: Keep these writes limited to kinds the host parser supports.
     def kinds = ['zero_i32', 'target_f32', 'frame_ms_f32', 'frame_ms2_f32', 'vsync_u32',
@@ -229,6 +245,29 @@ def fpsLockerOf = { String game ->
         if (c.size() != 6 || !(c[1] ==~ /[0-9a-f]{32}/) || !(c[2] in kinds)
                 || !(c[3] ==~ /[@%]?0x[0-9a-f]+(\/0x[0-9a-f]+){0,4}/) || !(c[4] in ['1', '2'])) // PEANUTS
             throw new GradleException("$game: invalid reviewed fpslocker row")
+        c[1..5].join(',')
+    }.join(';')
+}
+// PEANUTS: the profile's engine frame-limit rows (game.tsv fps_lock: build, kind, place, copies, scale, name), for DM_FPS_LOCK_ROWS: the host's lock rows (hle_fpslock.c,
+// parsed by fpslocker_rows.h fpl_parse), which follow the frame rate cap. Kinds and places as the host takes them; a malformed row fails the build
+def fpsLockOf = { String game ->
+    def kinds = ['fps_f32', 'vsyncs_i32', 'ms_f32', 'fps_i32', 'ticks_u32', 'secs_f32', 'mode_u32', 'fps_f64', 'min_vsyncs_i32', 'extra_vsyncs_u8', 'interval_i32', 'interval_mode_u32']
+    tsvRows(game, 'fps_lock').collect { c ->
+        if (c.size() != 7 || !(c[1] ==~ /[0-9a-f]{32}/) || !(c[2] in kinds) || !(c[3] ==~ /@0x[0-9a-f]+|0x[0-9a-f]+(\/0x[0-9a-f]+){1,4}/) || !(c[4] in ['1', '2'])
+                || !(c[5] ==~ /[0-9]{1,10}/) || !(c[6] ==~ /[A-Za-z0-9 ._\/()'+:-]{1,47}/))
+            throw new GradleException("$game: invalid fps_lock row")
+        c[1..6].join(',')
+    }.join(';')
+}
+// The profile's dynamic-resolution floor rows (game.tsv drs_floor: build, place, floor as f32 bits, checks, name), for DM_DRS_FLOOR_ROWS (hle_fpslock.c
+// dynamic_resolution_tick, parsed by fpslocker_rows.h dfl_parse): one per main build; a malformed row fails the build
+def drsFloorOf = { String game ->
+    def rs = tsvRows(game, 'drs_floor')
+    if (rs.collect { it.size() > 1 ? it[1] : '' }.unique().size() != rs.size()) throw new GradleException("$game: two drs_floor rows for one build")
+    rs.collect { c ->
+        if (c.size() != 6 || !(c[1] ==~ /[0-9a-f]{32}/) || !(c[2] ==~ /@0x[0-9a-f]+/) || !(c[3] ==~ /0x[0-9a-f]{8}/)
+                || !(c[4] ==~ /@0x[0-9a-f]+=0x([0-9a-f]{8}|[0-9a-f]{16})(\/@0x[0-9a-f]+=0x([0-9a-f]{8}|[0-9a-f]{16})){0,7}/) || !(c[5] ==~ /[A-Za-z0-9 ._()'+:-]{1,47}/))
+            throw new GradleException("$game: invalid drs_floor row")
         c[1..5].join(',')
     }.join(';')
 }
@@ -266,19 +305,19 @@ def presentOnlyOf = { String game -> tsvRows(game, 'fps_limit_present').isEmpty(
 // Whether the game's framework runs a whole number of fixed steps a frame that the host can hold (game.tsv fps_steps rows): "1", or empty. The launcher then offers
 // Hold 60 fps (Prefs.steps, Prefs.hold60: DM_FPS_HOLD60), one step a frame, where the game's own mode drops to two steps (30 fps) after a frame its work overran
 // or a host frame step (fps_target with the rewriter's FRAME_STEP stubs in the profile's patches.py: Ocarina of Time), which Hold 60 fps keeps at one vsync, late time paid back
-// PEANUTS: a FRAME_STEP the profile's patches.py defines (a line "FRAME_STEP = ..."), not the word in its header comment (Link's Awakening had a Hold 60 fps row that did nothing: fps cap audit B4)
-def stepsOf = { String game -> def pp = new File(repo, "dm/games/$game/patches.py"); def ft = tsvRows(game, 'fps_target'); (!tsvRows(game, 'fps_steps').isEmpty() || (!ft.isEmpty() && ft[0].size() > 1 && ft[0][1].trim() != '0' && pp.isFile() && pp.text =~ /(?m)^\s*FRAME_STEP\s*=/)) ? '1' : '' }
+// PEANUTS: a FRAME_STEP the profile defines (step_put or step_reloc_site rows in its patches.tsv, or a line "FRAME_STEP = ..." in its patches.py), not the word in a header comment (Link's Awakening had a Hold 60 fps row that did nothing: fps cap audit B4)
+def stepsOf = { String game -> def pp = new File(repo, "dm/games/$game/patches.py"); def pt = new File(repo, "dm/games/$game/patches.tsv"); def ft = tsvRows(game, 'fps_target'); (!tsvRows(game, 'fps_steps').isEmpty() || (!ft.isEmpty() && ft[0].size() > 1 && ft[0][1].trim() != '0' && ((pp.isFile() && pp.text =~ /(?m)^\s*FRAME_STEP\s*=/) || (pt.isFile() && pt.text =~ /(?m)^step_(put|reloc_site)\t/)))) ? '1' : '' }
 // PEANUTS begin: the profile's fps_target (empty without one or at 0): a game without a frame limit starts at it until the player picks a cap (Prefs.fpsCap; fps cap audit B3)
 def fpsTargetOf = { String game -> tsvRows(game, 'fps_target').with { rs -> rs.isEmpty() || rs[0].size() < 2 || !(rs[0][1].trim() ==~ /[1-9][0-9]*/) ? '' : rs[0][1].trim() } }
-// The rates beyond 60, 30, 20 and 15 the host's engine rows hold for the game: "40,45" when every main the app builds has a k_locks row of a rate kind in dm/host/hle_fpslock.c
-// (rate_ok: not the vsync kinds, which hold only divisors of 60; a mode switch does not set a rate). The fps_target list then offers 40 and 45 (FrameRateCaps.targetCaps)
-def lockKinds = [:].withDefault { [] }
-new File(repo, 'dm/host/hle_fpslock.c').eachLine { l -> def m = (l =~ /^\s*\{\s*"([0-9a-f]{32})",\s*"[^"]*",[^,]*,[^,]*,\s*([A-Z0-9_]+)/); if (m.find()) lockKinds[m.group(1)] << m.group(2) }
-def vsyncKinds = ['VSYNCS_I32', 'MIN_VSYNCS_I32', 'STEPS_I32', 'EXTRA_VSYNCS_U8', 'MODE_U32', 'TICKS_U32']   // PEANUTS: TICKS_U32 presents in whole vsyncs (hle_fpslock.c rate_ok)
+// The rates beyond 60, 30, 20 and 15 the host's engine rows hold for the game: "40,45" when every main the app builds has an fps_lock row of a rate kind in the profile
+// (hle_fpslock.c rate_ok: not the vsync kinds, which hold only divisors of 60; a mode switch does not set a rate). The fps_target list then offers 40 and 45 (FrameRateCaps.targetCaps)
+def lockKinds = { String game -> def m = [:].withDefault { [] }; tsvRows(game, 'fps_lock').each { c -> if (c.size() > 2) m[c[1].trim()] << c[2].trim() }; m }
+def vsyncKinds = ['vsyncs_i32', 'min_vsyncs_i32', 'extra_vsyncs_u8', 'mode_u32', 'ticks_u32', 'interval_i32', 'interval_mode_u32']   // PEANUTS: ticks_u32 presents in whole vsyncs (hle_fpslock.c rate_ok)
 def fpsRatesOf = { String game ->
     def only = androidBuildsOf(game)
+    def kinds = lockKinds(game)
     def mains = tsvRows(game, 'build').findAll { c -> only.isEmpty() || only.contains(c[1].trim()) }.collect { c -> c.drop(3).find { it.startsWith('main=') }?.substring(5) }.findAll { it }
-    !mains.isEmpty() && mains.every { b -> lockKinds[b].any { !(it in vsyncKinds) } } ? '40,45' : ''
+    !mains.isEmpty() && mains.every { b -> kinds[b].any { !(it in vsyncKinds) } } ? '40,45' : ''
 }
 // PEANUTS end
 def variantsOf = { String game -> tsvRows(game, 'variant').findAll { it.size() > 1 && it[1].trim() }.collect { it[1].trim() + '=' + (it.size() > 3 && it[3].trim() ? it[3].trim() : it[1].trim()) }.join(',') }   // game.tsv variant rows: "43=4:3,..." (Game settings > Aspect ratio)
@@ -398,14 +437,33 @@ def aspectPlanOf = { String game ->
         c[1..4].join(',')
     }.join(';')
 }
+// Whether the profile's aspect_plan rows were never run on a device: "1" for a profile with rows that peanuts/aspect-tested.tsv does not list, else empty
+// (Profile.aspectUntested, column 40: Fill then says it is untested on this game). A test result, not a game.tsv key: the profile only describes the game
+def aspectTested = new File(repo, 'peanuts/aspect-tested.tsv').readLines().findAll { it.trim() && !it.startsWith('#') }.collect { it.split('\t')[0].trim() } as Set
+def aspectUntestedOf = { String game -> !tsvRows(game, 'aspect_plan').isEmpty() && !aspectTested.contains(game) ? '1' : '' }
 def aspectsOf = { String game -> tsvRows(game, 'aspect').findAll { it.size() > 1 && it[1].trim() }.collect { it[1].trim() }.join(',') }   // game.tsv aspect rows: the picture shapes whose 3D cameras the host follows, no module variant ("21:9,4:3"); Game settings > Aspect ratio
+// PEANUTS: the Console mode row and the firmware-font check as profile facts (dm/games/README.md screen_mode_free, screen_mode_handheld, screen_mode_note,
+// needs_firmware_fonts; dev.nxnative.android.ScreenMode, dev.peanuts.ui.FontGate) instead of title IDs in the app: Profile columns 50-53, after ue_malloc
+def screenModeFreeOf = { String game -> tsvRows(game, 'screen_mode_free').any { it.size() > 1 && it[1].trim() == '1' } ? '1' : '' }
+def screenModeHandheldOf = { String game ->
+    def rs = tsvRows(game, 'screen_mode_handheld')
+    def v = rs.isEmpty() || rs[0].size() < 2 ? '' : rs[0][1].trim()
+    if (!rs.isEmpty() && !(v in ['always', 'low_ram'])) throw new GradleException("$game: screen_mode_handheld must be always or low_ram: $v")
+    v
+}
+def screenModeNoteOf = { String game -> tsvRows(game, 'screen_mode_note').with { rs -> rs.isEmpty() || rs[0].size() < 2 ? '' : rs[0].drop(1).collect { it.trim() }.findAll { it }.join(' ').replaceAll(/[\t\n\\"]/, ' ') } }
+def firmwareFontsOf = { String game -> tsvRows(game, 'needs_firmware_fonts').any { it.size() > 1 && it[1].trim() == '1' } ? '1' : '' }
 def handheldGames = nxGames.findAll { g -> tsvRows(g, 'op_mode').any { it.size() > 1 && it[1].trim() == 'handheld' } }.join(' ')   // PEANUTS: the games whose profile says op_mode handheld (ScreenMode's default for them)
 // Whether the game has cheat files (game.tsv cheats rows: pack_android.py place_cheats copies them into the pack): "1", or empty. The launcher then offers Game settings › Cheats (Cheats.java)
 def cheatsOf = { String game -> tsvRows(game, 'cheats').isEmpty() ? '' : '1' }
 def timeOfDayOf = { String game -> tsvRows(game, 'time_of_day').any { it.size() > 1 && it[1].trim() == '1' } ? '1' : '' }   // the Game tab's Time of day row only for profiles whose day/night cycle follows the user clock
+// PEANUTS: the profile's op_mode handheld as a column ("handheld", or empty): handheldGames below is compiled for nxGames only, so a game a build kit adds
+// (Kits.overlay, not in the APK's table) says it in its index row (ScreenMode.handheld). And whether the profile has code ("1" with a patches.py): code comes only with
+// an APK, so the app refuses a build kit index row that would add such a game (Kits.overlay), and kits.py makes none. A patches.tsv is data (its kit carries it): not code
+def opModeOf = { String game -> tsvRows(game, 'op_mode').any { it.size() > 1 && it[1].trim() == 'handheld' } ? 'handheld' : '' }
+def codeOf = { String game -> new File(repo, "dm/games/$game/patches.py").isFile() ? '1' : '' }
 // PEANUTS: include each game's supported options in the launcher profile.
-def nxProfileRows = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' '), shaderTotalOf(g), shaderInputsOf(g), buildsOf(g), reqsOf(g), statusOf(g), deltaOf(g), stampOf(g), resolutionOf(g), romfsChecksOf(g), gpuTsOf(g), windowOf(g), decoupleOf(g), drsOf(g), fpsLimitOf(g), dlssOf(g), presentOnlyOf(g), stepsOf(g), tsvRows(g, 'mesh_vegetation_cut').isEmpty() ? '' : '1', optionsOf(g), sceneOf(g), presetsOf(g), skipLayersOf(g), recommendOf(g), variantsOf(g), presetFromOf(g), linkPlayOf(g), aspectsOf(g), timeOfDayOf(g), cheatsOf(g), fpsLimitMaxOf(g), fpsLockerOf(g), fpsLockerPlanOf(g), fpsLimitMinOf(g), fpsModesOf(g), fpsPlan120Of(g), tsvRows(g, 'fps_step_elapsed').isEmpty() ? '' : '1', tsvRows(g, 'fps_owned_default').isEmpty() ? '' : '1', aspectPlanOf(g), tsvRows(g, 'aspect_plan_untested').isEmpty() ? '' : '1', fpsTargetOf(g), fpsRatesOf(g), tsvRows(g, 'thermal_cap').isEmpty() ? '' : '1', optionGroupsOf(g), localPlayOf(g), androidThreadTuningOf(g), tsvRows(g, 'guest_vulkan_version').collect { it[1] }.join(',')].join('\\t') }   // PEANUTS: upstream's columns to android_thread_tuning (46, Profile.threadTuning), then this fork's guest_vulkan_version (47)
-def nxProfiles = nxProfileRows.join('\\n')
+def nxProfiles = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' '), shaderTotalOf(g), shaderInputsOf(g), buildsOf(g), reqsOf(g), statusOf(g), deltaOf(g), stampOf(g), resolutionOf(g), romfsChecksOf(g), gpuTsOf(g), windowOf(g), decoupleOf(g), drsOf(g), fpsLimitOf(g), dlssOf(g), presentOnlyOf(g), stepsOf(g), tsvRows(g, 'mesh_vegetation_cut').isEmpty() ? '' : '1', optionsOf(g), sceneOf(g), presetsOf(g), skipLayersOf(g), recommendOf(g), variantsOf(g), presetFromOf(g), linkPlayOf(g), aspectsOf(g), timeOfDayOf(g), cheatsOf(g), fpsLimitMaxOf(g), fpsLockerOf(g), fpsLockerPlanOf(g), fpsLimitMinOf(g), fpsModesOf(g), fpsPlan120Of(g), tsvRows(g, 'fps_step_elapsed').isEmpty() ? '' : '1', tsvRows(g, 'fps_owned_default').isEmpty() ? '' : '1', aspectPlanOf(g), aspectUntestedOf(g), fpsTargetOf(g), fpsRatesOf(g), tsvRows(g, 'thermal_cap').isEmpty() ? '' : '1', optionGroupsOf(g), localPlayOf(g), androidThreadTuningOf(g), opModeOf(g), codeOf(g), ueMallocOf(g), screenModeFreeOf(g), screenModeHandheldOf(g), screenModeNoteOf(g), firmwareFontsOf(g), fpsLockOf(g), drsFloorOf(g), tsvRows(g, 'guest_vulkan_version').collect { it[1] }.join(',')].join('\\t') }.join('\\n')   // PEANUTS: fps_owned_default, then aspect_plan and aspect_plan_untested, then fps_target and the engine rows' rates (Profile.fpsTarget, fpsRates), then thermal_cap (Profile.thermalCap), then option groups (Profile.optionGroups), then local_play (Profile.localPlay), then android_thread_tuning (Profile.threadTuning), then op_mode and whether the profile has code (Profile.handheld, Profile.code; a build kit's added game, Kits.overlay), then ue_malloc (Profile.ueMalloc, DM_UE_MALLOC), then screen_mode_free, screen_mode_handheld, screen_mode_note and needs_firmware_fonts (columns 50-53), then the engine frame-limit rows (Profile.fpsLocks, column 54), then the dynamic-resolution floor rows (Profile.drsFloors, column 55), then this fork's guest_vulkan_version (column 56)
 def lockOf = { String key -> def f = new File(repo, 'dm/gfx/tools/dmsh_chain.lock'); f.isFile() ? (f.readLines().find { it.startsWith(key + '\t') }?.split('\t')?.getAt(1) ?: 'unknown') : 'unknown' }
 
 android {
@@ -420,12 +478,12 @@ android {
             buildConfigField 'String', 'VERSION_NAME', '"' + nxVersion + '"'
             buildConfigField 'int', 'VERSION_CODE', "$nxVersionCode"
         } else {
-            applicationId nxLive ? 'dev.bananative.android' : nxPlay ? 'dev.nxnative.android.play' : nxApp ? "dev.nxnative.android.$nxAppId" : 'dev.nxnative.android'
+            applicationId nxLive ? 'dev.bananative.android' : nxPlay ? 'dev.nxnative.android.play' : nxApp ? "dev.nxnative.android.$nxAppId" : 'dev.nxnative.android'   // PEANUTS: nxAppId
             targetSdk 35
             versionCode nxVersionCode
             versionName nxVersion
         }
-        resValue 'string', 'app_name', nxPlay || nxLive ? 'Banana Native' : nxApp ? nxLabel : 'Banana Native test'
+        resValue 'string', 'app_name', nxPlay || nxLive ? 'Peanuts Native' : nxApp ? nxLabel : 'Peanuts Native test'
         ndk { abiFilters 'arm64-v8a' }
         // PEANUTS: one string literal per game, joined when the class loads: one literal of all of them passed javac's 65,535-byte limit for a constant
         // ("constant string too long") at 87 games
@@ -470,11 +528,11 @@ android {
                 }
                 if (nxGenericHost) {
                     arguments '-DNX_GENERIC_HOST=ON', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}"
-                    targets(*(['nxhost', 'nxlaunch', 'nxadreno', 'hook_impl', 'main_hook'] + (nxApp == 'peanuts' ? ['nximport'] : [])))
+                    targets(*(['nxhost', 'nxlaunch', 'nxadreno', 'hook_impl', 'main_hook'] + nxModLibs + (nxApp == 'peanuts' ? ['nximport'] : [])))
                 } else {
                     arguments "-DNX_GAMES=${nxGames.join(',')}", '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}"
                     // a host and its shim per game, then the custom GPU drivers' loader and hooks (DM_VK_DRIVER)
-                    targets(*(nxGames.collectMany { ["nxhost_$it".toString(), "nxlaunch_$it".toString()] } + ['nxadreno', 'hook_impl', 'main_hook'] + (nxApp == 'peanuts' ? ['nximport'] : [])))   // PEANUTS: the importer library
+                    targets(*(nxGames.collectMany { ["nxhost_$it".toString(), "nxlaunch_$it".toString()] } + ['nxadreno', 'hook_impl', 'main_hook'] + nxModLibs + (nxApp == 'peanuts' ? ['nximport'] : [])))   // PEANUTS: the importer library
                 }
             }
         }
@@ -626,11 +684,14 @@ if (nxPackEngine == 'native') {
             include 'dm/peanuts/reuse/*.py'   // PEANUTS: the shaders step's wrapper that keeps the older library's unchanged shaders (shader_reuse.py, issue #120)
             include 'dm/peanuts/mods/*.py'   // PEANUTS: the shaders a files mod brings (mod_shaders.py, dev.peanuts.mods.ModShaders)
             include 'dm/tools/rewriter_equiv/*'   // earlier rewriter files of identical output: their pack keys still count (pack_android.py EQUIV, RewriteKey)
+            include 'dm/tools/sdk_patches.tsv'   // the SDK cuts as data, which sdk_patches.py reads; the rewrite key hashes the module's rows of it (RewriteKey.sdkRows)
             nxGames.each { include nxKits == 'remote' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }   // the profile of each game the APK runs // PEANUTS: remote: its game.tsv only (PackCheck), the rest comes with its build kit
             // PEANUTS: the phone packer needs neither the development notes nor the host's prewarm seeds (assets/profiles or compiled into the host).
-            exclude 'dm/games/*/README.md', 'dm/games/*/vk_prewarm.bin', 'dm/games/*/vk_programs.bin', 'dm/games/*/*_route.py', 'dm/games/*/check_fence.py'   // PEANUTS: vk_programs.bin (the .programs asset, below) and host-only route/fence test scripts
+            exclude 'dm/games/*/README.md', 'dm/games/*/vk_prewarm.bin', 'dm/games/*/vk_programs.bin', 'dm/games/*/pc_build.tsv', 'dm/games/*/*_route.py', 'dm/games/*/check_fence.py'   // PEANUTS: vk_programs.bin (the .programs asset, below) and host-only route/fence test scripts
             include 'dm/games/*/patches.py'   // every profile's rewriter patches: patch_nso.py lists them all in build_src.sha256, as on the Mac
+            if (nxKits != 'remote') include 'dm/games/*/patches.tsv'   // and their tables as data, which the rewrite key hashes (PackCheck). PEANUTS: remote: the game's kit carries its patches.tsv (Kits.place puts it, PackCheck reads it there), never tools.zip: a copy here could differ from the kit's
             exclude 'dm/games/*/mod_ports/**'   // PEANUTS: a mod port comes as its mod kit (nxModKitsAssets below), never with the packer's tools
+            exclude 'dm/games/*/thread_cuts.py'   // a development check's replay scenario (dm/tools/check_thread_cuts.py): the packer never reads it
             include 'dm/gfx/tools/*.py', 'dm/gfx/tools/*.lock', 'dm/gfx/tools/*.metal', 'dm/gfx/tools/*.tsv', 'dm/gfx/tools/dmsh_xlate/Program.cs', 'dm/gfx/tools/dmsh_xlate/*.csproj'
             // the other files DMSH_CHAIN hashes (dmsh_chain.py FILES): vk_android_build.py recomputes the version on the phone
             include 'dm/ios/tools/ios_metal.py', 'dm/third_party/ryujinx/src/**/*.cs', 'dm/third_party/ryujinx/src/**/*.csproj'
@@ -874,13 +935,15 @@ if (nxGenericHost) {
     // the game index, kits-index-<version>.tsv: each game's NX_PROFILES row as Profile.parse reads it (the same rows, real tabs and line ends), so a fix on the kits
     // release can change what the launcher knows of a game, a build row for one, without an app update. A remote APK carries it and the history as assets/kits/
     def kitIndex = "# build kit index\tformat 1\tapp $nxVersion\n" + nxProfiles.replace('\\t', '\t').replace('\\n', '\n') + '\n'
+    def kitLine = nxVersion =~ /^(\d+)\.(\d+)/
+    def kitBaselines = kitLine.find() && (kitLine.group(1).toInteger() > 0 || kitLine.group(2).toInteger() >= 2)   // the manifest's baseline column, from 0.2.0 on
     def kits = tasks.register('nxKits') {
         dependsOn genProfiles
         inputs.files(nxGames.collect { new File(repo, "dm/games/$it") })
         inputs.files(genProfiles)
         inputs.property('version', nxVersion)
         inputs.property('commit', commit ?: 'unknown')
-        inputs.files(fileTree(kitNotes), new File(repo, 'peanuts/scripts/kits.py'))
+        inputs.files(fileTree(kitNotes), new File(repo, 'peanuts/scripts/kits.py'), new File(repo, 'peanuts/kits/first-versions.tsv'))
         inputs.property('index', kitIndex)
         outputs.dir(kitsOut)
         outputs.dir(kitsAssets)
@@ -888,7 +951,7 @@ if (nxGenericHost) {
             def out = kitsOut.get().asFile
             project.delete(out); out.mkdirs()
             def sha = { byte[] b -> java.security.MessageDigest.getInstance('SHA-256').digest(b).encodeHex().toString() }
-            def skip = { String rel -> rel.startsWith('mod_ports/') || rel in ['README.md', 'vk_prewarm.bin', 'vk_programs.bin'] || rel.split('/').any { it in ['__pycache__', '.DS_Store', 'bin', 'obj'] } || rel.endsWith('.py') }   // tools.zip's excludes, and code: patches.py comes only with the APK's tools.zip (Kits.place keeps it)
+            def skip = { String rel -> rel.startsWith('mod_ports/') || rel in ['README.md', 'vk_prewarm.bin', 'vk_programs.bin', 'pc_build.tsv'] || rel.split('/').any { it in ['__pycache__', '.DS_Store', 'bin', 'obj'] } || rel.endsWith('.py') }   // tools.zip's excludes, and code: patches.py comes only with the APK's tools.zip (Kits.place keeps it)
             def time = new GregorianCalendar(1980, 1, 1).timeInMillis
             def rows = []
             nxGames.each { g ->
@@ -900,8 +963,10 @@ if (nxGenericHost) {
                 }
                 ['profile.bin', 'seed', 'programs'].each { x -> def f = new File(genDir.get().asFile, "${g}.$x"); if (f.isFile()) files["profiles/${g}.$x".toString()] = f.bytes }
                 def profile = files["profiles/${g}.profile.bin".toString()]
-                // two digests over the files' SHA-256: what a build reads (dm/games/) and what play reads (profiles/). A fix that changes only the second needs no rebuild
-                def digest = { String part -> sha(files.findAll { k, v -> k.startsWith(part) }.collect { k, v -> "$k\t${sha(v)}\n" }.join('').getBytes('UTF-8')) }
+                // two digests over the files' SHA-256: what a build reads (dm/games/) and what play reads (profiles/). A fix that changes only the second needs no rebuild.
+                // The shader delta manifest (vk_delta.tsv) is in neither: it shortens the shader update after an app update and changes no library, so a kit that only
+                // gains one asks no phone to rebuild (kits.py is_delta)
+                def digest = { String part -> sha(files.findAll { k, v -> k.startsWith(part) && !k.endsWith('/vk_delta.tsv') }.collect { k, v -> "$k\t${sha(v)}\n" }.join('').getBytes('UTF-8')) }
                 def build = digest('dm/games/'), play = digest('profiles/')
                 // no app version or commit in it: a kit that did not change between two releases keeps its bytes, its name, and every phone's copy
                 def head = ['format\t1', "title_id\t$g", "profile_schema\t${profile ? Arrays.copyOf(profile, 8).encodeHex() : ''}", "build\t$build", "play\t$play"]
@@ -918,15 +983,32 @@ if (nxGenericHost) {
                 new File(out, name).bytes = zip
                 def notes = new File(kitNotes, "${g}.tsv")
                 def version = notes.isFile() ? notes.readLines('UTF-8').find { it.startsWith('version\t') }.split('\t')[1] : '1.0.0'
-                rows << [g, version, name, zip.length, h, build, play].join('\t')
+                // the default-gate epoch the game was checked at: game.tsv's baseline, which game.py (nxGenericProfiles) checked, 0 without one. From 0.2.0 on the
+                // manifest names it, so an app knows a kit's baseline before the download (kits.py has_baselines); a 0.1.x manifest keeps the seven columns its own
+                // kits.py wants. Apps before 0.2.0 read seven columns only (Kits.parse)
+                def game = new String(files["dm/games/$g/game.tsv".toString()] ?: new byte[0], 'UTF-8').readLines().findAll { it.trim() && !it.trim().startsWith('#') }
+                def row = game.collect { it.split('\t', -1) }.find { it[0].trim() == 'baseline' }
+                def baseline = row == null ? '0' : row.drop(1).collect { it.trim() }.join('\t')
+                rows << ([g, version, name, zip.length, h, build, play] + (kitBaselines ? [baseline] : [])).join('\t')
             }
-            def manifest = (["# build kits\tformat 1\tapp $nxVersion\tcommit ${commit ?: 'unknown'}", '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay'] + rows).join('\n') + '\n'
+            // from 0.2.0 on each kit's minimum app version (kits.py min-app: the highest of the line's X.Y.0 and the first app versions, peanuts/kits/first-versions.tsv,
+            // of what it holds), so an older app of the line keeps the kit it has rather than take one it cannot read (Kits.parse)
+            if (kitBaselines) {
+                def ask = new ProcessBuilder(['python3', new File(repo, 'peanuts/scripts/kits.py').path, 'min-app', nxVersion, out.path]).redirectErrorStream(true).start()
+                def said = ask.inputStream.text
+                if (ask.waitFor() != 0) throw new GradleException("build kits' minimum app versions: $said")
+                def mins = said.readLines().findAll { it ==~ /[0-9A-F]{16}\t\d+\.\d+\.\d+(\.\d+)?/ }.collectEntries { it.split('\t') as List }
+                rows = rows.collect { r -> def g = r.split('\t')[0]; if (!mins[g]) throw new GradleException("build kits: no minimum app version of $g"); "$r\t${mins[g]}" }
+            }
+            def manifest = (["# build kits\tformat 1\tapp $nxVersion\tcommit ${commit ?: 'unknown'}", '# title ID\tversion\tfile\tsize\tsha256\tbuild\tplay' + (kitBaselines ? '\tbaseline\tmin_app' : '')] + rows).join('\n') + '\n'
             new File(out, "kits-${nxVersion}.tsv").text = manifest
             new File(out, "kits-index-${nxVersion}.tsv").setText(kitIndex, 'UTF-8')
             def baked = new File(kitsAssets.get().asFile, 'kits')
             project.delete(baked); baked.mkdirs()
             new File(baked, 'manifest.tsv').text = manifest
             new File(baked, 'index.tsv').setText(kitIndex, 'UTF-8')
+            // the SHA-256 of each game's patches.tsv (its patch tables), which a remote tools.zip lacks: a kit file no manifest names must have the app's own (Kits.uncheckedProblem)
+            new File(baked, 'patches-sha256.tsv').text = (['# patch tables\tformat 1'] + nxGames.findAll { new File(repo, "dm/games/$it/patches.tsv").isFile() }.collect { g -> "$g\t${sha(new File(repo, "dm/games/$g/patches.tsv").bytes)}" }).join('\n') + '\n'
             def history = new ProcessBuilder(['python3', new File(repo, 'peanuts/scripts/kits.py').path, 'history', new File(baked, 'history.tsv').path]).redirectErrorStream(true).start()
             def said = history.inputStream.text
             if (history.waitFor() != 0) throw new GradleException("build kit history: $said")

@@ -26,7 +26,7 @@ call `Haptics` themselves, and both would play.
 
 - `HomeViews`, `HomeShelf`, `HomeDock`, `CoverMarks`, `Hammer` — Home's five views (Grid, Row, Compact, Carousel, Covers), Row's and Carousel's strip, the
   phone's dock (Find's field, the pinned tabs, the view's name, Covers' name bar), the covers' marks (the building pill with the hammer, the NO SUPPORT
-  tape). `MainActivity.buildHome`'s Peanuts block adds `Library.headerTools` (Find, Sort, View, Build all) before Screens off.
+  tape). `MainActivity.buildHome`'s Peanuts block adds `Library.headerTools` (Find, Sort, View, Build all) before FAQ and Settings.
 - `Library` — Home's game box (SPEC3): the filter row (All · Building · Ready · Build needed · Not Supported Yet, Find; Building only while a build or
   upstream's Prepare runs, its count in banana), then one cover grid (PUi.tile at cell size with the NACP icon, four columns on a handheld, the state on the cover,
   the name under it; Building → Ready by last played → Build needed A–Z → Not Supported Yet A–Z, no sections). Tap = Play (`Upstream.launch`, Banana's
@@ -68,10 +68,20 @@ call `Haptics` themselves, and both would play.
 - `LibraryScanner`, `Upstream`, `CompanionPort`, `ImporterPort` — as before (reflection into upstream and the sibling Peanuts packages).
 - `Themes`, `ThemeStart`, `Backdrop`, `ThemePage`, `ThemeRing` — Settings › App › Look › Theme. `Themes` holds the chosen theme and puts its
   `PeanutsColors.*` style (src/peanuts/res/values/peanuts_themes.xml) on a theme; `ThemeStart` (a provider per process) does it for every activity
-  before its views, the Peanuts presentations call `Themes.apply` themselves. Banana's `bn_*` colours are theme colour lists in the overlay, so `Ui` and
-  `PUi` stay as they are. `Backdrop` draws the theme's background in `BananaBackgroundView` (three PEANUTS lines) as one field over both screens
+  before its views, the Peanuts presentations call `Themes.apply` themselves. Banana's `bn_*` colours are theme colour lists in the overlay, so the colours
+  need no code in `Ui` and `PUi`; their surfaces ask `ThemeParts` (below) with the same calls in both files, so the drift check above still holds
+  (its only new line is `Ui`'s import of `ThemeParts`, which `PUi` shares a package with). `Backdrop` draws the theme's background in `BananaBackgroundView` (four PEANUTS lines) as one field over both screens
   (`BackgroundFlow.place`); `ThemePage` is the page of cards (the bottom screen stays with it, `AppScreens`, and is made again in a chosen theme,
   `BottomScreen.restyle`); `ThemeRing` the round ring of a starting game (StartView). `peanuts/tests/test_themes.py`.
+- `ThemeParts`, `Glass`, `FocusGlide`, `Slide`, `GlassSwitch`, `Toasts`, `Spring` — a theme's components ([THEMES.md](../../../../../../../../peanuts/docs/THEMES.md), the
+  component contract). `ThemeParts` holds each theme's look (materials, corners, focus, press, motion) and is what the shared builders ask for every
+  surface: `Ui`, `PUi`, `Strip`, `PadFocus`, `Motion`, and the few pages that draw a card of their own (`GamePage`, `GameSheet`, `SettingsPage`,
+  `HomeDock`, `BottomPanel`); as built (every theme with the Glass switch off, and Custom with solid panels, standard corners and the frame) each
+  call returns the builder's own drawable. `Glass` makes the frost, gloss, rim and ring drawables and the slab that bends the background (a
+  RuntimeShader from Android 13) and draws it again only when it or the background moved; `FocusGlide` is the one gliding ring per window that `PadFocus.watch` hands the focus to; `Toasts` is every screen's short note
+  (Android's Toast, or a glass note); `Slide` the picked mark of a segmented choice and of Settings' sidebar that slides from choice to choice;
+  `GlassSwitch` the switch of the frosted and glass looks (named by its drawables); `Spring` the spring Motion and the ring move on. The platform widgets take `PeanutsParts.*`
+  (`src/peanuts/res/values/peanuts_parts.xml`), which `Themes.parts` puts on after the colours.
 - `GameArt`, `CustomTheme`, `Shade`, `GamePictures` — the Game art and Custom themes and a game's own pictures. `GameArt` hears the focused cover from
   `BottomScreen.focus` (else the game played last, `RecentGames.latest`) and gives `Backdrop` its blurred, dimmed picture; `CustomTheme` keeps Custom's
   picture or colour, ground, accent, dim and both-screens switch (its own preferences, `peanuts_custom`), and `Themes.colours` puts its ground and accent

@@ -95,7 +95,7 @@ LICENSE).
      (2026-11-17) Save sync (`dev.peanuts.sync`, `peanuts/docs/SAVE-SYNC.md`): a sync before every start, the upload when the game is stopped,
      a background sync when Home shows. A game start has no other common place: Home and frontends start `GameActivity` each themselves, and the two
      stops end the process each themselves.
-   - `android/app/src/main/java/dev/nxnative/android/Overlay.java` — (2026-11-17, SoC temperature) one `ITEMS` row (`soc`) and three lines in `tick()`: the flag, the `&& !soc` in the early return, and one call into `dev.peanuts.overlay.SocTemp.append(s)` (the line; `SocZones` reads `/sys/class/thermal`). Additive only. (2026-11-17, label / value table) two more `ITEMS` rows (`graph`, `driver`), `&& !dev.peanuts.overlay.Hud.extra(ctx)` in the early return, and `return dev.peanuts.overlay.Hud.table(...)` in place of `return s;` (Hud hands `s` back when the style is "classic").
+   - `android/app/src/main/java/dev/nxnative/android/Overlay.java` — (2026-11-17, SoC temperature) one `ITEMS` row (`soc`) and three lines in `tick()`: the flag, the `&& !soc` in the early return, and one call into `dev.peanuts.overlay.SocTemp.append(s)` (the line; `SocZones` reads `/sys/class/thermal`). Additive only. (2026-11-17, label / value table) two more `ITEMS` rows (`graph`, `driver`), `&& !dev.peanuts.overlay.Hud.extra(ctx)` in the early return, and `return dev.peanuts.overlay.Hud.table(...)` in place of `return s;` (Hud hands `s` back when the style is "classic"). (2026-12-03, the table's power row) one more `ITEMS` row (`power`).
    - `android/app/src/main/java/dev/nxnative/android/Overlay.java` — (2026-11-24, the pill) one `PEANUTS begin` / `end` block in `Block.draw`: for slot 1, `dev.peanuts.overlay.Hud.margins(...)` gives the margins as locals over the inset fields (the pill floats 6 dp off the edges with a round background, a centred block is centred, a left one has its side margin on the left).
    - `android/app/src/main/java/dev/nxnative/android/MainActivity.java` (`overlayItems()`), `SidePanel.java` (the Overlay section) — (2026-11-17) one line each right after `Overlay.rows(...)`: `dev.peanuts.overlay.HudSettings.rows(<ctx>, box);` (the Style and Preset choices).
    - Share build log (2026-11-18, `dev.peanuts.ui.BuildLogUi`): `MainActivity.java` Settings › Share log's listener is
@@ -112,7 +112,7 @@ LICENSE).
    - `android/app/src/main/java/dev/nxnative/android/GameActivity.java` — (2026-11-17) one line after `GpuDriver.env(...)`: `dev.peanuts.overlay.Hud.driver(...)` with the selected driver's label, else `Readiness.driverWord` of the system facts (null reads "System"), for the table's DRV row.
    - `android/app/src/main/java/dev/nxnative/android/GameActivity.java` — (2026-11-24, the pill) the build tag's two `Prefs.overlayItem(this, "tag")` reads (`onCreate`, `fpsTick`) are `dev.peanuts.overlay.Hud.tagOn(this)`, each marked.
    - `android/app/src/main/java/dev/nxnative/android/GameActivity.java` — (2026-11-24) two lines in `fpsTick()`: `&& !dev.peanuts.ui.GameScreen.hidesOverlay(this)` on the overlay's `on` (the overlay over the game hides while the second screen shows the stats page, Overlay › With bottom stats, on by default) and `dev.peanuts.ui.GameScreen.buildTag(tag.getText())` (the stats page names the build at its bottom right).
-   - `android/app/src/main/java/dev/nxnative/android/GameActivity.java` — (2026-11-24) one line in `onCreate` and one in `onDestroy` hand `dev.peanuts.ui.GameControls` its host (`peanutsControls()`, one `PEANUTS begin`/`end` block before `titleId()`: the same console mode and frame rate cap calls as `SidePanel`'s rows) for the stats page's pop-ups.
+   - `android/app/src/main/java/dev/nxnative/android/GameActivity.java` — (2026-11-24) one line in `onCreate` and one in `onDestroy` hand `dev.peanuts.ui.GameControls` its host (`peanutsControls()`, one `PEANUTS begin`/`end` block before `titleId()`: the same console mode and frame rate cap calls as `SidePanel`'s rows) for the stats page's pop-ups; (2026-12-04) the same block gives it frame generation: the FG pill's text from `Lsfg`'s settings, the images shown a second from `Native.fps` (the stats page's number while frame generation makes images, the game's own rate under it), and `Lsfg.rows` for the FG pop-up, so it has the side panel's frame generation rows. (2026-12-05) It also pauses and continues the game (`pause()` / `unpause()`, as the side panel's Pause and the Paused screen's tap) for the stats page's pause button.
    - `android/app/src/main/java/dev/nxnative/android/GameActivity.java` — (2026-11-29, pop-ups) one line in `fourFingerTap()`: the toast is `dev.peanuts.ui.Popups.info(this, ..., "second-screen")`, a pop-up over the game (`dev.peanuts.ui.Popups` and its queue `PopupQueue`; Settings › App › Pop-ups; `peanuts/tests/test_popups.py`).
    - `android/app/src/main/cpp/nxlaunch.c` — (2026-11-17, overlay graph in realtime) in `Java_dev_nxnative_android_Native_overlaySet`, one line before `nxhost_overlay_set`: `if (peanuts_ovl_block) peanuts_ovl_block(...)` (JNI entry points forwarded to `dm/peanuts`), with `#pragma weak peanuts_ovl_block` and its prototype beside the other weak host symbols. `android/host/CMakeLists.txt`: one line compiling `dm/peanuts/peanuts_graph.c`; `android/host/libnxhost.map`: one line exporting `peanuts_ovl_block` (the host exports only `nxhost_*` and `Java_*`). `dm/peanuts/peanuts.c`: `pn_graph_frame();` in `peanuts_tick`.
    - `android/app/src/main/java/dev/nxnative/android/MainActivity.java` — (2026-11-17, the GPU driver page) Settings' GPU driver row and the
@@ -135,9 +135,10 @@ LICENSE).
    - `android/app/src/main/java/dev/nxnative/android/BananaBackgroundView.java` — (2026-11-21, Peanuts cracked) one line at the start of `drawBanana`:
      `dev.peanuts.ui.Crack.draw(...)` draws the first 900 ms of a pop as the app's peanut cracking open (PeanutArt) in a Peanuts build while the system's
      animations are on; the burst stays upstream's otherwise, and so do the gone and grow-back phases.
-   - `android/app/src/main/java/dev/nxnative/android/BananaBackgroundView.java` — (2026-11-28, themes) three lines that hand the background to the
+   - `android/app/src/main/java/dev/nxnative/android/BananaBackgroundView.java` — (2026-11-28, themes) four lines that hand the background to the
      chosen theme (`dev.peanuts.ui.Backdrop`): the first line of `onDraw` (`Backdrop.draw`: the theme draws instead, Classic answers false), `running()`'s
-     `&& Backdrop.moves(this)` (a still theme draws no frames; reduced motion stops every moving one, Classic too) and the first line of `popAt`
+     `&& Backdrop.moves(this)` (a still theme draws no frames; reduced motion stops every moving one, Classic too), `doFrame`'s least time between
+     frames (`Backdrop.frameNs`: Lens, which drifts slowly, draws 30 frames a second) and the first line of `popAt`
      (`Backdrop.taps(this, x, y)`: only Classic's peanuts crack; Winter's tap shakes a puff of snow loose). `AndroidManifest.xml`: one marked block of three providers (`dev.peanuts.ui.ThemeStart`, per process:
      the launcher's, `:game`, `:readiness`) that put the theme on each activity before its views, and the `dev.peanuts.ui.ThemePage` activity line. The
      colours need no Java hook: `src/peanuts/res/color` and `color-night` turn Banana's 15 `bn_*` colours into theme colour lists, and the overlay's copy
@@ -152,8 +153,7 @@ LICENSE).
    - `android/app/src/main/java/dev/nxnative/android/MainActivity.java` — (2026-11-21, Home's first focus) `buildHome`'s header line (the rebrand's):
      `dev.peanuts.ui.Library.homeHeader` makes the build line plain text, so a controller's first focus is the first cover. Round 53.
    - `android/app/src/main/java/dev/nxnative/android/MainActivity.java` — (2026-11-26, Home's views, igawa6/peanuts-native#839) one line in `buildHome`'s
-     Peanuts block: `trailing.addView(dev.peanuts.ui.Library.headerTools(this))`, the library's Find, Sort, View and Build all before Screens off, FAQ and
-     Settings (`dev.peanuts.ui.HomeViews`; on a phone held upright they are the dock's, `HomeDock`).
+     Peanuts block: `trailing.addView(dev.peanuts.ui.Library.headerTools(this))`, the library's Find, Sort, View and Build all before FAQ and Settings (`dev.peanuts.ui.HomeViews`; on a phone held upright they are the dock's, `HomeDock`).
    - `android/app/src/main/java/dev/nxnative/android/SaveUi.java`, `SaveStore.java`, `MainActivity.java` (`gameTab`), `GameActivity.java` (`saveDir`) — (2026-11-23,
      saves for each user, #422) the Saves tab works on the save of the user picked on it: `UserSaves` (a Peanuts file in this package, as `ResScale`) draws
      the user cards above the rows and Copy to another user; SaveUi takes `UserSaves.save` for `Folders.save`, names the user in its dialogs and runs another
@@ -489,21 +489,38 @@ check and the upstream edit list are gone with it.
   prepares its shaders. 0.1.7 measured each run itself, from `last-exit.txt` to the process's end in Android's exit records; that is gone, and with it
   the file read and the binder calls. On the first look after an update from 0.1.7 the ledger so far counts as counted (`seenAtFirstLook`), so no hour
   counts twice. Tests `peanuts/tests/test_peanuts_cracked.py` (the rule on the JVM, the wiring).
-- 2026-11-24 (the overlay's pill): Overlay › Style is Table (the default), Pill or Classic. The pill (`Hud.pill`) is one line, plain: white values, grey units,
-  warm light icons (`IconSpan`, drawn in code) on its own background (`PillBg`: a dark peanut brown with a top sheen, a thin
-  rim in the shell's #D9A066 and a soft inner glow); yellow and red only mark a problem (the fps number in the frame time's colour, TEMP, BAT and RAM
-  by their levels), and the pill's bars on pace are light grey (`HistogramSpan(chars, true)`, the host's `pn_graph_plain` through `Bridge.graphPlain`; the table keeps green, igawa6 landing #538). Its histogram is 6 chars of the newest 20 frames (the
+- 2026-11-24 (the overlay's pill; its look since 2026-11-30, #1201, is the in-game menu's): Overlay › Style is Table (the default), Pill or Classic. The pill (`Hud.pill`)
+  is one line in `dev.peanuts.ingame.Look`'s colours: `TEXT` values, `QUIET` labels, the menu's two-tone icons (`IconSpan`, drawn in code; a yellow kernel), the
+  system sans, on the panel's grey with its hairline (`PillBg`, flat). The frame rate comes first, in a segment of its own (`ChipSpan`: "59 FPS", medium, on a
+  15 % tint of its colour, in that colour: `Look.YELLOW` while the game keeps its pace, `Look.BAD` orange and red when the frame time is slow); the segment makes
+  the line taller, so the pill's text has room. Yellow means on pace only: the pill's warnings (1% low, TEMP, BAT and RAM by their levels, `Hud.alert`) are orange
+  and red, and its bars are light grey on pace and orange when slow (`HistogramSpan(chars, true)`, the host's `pn_graph_plain` through `Bridge.graphPlain`; the table
+  keeps green, yellow and red, igawa6 landing #538). Its histogram is 6 chars of the newest 20 frames (the
   host splits the box into as many columns, `Bridge.graphBars` / `pn_graph_bars`; the table keeps 48). Its 100 % is 1.5 times the overlay's 8 sp (`PILL_BASE`; Table and Classic keep 8 sp). A pill wider than 75 % of the game's window is made
   smaller from the next tick (`Hud.fitTo`, from the width the view laid out against the GameActivity window's; a `[overlay] pill fit` log line when it changes):
-  no cut at the edge, room for the build tag. Everything is one size; the fps number is bold, and a thin line (`IconSpan.SEP`)
-  splits the frames' group (graph, 1%L) from the phone's (temperature, battery, RAM), whose values are a dimmer white. Presets (`HudSettings.pillItems`): Minimal the fps; Normal the
-  fps, the graph and the temperature; Full adds the throttle dot, 1%L, the battery and RAM; Custom the item switches (1%L with the graph). TEMP, BAT and RAM also show
+  no cut at the edge, room for the build tag. Everything is one size; items are set apart by room, not lines: an en space between items, an em space between the
+  frames' group (graph, 1% low) and the phone's (temperature, battery, RAM). The pill has no throttle dot: `Overlay.level()` reads red on a capped CPU clock,
+  not on heat, and the bottom screen stats page shows the throttle. Presets (`HudSettings.pillItems`): Minimal the FPS; Normal the FPS and the temperature; Full
+  adds the graph, 1% low, the battery and RAM; Custom the item switches (1% low with the graph). TEMP, BAT and RAM also show
   when they turn yellow or red (BAT and RAM only while their switch is on: `Overlay.tick` reads nothing else). Before the player picks one, the pill uses Normal and
   sits at the top centre; Table and Classic keep Full and the top right. Position has six places (`Hud.CORNERS` / `CORNER_IDS`, the host's `VKO_TOP_CENTER` and
   `VKO_BOTTOM_CENTER`; `pn_graph_corner` accepts 4 and 6, a bottom place is bit 2). The pill floats 6 dp off the edges with round ends, and a centred or left block
   takes the corner's side margin on the right side (`Hud.margins`, one hook in `Overlay.Block.draw`). Players who never picked a style keep the table (igawa6, landing #538: the pill is a choice, not the default). The build tag is off by default under the pill (`Hud.tagOn`,
   used by `GameActivity` in two marked lines; a player's own switch wins, and only the Full preset turns it on there).
   Tests: `t_android_ovl`, `t_peanuts_graph`, `dm/tools/tests/test_android_hud.py` (`test_pill`).
+- 2026-12-03 (the overlay's table in the pill's look): the table (`Hud.table`) now uses the pill's design: `PillBg` with 6 dp corners (`PillBg(radius)`; the
+  pill's round ends are `-1`), floating 6 dp off the edges, `QUIET` labels and `TEXT` values, orange and red only for a problem, the system sans with tabular
+  digits (no monospace). Each row is a `RowSpan` (icon, label at the left, value at the right, every row as wide as the widest); the FPS value is the rows' size in
+  medium (the graph under it and its place at the top lead the eye). The room above the first row's capitals and below the last row's baseline equals the room
+  at the sides (`RowSpan.edge`). Groups are set apart by 0.6 em, not lines: the frames (FPS, graph, 1% low, Frame, GPU, CPU clock), the phone (Temp, Power,
+  Battery, Game, RAM), and the driver's name as a centred grey caption with no label, which does not set the width and is shortened with an ellipsis. Icons from `IconSpan`, plus `POWER` (a bolt) and `GAME` (a gamepad). The graph has one bar a frame (the
+  newest 48), solid, `Look.YELLOW` on pace and orange when slow (`HistogramSpan(em, pad, cols)`, the host's `pn_graph_solid` through `Bridge.graphSolid`). No
+  throttle dot (as the pill); "CPU" reads "CPU clock" (it is the clock cap) and is never coloured, as a cap is not a fault. The 1% low (table and pill) turns
+  orange below 75 % of the target's rate and red at half (`FrameStats.lowLevel`), not at FPS's 115 %, as it is always below the average. The graph has 0.6 em
+  more room below it than above (the empty top is the spikes'), so it reads with the FPS. New item `power` ("Power draw (W)", the battery's current times its voltage, as the
+  bottom stats page; hidden when the current reads 0, e.g. on AC at a full battery). Presets (`HudSettings.tableItems`): Minimal FPS and graph; Normal adds 1% low,
+  Frame, Temp, Power and Battery; Full adds GPU, CPU clock, Game, RAM and Driver. A table taller than 90 % of the window is made smaller (`Hud.tableFitTo`).
+  Tests: `t_peanuts_graph`, `dm/tools/tests/test_android_hud.py` (`test_table`).
 - 2026-11-26 (Switch 1 only, owner): the 19 Switch 2 profiles (`dm/games/04*`) and the host gates only they used (`dkb_wide.c`, `mkw_wide.c`,
   `oot_wide.c`, `mtf_size.c`, `pkp_aspect.c`, their tests and `OBS_*` rows) are removed; `nxGames` (the default APK's games) is
   `peanuts/release-titles.txt` with Breath of the Wild first. `peanuts/scripts/dropped.py` lists them. Tests that read those profiles use Switch 1 profiles or

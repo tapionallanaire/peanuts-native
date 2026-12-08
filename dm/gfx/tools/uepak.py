@@ -624,8 +624,9 @@ def io_library_name(toc, i, names):
         if city64(n[len('ShaderArchive-'):].lower().encode('utf-16-le')).to_bytes(8, 'little') == h: return n
     return f'ShaderArchive-IoStore-{h.hex()}'
 
-def io_archive(toc, i, decode, chunk=None):
-    """An IoStore shader library (Unreal Engine 5: FIoStoreShaderCodeArchive) as a version 2 shader code archive with every shader decoded, the form the shader tools read.
+# PEANUTS begin: stream IoStore shader libraries to disk one group at a time instead of holding all decoded shaders and concatenating them in memory (~2.1 GB peak on FINAL FANTASY RESONANCE).
+def write_io_archive(dest, toc, i, decode, chunk=None):
+    """Stream an IoStore shader library (Unreal Engine 5: FIoStoreShaderCodeArchive) to seekable file dest as a version 2 shader code archive with every shader decoded; → shader count.
     The library chunk: u32 version (1), shader map hashes (20 bytes each), shader hashes (20 each), the shader groups' chunk IDs (12 each), shader map entries {u32 first index, u32 shader count},
     shader entries (u64: frequency in bits 0-3, group in 4-33, offset in the group's decoded bytes from bit 34), group entries {u32 first index, u32 shader count, u32 raw size, u32 stored size},
     shader indices (u32): each a u32 count and its elements. Each group is one ShaderCode chunk holding its shaders end to end, Oodle-compressed as a whole when its stored size is below its raw
@@ -640,24 +641,46 @@ def io_archive(toc, i, decode, chunk=None):
     groups = [r.take('<IIII') for _ in range(r.take('<I'))]
     idx = r.array('I', r.take('<I'))
     if r.o != len(r.b) or n != nsh or len(gids) != len(groups): raise ValueError(f'{toc.path}: shader library chunk {i} does not parse')
-    code = [None] * n
+    lengths, resolved = [-1] * n, []
     for g, (gid, (first, cnt, raw, stored)) in enumerate(zip(gids, groups)):
         owner = chunk(gid) if chunk else (toc, toc.index.get(gid))
         if not owner or owner[1] is None: raise ValueError(f'{toc.path}: shader group {g} ({gid.hex()}) is in no container under the RomFS')
+        if owner[0].encrypted and not owner[0].key: raise ValueError(f'{owner[0].path}: the container is encrypted and no key was given')
+        mine = sorted(((ents[s] >> 34, s) for s in idx[first:first + cnt]))
+        spans = []
+        for (at, s), (nxt, _) in zip(mine, mine[1:] + [(raw, None)]):
+            if (ents[s] >> 4) & 0x3FFFFFFF != g: raise ValueError(f'{toc.path}: shader {s} is listed in group {g} but names another')
+            if at > raw or nxt > raw or at > nxt: raise ValueError(f'{toc.path}: shader {s} in group {g} has range {at}..{nxt} outside {raw}')
+            lengths[s] = nxt - at
+            spans.append((at, nxt, s))
+        resolved.append((g, owner, raw, stored, spans))
+    if any(l < 0 for l in lengths): raise ValueError(f'{toc.path}: {sum(l < 0 for l in lengths)} shaders in no group')
+    out, offsets, off = bytearray(struct.pack('<II', ARCHIVE_VERSION, len(maph) // 20) + maph + struct.pack('<I', n) + shh + struct.pack('<I', len(maps))), [0] * n, 0
+    for a, c in maps: out += struct.pack('<IIII', a, c, 0, 0)
+    out += struct.pack('<I', n)
+    for s, (e, l) in enumerate(zip(ents, lengths)):
+        offsets[s] = off
+        out += struct.pack('<QIIB', off, l, l, e & 0xF)
+        off += l
+    out += struct.pack('<I', 0) + struct.pack(f'<I{len(idx)}I', len(idx), *idx)
+    dest.write(out)
+    code_base = dest.tell()
+    pos = code_base
+    for g, owner, raw, stored, spans in resolved:
         d = owner[0].read(owner[1], decode)
         if len(d) != stored: raise ValueError(f'{toc.path}: shader group {g} is {len(d)} bytes, its entry says {stored}')
         if stored < raw: d = decode(d, raw)
-        mine = sorted(((ents[s] >> 34, s) for s in idx[first:first + cnt]))
-        for (at, s), (nxt, _) in zip(mine, mine[1:] + [(raw, None)]):
-            if (ents[s] >> 4) & 0x3FFFFFFF != g: raise ValueError(f'{toc.path}: shader {s} is listed in group {g} but names another')
-            code[s] = d[at:nxt]
-    if any(c is None for c in code): raise ValueError(f'{toc.path}: {sum(c is None for c in code)} shaders in no group')
-    out, off = bytearray(struct.pack('<II', ARCHIVE_VERSION, len(maph) // 20) + maph + struct.pack('<I', n) + shh + struct.pack('<I', len(maps))), 0
-    for a, c in maps: out += struct.pack('<IIII', a, c, 0, 0)
-    out += struct.pack('<I', n)
-    for e, c in zip(ents, code): out += struct.pack('<QIIB', off, len(c), len(c), e & 0xF); off += len(c)
-    out += struct.pack('<I', 0) + struct.pack(f'<I{len(idx)}I', len(idx), *idx)
-    return bytes(out) + b''.join(code)
+        if len(d) < raw: raise ValueError(f'{toc.path}: shader group {g} decoded to {len(d)} bytes, its entry says {raw}')
+        for at, nxt, s in spans:
+            target = code_base + offsets[s]
+            if pos != target:
+                dest.seek(target)
+                pos = target
+            chunk_bytes = d[at:nxt]
+            dest.write(chunk_bytes)
+            pos += len(chunk_bytes)
+    return n
+# PEANUTS end
 
 def mount_order(path):
     """A container's place in the mount stack: the game's container first, then the numbered patch chunks in order. A chunk ID that two containers both have resolves to the later container, as in
@@ -779,9 +802,12 @@ def job(romfs, main_nso, work, decode=None, pak_decode=None):   # PEANUTS: pak_d
         for i in t.of_type(IO_SHADER_LIBRARY):
             if t.ids[i] in seen: continue   # a library the patch container replaces: its chunk ID is the same, and its tables are the current ones
             seen.add(t.ids[i])
-            name = io_library_name(t, i, names) + '.ushaderbytecode'; b = io_archive(t, i, decode, chunk.get)
-            open(os.path.join(work, 'archives', name), 'wb').write(b)
-            listing.append(dict(name=name, pak=os.path.relpath(t.path, romfs), path=f'chunk {t.ids[i].hex()}', shaders=len(archive(b)['shaders']), compressed=0, compression='IoStore, decoded'))
+            # PEANUTS begin: stream decoded IoStore archives directly to disk instead of holding the full archive in memory and re-parsing it for the count.
+            name = io_library_name(t, i, names) + '.ushaderbytecode'
+            with open(os.path.join(work, 'archives', name), 'wb') as f:
+                n = write_io_archive(f, t, i, decode, chunk.get)
+            listing.append(dict(name=name, pak=os.path.relpath(t.path, romfs), path=f'chunk {t.ids[i].hex()}', shaders=n, compressed=0, compression='IoStore, decoded'))
+            # PEANUTS end
     for pak in unreal_paks(romfs, inline=False, mains=[main_nso]):
         p = Pak(pak, keys(pak))
         for path in sorted(x for x in p.files if x.endswith('.ushaderbytecode')):
@@ -824,8 +850,13 @@ def finish(work, out):
         source = os.path.join(work, 'archives', x['name'])
         tmp = os.path.join(out, x['name'] + '.partial')
         if x.get('compression') in ('LZ4', 'IoStore, decoded'):
-            import shutil
-            shutil.copyfile(source, tmp)
+            try:
+                try: os.unlink(tmp)
+                except FileNotFoundError: pass
+                os.link(source, tmp)
+            except OSError:
+                import shutil
+                shutil.copyfile(source, tmp)
         else:
             with open(source, 'rb') as f: src = f.read()
             a = archive(src, x['name'])
