@@ -46,6 +46,7 @@ final class DriverFetch {
         {"Balemuni/Balemunis-Aurora", "Balemuni Turnip"},   // PEANUTS: Android driver releases
         {"JimVulkan/mali-panvk", "PanVK for Mali"},   // PEANUTS: Android driver releases
         {"faux123/panvk-faux123-driver-rp4pro", "PanVK faux123"},   // PEANUTS: PanVK with placed memory maps (#262)
+        {"FristOneRR/FristOneRR-Panvk-Driver", "FristOneRR PanVK"},   // PEANUTS: PanVK for Mali Bifrost/Valhall (kbase + dma-buf export)
     };
 
     private static final long MAX_ZIP = 512L << 20;

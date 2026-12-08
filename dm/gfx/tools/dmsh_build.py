@@ -482,7 +482,8 @@ def vertex_ab(key, code, ctl):
     # Level-5: B reads c[1] at offsets 0..c1_size-4. That bank is between A and B, not the (zero-padded) tail after B.
     interior = (not legacy and c1_size > 0 and a_sph + a_len <= c1_off and not c1_off & 0xff
                 and b_head == (c1_off + c1_size + 255) & ~255 and not any(code[c1_off + c1_size:b_head]) and not any(code[b_sph + b_len:]))
-    if a_sph != 0x30 or not (legacy or interior) or bw0 & 0x1f != 1 or (bw0 >> 10) & 0xf != 1 or (a_len - 0x50) % 32 or (b_len - 0x50) % 32 or b_sph + b_len > len(code):
+    gap = not legacy and not interior and b_sph >= a_sph + a_len
+    if a_sph != 0x30 or not (legacy or interior or gap) or bw0 & 0x1f != 1 or (bw0 >> 10) & 0xf != 1 or (a_len - 0x50) % 32 or (b_len - 0x50) % 32 or b_sph + b_len > len(code):
         sys.exit(f'[RED] {key}: vertex shader of shader type 0 without a VertexB part in the expected place (control +0x748 {a_sph:#x} {a_len:#x} {b_sph:#x} {b_len:#x})')
     sa, sb = list(struct.unpack_from('<20I', code, a_sph)), list(struct.unpack_from('<20I', code, b_sph))
     sph = [sb[0] | sa[0] & ~(0xf << 10)] + [max(sa[i] & 0xffffff, sb[i] & 0xffffff) | sb[i] & ~0xffffff for i in (1, 2, 3)] + [sb[4]] + [sa[i] | sb[i] for i in range(5, 20)]
@@ -492,7 +493,7 @@ def vertex_ab(key, code, ctl):
         ins = struct.unpack_from('<Q', a, o)[0]
         if ins >> 52 == 0xe30 and ins & 0x1f == 0xf:   # EXIT with CC T (any predicate) → BRA to part B, keeping the predicate and CC bits; the offset counts from the next instruction
             struct.pack_into('<Q', a, o, 0xe24 << 52 | ((len(a) - (o + 8)) & 0xffffff) << 20 | ins & 0xfffff)
-    return code[:0x30] + struct.pack('<20I', *sph) + bytes(a) + b, code[c1_off:b_head] if interior else code[b_sph + b_len:]
+    return code[:0x30] + struct.pack('<20I', *sph) + bytes(a) + b, code[c1_off:b_head] if interior else code[a_sph + a_len:b_sph] + code[b_sph + b_len:] if gap else code[b_sph + b_len:]
 
 def early_fragment_tests(ctl, code):
     """Early fragment tests: control +0x718 of a pixel shader (the NVN driver's control accessor reads that byte beside the other fragment flags at +0x719..+0x71d, the same accessor in

@@ -708,6 +708,19 @@ int main(void) {
                 if ((x[i] & 0xffff) == 366 && nd < 2) for (size_t j = 5; j < qo && (x[j] >> 16); j += x[j] >> 16) if ((x[j] & 0xffff) == 43 && x[j + 2] == x[i + 5]) dirs[nd++] = x[j + 3];
             CHECK(nd == 2 && dirs[0] == 0 && dirs[1] == 1, "BFLY 1 is the horizontal swap, BFLY 2 the vertical (%u %u)", dirs[0], dirs[1]);
             if (val) CHECK(validate(x, qo, "quad shuffles"), "valid SPIR-V");
+            // On 16-lane Mali GPUs, vka_spv_quad_shfl runs before vka_spv_subgroup_single so 2x2 quad ops stay hardware quad instructions while wider subgroup ops become 1-lane
+            size_t qsn = 0; int qchg = 0; char qerr[256] = "";
+            uint32_t *qs = vka_spv_subgroup_single(x, qo, &qsn, &qchg, qerr, sizeof qerr);
+            CHECK(qs && qchg, "quad shuffles followed by subgroup single: %s", qerr);
+            if (qs) {
+                CHECK(count_op(qs, qsn, 366) == 2 && count_op(qs, qsn, 365) == 1, "subgroup single preserves OpGroupNonUniformQuadSwap and OpGroupNonUniformQuadBroadcast");
+                int has_quad_cap = 0;
+                for (size_t i = 5; i < qsn && (qs[i] >> 16); i += qs[i] >> 16)
+                    if ((qs[i] & 0xffff) == 17 && qs[i + 1] == 68) has_quad_cap = 1;
+                CHECK(has_quad_cap, "subgroup single preserves GroupNonUniformQuad capability");
+                if (val) CHECK(validate(qs, qsn, "quad shuffles then subgroup single"), "valid SPIR-V after quad + subgroup single");
+                free(qs);
+            }
             free(x);
         }
         CHECK(!vka_spv_quad_shfl(tab_frag, sizeof tab_frag / 4, &qo, &sites, err, sizeof err) && !err[0] && !sites, "a module without shuffles is left alone, with no error");

@@ -19,6 +19,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include "vka_zshare.h"
+#include "vka_msaa.h"   // PEANUTS: unsupported MSAA sample count fallback (Mali lacks 2x MSAA)
 #include "vka_gml.h"
 #include "vka_texlimit.h"
 #include "vka_lowram.h"
@@ -696,8 +697,22 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     if (g_rswant) { im->w = vkrs_dim(im->w, vka_rs_q); im->h = vkrs_dim(im->h, vka_rs_q); im->rsc = 1; zs = 0; fl &= ~(VkImageCreateFlags)VK_IMAGE_CREATE_ALIAS_BIT; }   // PEANUTS: a scaled render target (vka_resscale.inc): its format list above is the texture's own size's, so it shares as before
     VkImageType it = is3d ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
     VkImageFormatProperties ip;
-    for (int k = 0; k < 3 && vk.vkGetPhysicalDeviceImageFormatProperties(V.pd, f->vk, it, VK_IMAGE_TILING_OPTIMAL, u, fl, &ip); k++)
+    int ip_ok = 0;
+    for (int k = 0; k < 3; k++) {
+        if (!vk.vkGetPhysicalDeviceImageFormatProperties(V.pd, f->vk, it, VK_IMAGE_TILING_OPTIMAL, u, fl, &ip)) { ip_ok = 1; break; }
         u &= k == 0 ? ~(VkImageUsageFlags)VK_IMAGE_USAGE_STORAGE_BIT : ~(VkImageUsageFlags)(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+    }
+    // PEANUTS: promote or fall back unsupported MSAA sample counts (e.g. Mali Valhall/Bifrost lack 2x MSAA -> 4x)
+    if (ip_ok && im->samples > 1 && !(ip.sampleCounts & im->samples)) {
+        uint32_t adj = vka_pick_samples(im->samples, ip.sampleCounts);
+        if (adj != im->samples) {
+            static _Atomic int nms;
+            if (atomic_fetch_add(&nms, 1) < 16)
+                VLOG("texture serial %llu %ux%u format %#x (VkFormat %d): %ux MSAA unsupported (supported %#x): using %ux",
+                     (unsigned long long)t->serial, im->w, im->h, d->format, f->vk, im->samples, (unsigned)ip.sampleCounts, adj);
+            im->samples = adj;
+        }
+    }
     im->usage = u; im->cflags = fl; im->nvf = (uint32_t)nfl; memcpy(im->vf, fls, sizeof im->vf);   // (fls: 2 + VKFL_MAX entries, as vf)
     VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .pNext = nfl ? &fli : NULL, .flags = fl, .imageType = it, .format = f->vk, .extent = {im->w, im->h, im->depth}, .mipLevels = im->levels,
         .arrayLayers = im->layers, .samples = (VkSampleCountFlagBits)im->samples, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = u, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};

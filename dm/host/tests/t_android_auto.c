@@ -73,6 +73,18 @@ int main(void) {
     CHECK(!strcmp(b0, "[auto] DM_VK_PUSH_DESC=0 because driver_id=8 (?), driver version before 512.800, the profile's push_desc_qcom_old off"), "push_desc line: %s", b0);
     // PEANUTS end
 
+    // PEANUTS begin: PanVK (driver_id = 20): Mesa submit-thread / quad-op / partial-push rules only, no Qualcomm-only or Turnip-only workarounds
+    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_PANVK, .mesh_ext = 1, .vin_dyn_ext = 1, .prof_one_lane = 1, .prof_prepass_cut = 1, .prof_push_desc_off = 1}, r, 16);
+    CHECK((v = val(r, n, "DM_VK_PRESENT_GATE_WAIT")) && !strcmp(v, "30"), "PanVK: 30 ms present gate wait");
+    CHECK((v = val(r, n, "DM_VK_FSR3_WAVE")) && !strcmp(v, "1"), "PanVK: FSR 3.1 quad shuffles");
+    CHECK((v = val(r, n, "DM_VK_QUAD_SHFL")) && !strcmp(v, "1"), "PanVK: quad shuffles as quad operations");
+    CHECK((v = val(r, n, "DM_VK_CS_WARM")) && !strcmp(v, "1"), "PanVK: compute warm-up");
+    CHECK((v = val(r, n, "DM_VK_PUSH_DELTA")) && !strcmp(v, "1"), "PanVK: partial pushes");
+    CHECK(!val(r, n, "DM_VK_PSO_SLOTS") && !val(r, n, "DM_VK_ZSHARE_MAX_MB") && !val(r, n, "DM_VK_SUBGROUP_GS") && !val(r, n, "DM_VK_SHUFFLE_LDS"),
+          "PanVK: no Turnip-only rule");
+    CHECK(!val(r, n, "DM_VK_MESH") && !val(r, n, "DM_VK_GS_FILL") && !val(r, n, "DM_VK_ONE_LANE") && !val(r, n, "DM_VK_OQ_SPLIT_PASS") && !val(r, n, "DM_VK_PREWARM") && !val(r, n, "DM_VK_DYN_FILTER") && !val(r, n, "DM_VK_IMG_DECL") && !val(r, n, "DM_VK_PUSH_DESC"),
+          "PanVK: no Qualcomm rule");
+    CHECK(n == 5, "PanVK: 5 rules, got %d", n);
     // PEANUTS begin: which driver versions are "Qualcomm before 512.800" (vka_qcom_old, V.qcom_old in vka_dev.c): driverID 8 and 512.x below 512.800 only
     CHECK(vka_qcom_old(VKA_DRV_QCOM, 0x802a4000u), "512.676.0 (AYN Thor, Adreno 740) is old");
     CHECK(vka_qcom_old(VKA_DRV_QCOM, 512u << 22 | 676u << 12 | 53u), "512.676.53 is old");
@@ -106,6 +118,9 @@ int main(void) {
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .qcom_old = 1, .memu = 1}, r, 16);
     vka_auto_line(b, sizeof b, &r[0], VKA_DRV_QCOM, "");
     CHECK(!strcmp(b, "[auto] DM_VK_PREWARM=0 because driver_id=8 (?), driver version before 512.800"), "line with a reason, no name: %s", b);
+    n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_PANVK}, r, 16);
+    vka_auto_line(b, sizeof b, &r[0], VKA_DRV_PANVK, "panvk");
+    CHECK(!strcmp(b, "[auto] DM_VK_PRESENT_GATE_WAIT=30 because driver_id=20 (panvk)"), "PanVK line: %s", b);
 
     printf("t_android_auto: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;

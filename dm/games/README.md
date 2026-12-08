@@ -295,6 +295,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [The Legend of Heroes: Trails beyond the Horizon](01007B102141A000/README.md) | `01007B102141A000` | 1.0.6 (update over base 1.0.0; bring-up) | 20.5.21 | Nihon Falcom | NVN <!-- PEANUTS --> |
 | [The Legend of Heroes: Trails through Daybreak](010040C01D248000/README.md) | `010040C01D248000` | 1.0.1 (update over base 1.0.0; bring-up) | 15.3.2 | Nihon Falcom | NVN <!-- PEANUTS --> |
 | [The Legend of Heroes: Trails through Daybreak II](0100F6701FED4000/README.md) | `0100F6701FED4000` | 1.0.0 (base; bring-up) | 17.5.6 | Nihon Falcom | NVN <!-- PEANUTS --> |
+| [Borderlands: Game of the Year Edition](010064800F66A000/README.md) | `010064800F66A000` | 1.0.0 (base) | 9.3.0 | Unreal Engine 3 | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [The Legend of Zelda: Breath of the Wild](01007EF00011E000/README.md) | `01007EF00011E000` | 1.9.0 | 20.5.22 | Nintendo EPD (sead / agl / gsys / ksys, Havok) | NVN |
 | [The Legend of Zelda: Echoes of Wisdom](01008CF01BAAC000/README.md) | `01008CF01BAAC000` | 1.1.0 | 20.5.1 | NintendoWare (G3d / Ui2d / Vfx) | NVN |
 | [The Legend of Zelda: Link's Awakening](01006BB00C6F0000/README.md) | `01006BB00C6F0000` | 1.1.0 | 8.2.0 | Grezzo's engine on NintendoWare | NVN |

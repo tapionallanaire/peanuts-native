@@ -1,0 +1,37 @@
+# Game profile of Borderlands: Game of the Year Edition (Switch, v0 = 1.0.0).
+# Gearbox / Blind Squirrel Unreal Engine 3 on NVN, SDK 9.
+
+# ---- Identity ----
+title_id	010064800F66A000
+program_id	010064800F66A000
+
+# ---- App ----
+name	Borderlands: Game of the Year Edition
+ipa	BorderlandsGOTY.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v0	1.0.0	main=10419d31af5cee2a7d2e47c2ba0667c6	sdk=230994acc1eb0f13878dd155361beff3
+package	v0
+shader_versions	v0
+
+# ---- Files ----
+modules	main sdk
+romfs_marker	WillowGame/CookedSwitch/GlobalShaderCache-PC-NVN-SM5.bin
+zip_store	.afc:.bik:.bin:.tfc:.upk:.usm:.xxx
+
+# ---- Memory ----
+mem_reserve	0x100000000
+mem_alias	0x10000000
+mem_stack	0x10000000
+sys_resource	0x0
+app_pool	0xCD500000
+mem_used	0x6000000
+
+# ---- Shader split ----
+shader_groups	/WillowGame/=willowgame
+shader_note	Borderlands: Game of the Year Edition shaders (Unreal Engine 3)
+shader_key_skip	0x770+0x78
+
+# ---- Frame rate ----
+present_interval	display
