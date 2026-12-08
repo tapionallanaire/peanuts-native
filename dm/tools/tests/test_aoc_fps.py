@@ -2,8 +2,7 @@
 
 Optional dependency: unicorn. On macOS its JIT needs execution outside the sandbox.
 """
-# PEANUTS: the measured update steps of Age of Calamity's frame step (dm/games/01002B00111A2000/patches.py)
-import importlib.util
+# PEANUTS: the measured update steps of Age of Calamity's frame step (dm/games/01002B00111A2000/patches.tsv)
 from pathlib import Path
 import struct
 import sys
@@ -17,8 +16,9 @@ try:
 except ImportError:
     uc = arm = None
 
-spec = importlib.util.spec_from_file_location('aoc_patches', Path(__file__).resolve().parents[2] / 'games/01002B00111A2000/patches.py')
-patch = importlib.util.module_from_spec(spec); spec.loader.exec_module(patch)
+import nso_match   # noqa: E402
+# the frame step of 1.3.0's main, from the profile's step rows (as patch_nso.py takes it)
+FRAME_STEP = nso_match.read_patch_table(str(Path(__file__).resolve().parents[2] / 'games/01002B00111A2000/patches.tsv'))['FRAME_STEP']['c3cf52bf2b05d7310884971b50bcccb8']
 
 FREQ = 19200000          # the Switch's system tick
 TASK_SITE, TASK_END = 0x166dab4, 0x166dab8
@@ -54,7 +54,7 @@ class FrameStep(unittest.TestCase):
         self.puts = set()
         ctx = types.SimpleNamespace(here=lambda: self.cursor, emit=self.emit, site=lambda off, orig: None,
                                     put=self.put, state=self.state - self.base)
-        patch.frame_step(ctx)
+        FRAME_STEP(ctx)
         self.u.mem_write(self.base + DEVICE_PTR, struct.pack('<Q', self.device))
         self.u.mem_write(self.base + NTSC, struct.pack('<f', 59.94))
         self.u.reg_write(arm.UC_ARM64_REG_SP, self.stack + 0x8000)

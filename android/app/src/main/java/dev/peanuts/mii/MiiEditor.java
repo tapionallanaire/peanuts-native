@@ -432,10 +432,10 @@ public final class MiiEditor extends Activity {
     private boolean changed() { return !java.util.Arrays.equals(original, MiiStore.charInfo(m)) || index < 0; }
 
     private void done() {
-        if (index < 0 && all.size() >= MiiStore.MAX_MIIS) { Toast.makeText(this, "There are already " + MiiStore.MAX_MIIS + " Miis. Delete one first.", Toast.LENGTH_LONG).show(); return; }
+        if (index < 0 && all.size() >= MiiStore.MAX_MIIS) { dev.peanuts.ui.Toasts.makeText(this, "There are already " + MiiStore.MAX_MIIS + " Miis. Delete one first.", Toast.LENGTH_LONG).show(); return; }
         if (index >= 0) all.set(index, m); else all.add(m);
         try { MiiStore.save(getFilesDir(), all); }
-        catch (IOException e) { Toast.makeText(this, "The Mii was not saved: the app could not write its files. Try again.", Toast.LENGTH_LONG).show(); return; }
+        catch (IOException e) { dev.peanuts.ui.Toasts.makeText(this, "The Mii was not saved: the app could not write its files. Try again.", Toast.LENGTH_LONG).show(); return; }
         Feel.done(this);
         if (index < 0) dev.peanuts.ui.Cracked.mii(this);   // Peanuts cracked: the first Mii of the player's own
         if (index >= 0) dev.peanuts.users.UserImages.miiChanged(this, MiiStore.hex(m.createId));   // a user whose picture it is gets the new face, in games too

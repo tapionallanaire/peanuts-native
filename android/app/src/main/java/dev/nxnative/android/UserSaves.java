@@ -16,6 +16,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import dev.peanuts.ui.Toasts;
+
 import java.io.File;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
@@ -376,7 +378,7 @@ public final class UserSaves {   // public: Settings › Users lists a user's sa
                     return;
                 }
                 SaveStore.Restored x = (SaveStore.Restored) r;
-                Toast.makeText(a, "Copied to " + dst.name + ": " + x.now.files + " files (" + SaveStore.size(x.now.bytes) + ")"
+                Toasts.makeText(a, "Copied to " + dst.name + ": " + x.now.files + " files (" + SaveStore.size(x.now.bytes) + ")"
                         + (x.before != null ? "; their old save is in Restore saves" : ""), Toast.LENGTH_LONG).show();
             });
         });

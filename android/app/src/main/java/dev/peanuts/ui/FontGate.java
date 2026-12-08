@@ -14,18 +14,32 @@ import dev.peanuts.build.GameEnv;
 final class FontGate {
     private FontGate() {}
 
-    /** Titles that crashed at boot with the fallback font (reports and README notes); other games run without firmware fonts and are never held back */
-    private static final String[] NEED_FONTS = {"01008CF01BAAC000", "01006B601380E000"};
+    /**
+     * Whether the game stops at boot with the fallback font: its profile's needs_firmware_fonts 1 (game.tsv, upstream's Profile.firmwareFonts, read by reflection
+     * as dev.peanuts.local.LdnGames reads Profile.localPlay). Other games run without firmware fonts and are never held back. The JVM test puts its own table here
+     */
+    static java.util.function.Predicate<String> profile = FontGate::firmwareFontsOf;
+
+    private static boolean firmwareFontsOf(String titleId) {
+        try {
+            java.lang.reflect.Method m = Class.forName("dev.nxnative.android.Profile").getDeclaredMethod("of", String.class);
+            m.setAccessible(true);
+            Object p = m.invoke(null, titleId);
+            if (p == null) return false;
+            java.lang.reflect.Field f = p.getClass().getDeclaredField("firmwareFonts");
+            f.setAccessible(true);
+            return f.getBoolean(p);
+        } catch (Throwable t) { return false; }
+    }
 
     static boolean needs(String titleId) {
-        if (titleId != null) for (String t : NEED_FONTS) if (t.equalsIgnoreCase(titleId)) return true;
-        return false;
+        return titleId != null && profile.test(titleId.toUpperCase(java.util.Locale.ROOT));
     }
 
     /** Brings the game's env up to date for a start and says why the game should not start as it is, null when it can (the control interface's Play reports the sentence) */
     static String refusal(Activity a, String titleId, String name) {
         if (PeanutsPrefs.hasFonts(a)) { GameEnv.ensureFonts(a, titleId); return null; }
-        GameEnv.ensureDefaults(a, titleId);   // without the fonts too: a line retired from the game's env is out before this start (ensureFonts does it above)
+        GameEnv.ensureDefaults(a, titleId);   // without the fonts too: the game's default lines (the Miis) before this start (ensureFonts does it above)
         return needs(titleId) ? name + " stops at startup with Android's fonts. Add your firmware first (Settings › Console › Firmware), then play." : null;
     }
 

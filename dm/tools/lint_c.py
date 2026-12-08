@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # C and Objective-C lint of dm/host and dm/gfx, as CI runs it (.github/workflows/lint-c.yml). Two commands:
 #   compdb  writes the compile database dm/host/gen/compile_commands.json from dry runs of the Makefiles (make -n -B): the host (dm/host), the texture tests (dm/gfx/tex/tests),
-#           every graphics test (dm/gfx/tests), the host tests (dm/host/tests) and the Metal sample (dm/gfx/metal), all for one profile (--game, default GAME or Super Mario Bros. Wonder).
+#           every graphics test (dm/gfx/tests), the host tests (dm/host/tests) and the Metal sample (dm/gfx/metal), all for one profile (--game, default GAME, else the GAME of .github/workflows/lint-c.yml's env, the profile CI parses with).
 #           A source compiled by several of them keeps the first command (the host's). Third-party sources (dm/third_party) are left out.
 #   tidy    runs clang-tidy (the checks in .clang-tidy) on every source of the database and counts its findings per file and check, without line numbers, so that moving code does not
 #           change them. The counts are a ratchet, as dm/tools/lint_python.py's: more findings than dm/tools/lint_c_baseline.tsv lists for a file and check fail (a new one), and so
@@ -26,7 +26,13 @@ WORKFLOW = '.github/workflows/lint-c.yml'
 LINT_DIRS = ('dm/host', 'dm/gfx')
 SKIP = ('dm/third_party/', 'dm/host/gen/', 'dm/gfx/nvn/include/')   # third-party code, generated headers, the NVN API header
 SOURCES = ('.c', '.m', '.mm', '.cpp')
-DEFAULT_GAME = '010015100B514000'
+
+def default_game(text=None):
+    # the profile CI parses the sources with: the GAME of lint-c.yml's env (the baseline was made with it), so a local compdb matches CI's without naming a game here
+    if text is None: text = (REPO / WORKFLOW).read_text(encoding='utf-8')
+    m = re.search(r'^\s+GAME: ([0-9A-Fa-f]{16})\b', text, re.M)
+    if not m: sys.exit(f'{WORKFLOW}: no GAME in its env: pass --game ID or set GAME')
+    return m.group(1)
 
 def llvm_tool(name):
     if os.environ.get('LLVM'):
@@ -235,7 +241,7 @@ def tidy(args):
 def main():
     ap = argparse.ArgumentParser(description='C and Objective-C lint of dm/host and dm/gfx (clang-tidy with a ratchet baseline)')
     sub = ap.add_subparsers(dest='cmd', required=True)
-    p = sub.add_parser('compdb'); p.add_argument('--game', default=os.environ.get('GAME') or DEFAULT_GAME)
+    p = sub.add_parser('compdb'); p.add_argument('--game', default=os.environ.get('GAME') or None)
     p = sub.add_parser('tidy')
     g = p.add_mutually_exclusive_group()
     g.add_argument('--update', action='store_true', help='shrink the baseline to the findings the code still has')
@@ -244,7 +250,7 @@ def main():
     p.add_argument('--report'); p.add_argument('-j', '--jobs', type=int, default=os.cpu_count())
     p.add_argument('files', nargs='*')
     a = ap.parse_args()
-    if a.cmd == 'compdb': compdb(a.game); return 0
+    if a.cmd == 'compdb': compdb(a.game or default_game()); return 0
     return tidy(a)
 
 if __name__ == '__main__':

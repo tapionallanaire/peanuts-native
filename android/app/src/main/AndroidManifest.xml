@@ -52,6 +52,7 @@
         <activity android:name="dev.peanuts.CatalogActivity" android:label="Dual-screen companions" android:exported="false" android:theme="@style/Theme.Banana" />   <!-- PEANUTS: the companion catalog (Settings › Library › Companions) -->
         <activity android:name="dev.peanuts.ui.ThemePage" android:label="Theme" android:exported="false" android:theme="@style/Theme.Banana" />   <!-- PEANUTS: Settings › App › Look › Theme (dev.peanuts.ui.ThemePage) -->
         <activity android:name="dev.peanuts.ui.UpdatePage" android:label="Update" android:exported="false" android:launchMode="singleTop" android:theme="@style/Theme.Banana" />   <!-- PEANUTS: the app's update (dev.peanuts.ui.UpdatePage) -->
+        <activity android:name="dev.peanuts.ui.GameCatalogPage" android:label="Game" android:exported="false" android:theme="@style/Theme.Banana" />   <!-- a game of Settings › About › Games (dev.peanuts.ui.GameCatalogPage) -->
         <activity android:name="dev.peanuts.ui.DriverActivity" android:label="GPU driver" android:exported="false" android:theme="@style/Theme.Banana" />   <!-- PEANUTS: Settings › GPU driver (dev.peanuts.ui.DriverActivity) -->
         <activity android:name="dev.peanuts.ui.ClearDataPage" android:label="Peanuts Native storage" android:exported="false" android:theme="@style/Theme.Banana" android:excludeFromRecents="true" />   <!-- Settings › Apps › Peanuts Native › Storage › Manage space -->
         <!-- PEANUTS: the adb control interface's one door (peanuts/docs/CONTROL.md). Exported, and guarded by android.permission.DUMP: Android checks it against
@@ -110,6 +111,41 @@
                 <data android:host="*" />
                 <data android:mimeType="*/*" />
                 <data android:pathPattern=".*\\.nup" />
+            </intent-filter>
+        </activity-alias>
+        <!-- PEANUTS: Add mod: a mod's zip another app opens ("Open with") or shares, as "Add mod" (dev.peanuts.mods.ModShareActivity). A RAR or a 7z is taken
+             too, to say how to add it; any other file is refused with what to do -->
+        <activity
+            android:name="dev.peanuts.mods.ModShareActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Banana.Share"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <activity-alias
+            android:name="${applicationId}.AddMod"
+            android:targetActivity="dev.peanuts.mods.ModShareActivity"
+            android:label="Add mod"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-rar-compressed" />
+                <data android:mimeType="application/vnd.rar" />
+                <data android:mimeType="application/x-7z-compressed" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-rar-compressed" />
+                <data android:mimeType="application/vnd.rar" />
+                <data android:mimeType="application/x-7z-compressed" />
             </intent-filter>
         </activity-alias>
         <!-- The game runs in a process of its own: the host starts once per process and ends it when it stops, the launcher stays. sensorLandscape is for a phone: GameActivity.fitOrientation drops the request on a large screen (GameOrientation), where it would letterbox the window -->

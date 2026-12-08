@@ -56,16 +56,10 @@ class Wiring(unittest.TestCase):
         self.assertIn('Bridge.graphBars(bars)', (OV / 'HistogramSpan.java').read_text())
         self.assertIn('Java_dev_peanuts_Bridge_graphBars', (REPO / 'dm' / 'peanuts' / 'peanuts_graph.c').read_text())
         self.assertIn('PILL_BARS = 6, PILL_FRAMES = 20;', (OV / 'Hud.java').read_text())
-        self.assertIn('FPS_SIZE = 1f, UNIT_SIZE = 1f, SECONDARY_SIZE = 1f, GRAPH_SIZE = 1f;', (OV / 'Hud.java').read_text())
-        self.assertIn('new IconSpan(IconSpan.SEP, PillBg.withAlpha(c.getColor(dev.nxnative.android.R.color.nx_pill_rim), SEP_A))', (OV / 'Hud.java').read_text())
-        self.assertIn('view.setBackground(new PillBg(view.getContext()));', (OV / 'Hud.java').read_text())
-        pb = (OV / 'PillBg.java').read_text()
-        for k in ('RIM_A = 0x4D, TOP_A = 0x4D;', 'GLOW_A = {0x29, 0x17, 0x0A};', 'FILL_A = 0xB8;', 'R.color.nx_pill_rim', 'R.color.nx_pill_sheen', 'R.color.nx_pill_fill_top', 'R.color.nx_pill_fill_body'):
-            self.assertIn(k, pb)
-        # the pill's own colours are resources an embedding app overrides (as nx_panel_*); standalone keeps the peanut palette
-        cx = (REPO / 'android' / 'app' / 'src' / 'main' / 'res' / 'values' / 'colors.xml').read_text()
-        for name, rgb in (('nx_pill_rim', 'D9A066'), ('nx_pill_sheen', 'FFD6A0'), ('nx_pill_fill_top', '402C18'), ('nx_pill_fill_body', '140D07')):
-            self.assertIn('<color name="%s">#%s</color>' % (name, rgb), cx)
+        self.assertIn('SECONDARY_SIZE = 1f, GRAPH_SIZE = 1f;', (OV / 'Hud.java').read_text())   # PEANUTS: the pill in the in-game menu's look (#1201)
+        self.assertIn('new ChipSpan(col)', (OV / 'Hud.java').read_text())
+        self.assertIn('view.setBackground(new PillBg(radius));', (OV / 'Hud.java').read_text())
+        self.assertIn('EDGE = dev.peanuts.ingame.Look.HAIRLINE', (OV / 'PillBg.java').read_text())   # PEANUTS: the pill in the in-game menu's look (#1201)
 
     def test_graph_hook(self):
         n = (REPO / 'android' / 'app' / 'src' / 'main' / 'cpp' / 'nxlaunch.c').read_text()
@@ -95,7 +89,7 @@ class Wiring(unittest.TestCase):
         s = (OV / 'HudSettings.java').read_text()
         self.assertIn('if (pill && !on) p.edit().remove("overlay_tag").commit();', s)
         self.assertIn('if ("tag".equals(l[0])) tagBox(p, b, want, pill); else b.setChecked(want);', s)
-        self.assertIn('v -> { p.edit().putString(Hud.STYLE, v).apply(); syncTag(c, p, box); }', s)
+        self.assertIn('v -> { p.edit().putString(Hud.STYLE, v).apply(); syncTag(c, p, box); sync[0].run(); }', s)   # PEANUTS: the pill hides the throttle switch (#1201)
         self.assertNotIn('((CheckBox) v).setChecked(Hud.tagOn(c))', s)
 
     def test_pill(self):
@@ -117,23 +111,59 @@ class Wiring(unittest.TestCase):
         self.assertIn('int[] pm = slot == 1 ? dev.peanuts.overlay.Hud.margins(view, h, this.inL, this.inT, this.inR) : null;   // PEANUTS', o)
         self.assertLess(o.index('Hud.margins(view'), o.index('int bw = w + inL + inR, bh = h + inT;'))
         self.assertIn('public static int[] margins(android.view.View view, int h, int l, int t, int r)', h)
-        for k in ('icon(d, IconSpan.TEMP, lv)', 'icon(d, IconSpan.BATTERY, lv)', 'icon(d, IconSpan.RAM, lv)', 'GREY = 0xFFA89A8A, ICON = 0xFFE6DCCF, SECONDARY = 0xFFD6CDC2, SEP_A = 0x73'):
+        for k in ('icon(d, IconSpan.TEMP, lv)', 'icon(d, IconSpan.BATTERY, lv)', 'icon(d, IconSpan.RAM, lv)', 'GREY = dev.peanuts.ingame.Look.QUIET, ICON = dev.peanuts.ingame.Look.TEXT'):   # PEANUTS: the pill in the in-game menu's look (#1201)
             self.assertIn(k, h)
         span = (OV / 'HistogramSpan.java').read_text()
-        self.assertIn('{0xFF4CAF50, 0xFFFFC107, 0xFFF44336}', span)   # the table keeps green bars on pace
-        self.assertIn('PLAIN = 0xFFBDBDBD', span)                       # light grey only for the pill
+        self.assertIn('{0xFF4CAF50, 0xFFFFC107, 0xFFF44336}', span)
+        self.assertIn('PLAIN = 0xFFBDBDBD', span)                       # light grey bars for the pill and the table
         self.assertIn('new HistogramSpan(PILL_BARS, true)', (OV / 'Hud.java').read_text())
-        self.assertIn('(atomic_load(&gr_plain) ? 0xBDBDBD : 0x4CAF50)', (REPO / 'dm' / 'peanuts' / 'peanuts_graph.c').read_text())
+        self.assertIn('(solid ? 0xFFD54F : plain ? 0xBDBDBD : 0x4CAF50)', (REPO / 'dm' / 'peanuts' / 'peanuts_graph.c').read_text())   # PEANUTS: the pill in the in-game menu's look (#1201)
         s = (OV / 'HudSettings.java').read_text()
         self.assertIn('PILL_MINIMAL = {"fps"}', s)
-        self.assertIn('PILL_NORMAL = {"fps", "graph", "soc"}', s)
-        self.assertIn('PILL_FULL = {"fps", "throttle", "graph", "low", "soc", "battery", "memory"}', s)
+        self.assertIn('PILL_NORMAL = {"fps", "soc"}', s)   # PEANUTS: the pill in the in-game menu's look (#1201)
+        self.assertIn('PILL_FULL = {"fps", "graph", "low", "soc", "battery", "memory"}', s)
         self.assertIn('new String[] {"Pill", "Table", "Classic"}, new String[] {"pill", "table", "classic"}, () -> Hud.style(p)', s)
-        self.assertIn('new String[] {"tc", "tr", "tl", "bc", "br", "bl"}, () -> Hud.corner(p)', s)
+        self.assertIn('new String[] {"t", "b"}, () -> Hud.corner(p).substring(0, 1)', s)
+        self.assertIn('new String[] {"l", "c", "r"}, () -> Hud.corner(p).substring(1)', s)
         labels = set(re.findall(r'\{"(\w+)", "[^"]*"\}', s[s.index('LABELS = {'):s.index('};', s.index('LABELS = {'))]))
         for name in ('PILL_MINIMAL', 'PILL_NORMAL', 'PILL_FULL'):
             block = s[s.index(name + ' = {'):]
             self.assertLessEqual(set(re.findall(r'"(\w+)"', block[:block.index('}')])), labels | {'low'}, name)
+
+    def test_table(self):
+        # the table in the pill's look: its background with firmer corners, floating, the presets' rows, the power row, no throttle dot
+        h = (OV / 'Hud.java').read_text()
+        self.assertIn('radius = pill ? -1f : TABLE_CORNER_DP * dp;', h)
+        self.assertIn('int gap = pill || table ? Math.round(FLOAT_DP * dp) : 0, side = Math.max(l, r);', h)
+        self.assertIn('if (table) tableFitTo(view, view.getMeasuredHeight());', h)
+        self.assertIn('java.util.Set<String> on = HudSettings.tableItems(preset(p));', h)
+        self.assertIn('new RowSpan(r.label, r.value, r.icon, GREY, r.color, r.big, tableEm, lead, first, last)', h)
+        self.assertIn('new HistogramSpan(tableEm / GRAPH_LINE, RowSpan.PAD / GRAPH_LINE, BARS, first, last)', h)
+        self.assertIn('Bridge.graphSolid(solid)', (OV / 'HistogramSpan.java').read_text())
+        self.assertIn('public static native void graphSolid(boolean on);', (PEA / 'Bridge.java').read_text())
+        self.assertIn('Java_dev_peanuts_Bridge_graphSolid', (REPO / 'dm' / 'peanuts' / 'peanuts_graph.c').read_text())
+        rs = (OV / 'RowSpan.java').read_text()
+        self.assertNotIn('BIG', rs)   # the fps value is the rows' size, medium
+        self.assertIn('static int edge(float size)', rs)   # the same room above, below and at the sides
+        self.assertIn('new Row(2, "", drv)', h)   # the driver: a centred caption, not counted in the width
+        for k in ('IconSpan.TEMP', 'IconSpan.POWER', 'IconSpan.BATTERY', 'IconSpan.GAME', 'IconSpan.RAM'):
+            self.assertIn(k, h)
+        self.assertNotIn('TypefaceSpan("monospace")', h)
+        self.assertIn('POWER = 3, GAME = 4', (OV / 'IconSpan.java').read_text())
+        s = (OV / 'HudSettings.java').read_text()
+        self.assertIn('TABLE_MINIMAL = {"fps", "graph"}', s)
+        self.assertIn('TABLE_NORMAL = {"fps", "graph", "low", "frame", "soc", "power", "battery"}', s)
+        self.assertIn('noDot = !"classic".equals(Hud.style(p))', s)
+        self.assertIn('noPower = !"table".equals(Hud.style(p))', s)   # only the table draws the power row
+        self.assertIn('{"power", "Power draw (W)"}', s.split('LABELS = {')[1].split('};')[0].splitlines()[11])   # LABELS[10]
+        labels = set(re.findall(r'\{"(\w+)", "[^"]*"\}', s[s.index('LABELS = {'):s.index('};', s.index('LABELS = {'))]))
+        for name in ('TABLE_MINIMAL', 'TABLE_NORMAL', 'TABLE_FULL', 'NORMAL'):
+            block = s[s.index('    static final String[] ' + name + ' = {'):]
+            self.assertLessEqual(set(re.findall(r'"(\w+)"', block[:block.index('}')])), labels | {'low', 'frame'}, name)
+        # the switches a table preset ticks read what its rows show
+        norm = s[s.index('    static final String[] NORMAL = {'):]
+        for k in ('fps', 'graph', 'soc', 'battery', 'power'):
+            self.assertIn('"%s"' % k, norm[:norm.index('}')])
 
     def test_peanuts_md(self):
         t = (REPO / 'PEANUTS.md').read_text()
@@ -150,7 +180,7 @@ class Wiring(unittest.TestCase):
         block = block[:block.index('};')]
         labels = re.findall(r'\{"(\w+)", "([^"]*)"\}', block)
         self.assertEqual(sorted(items), sorted(labels))
-        self.assertEqual(len(items), 10)
+        self.assertEqual(len(items), 11)
 
     def test_prefs_file_name(self):
         p = (NX / 'Prefs.java').read_text()
@@ -175,7 +205,8 @@ class FrameStatsJvm(unittest.TestCase):
 @unittest.skipUnless(shutil.which('javac') and jar(), 'no JDK or android.jar')
 class Compiles(unittest.TestCase):
     def test_android_classes(self):
-        srcs = [OV / n for n in ('Hud.java', 'HudSettings.java', 'HistogramSpan.java', 'IconSpan.java', 'PillBg.java', 'SocTemp.java', 'SocZones.java', 'FrameStats.java')] + [PEA / 'Bridge.java', PEA / 'ui/PanelPolish.java']
+        srcs = [OV / n for n in ('Hud.java', 'HudSettings.java', 'HistogramSpan.java', 'IconSpan.java', 'RowSpan.java', 'ChipSpan.java', 'PillBg.java', 'SocTemp.java', 'SocZones.java', 'FrameStats.java')] + [PEA / 'Bridge.java', PEA / 'ui/PanelPolish.java', PEA / 'ingame/Look.java']   # PEANUTS: the pill in the in-game menu's look (#1201)
+        srcs.append(PEA / 'ui/GameStats.java')   # PEANUTS: the table's power row reads watts as the bottom stats page does
         srcs.append(PEA / 'local/RoomState.java')   # PEANUTS: Bridge.localRoomSafe parses with dev.peanuts.local.RoomState (Peanuts Local)
         with tempfile.TemporaryDirectory() as d:
             c = subprocess.run(['javac', '-encoding', 'UTF-8', '-Xlint:-deprecation', '-cp', str(jar()), '-d', d] + [str(s) for s in srcs], capture_output=True, text=True)

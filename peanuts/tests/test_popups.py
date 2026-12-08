@@ -2,7 +2,8 @@
 symbol in that color and a line or two of text; at the top it comes down from the top edge, at the bottom left and right it slides in from that side, at
 the bottom center it comes up; when it goes it slips back toward its edge and fades, every move 330 ms eased out. The queue is plain Java
 (PopupQueue): up to four on screen, newest at the edge, 32 waiting, one move at a time, a key that takes the place of the same key, the time plus its two
-moves, text on two lines only when it is wider than the room.
+moves, text on two lines only when it is wider than the room, a quieter second line under the text, a held pop-up that stays until it is ended (a
+minute at the latest), only small pop-ups stacking (a big one comes in over the ones on screen, the next one over it, a covered held one comes back).
 
 The pure half runs on the JVM (android/app/src/jvmtest/java/dev/peanuts/ui/PopupQueueJvmTest.java); skipped without a JDK. The source checks say that
 the four-finger tap shows a pop-up instead of a toast, in one marked upstream line, and that Settings › App › Pop-ups has its six rows, each explained."""
@@ -63,6 +64,28 @@ class Wiring(unittest.TestCase):
         self.assertIn('Sounds.play(a, UiTones.OPEN)', p, 'the one sound, only while Sounds is on')
         self.assertNotIn('Haptics.buzz', p, 'no vibration of its own')
         self.assertNotIn('Toast', p)
+
+    def test_online_api(self):
+        # what Peanuts Online calls (design SPEC 3.2): a second line, a held pop-up and its end, the weak mark; nothing else
+        p = read(UI / 'Popups.java')
+        for kind in ('info', 'success', 'warning'):
+            self.assertIn('public static void %s(Activity a, String text, String line, String key)' % kind, p, kind)
+        self.assertIn('public static void hold(Activity a, String text, String line, String key)', p)
+        self.assertIn('public static void end(Activity a, String key)', p)
+        self.assertIn('public static void weak(Activity a, boolean on)', p)
+        self.assertIn('if (kind == PopupQueue.Kind.WARNING) ms = ms * 3 / 2;', p, 'a warning stays half as long again')
+        self.assertIn('dev.peanuts.Screens.onTv(a)', p, 'on a TV')
+        self.assertIn('p.getHeight() * 0.05f', p, 'inside the picture\'s 5 % safe edge')
+        self.assertIn('ValueAnimator.areAnimatorsEnabled()', p, 'the held ring turns only while Android\'s animations are on')
+        self.assertIn('q.next(SystemClock.uptimeMillis(), max, this::big)', p, 'a big pop-up shows alone')
+        self.assertIn('for (PopupQueue.Item o : covers) cover(o, done);', p, 'the covered ones fade under the new one')
+        self.assertIn('c.span = wide(c);', p, 'small ones stack as one column')
+        self.assertIn('if (!some) return 0;', p, 'the weak mark has the pop-ups\' place while none shows')
+        self.assertIn('mark.animate().translationX(mark.x = x)', p, 'it moves into the corner while pop-ups show, and back')
+        self.assertNotIn('mark.h + gap', p, 'the pop-ups do not make room for the mark')
+        mark = p[p.index('private static final class Mark'):]
+        self.assertNotIn('frame(', mark, 'the mark has no line')
+        self.assertIn('setContentDescription("Weak connection")', p, 'TalkBack says the mark once')
 
     def test_settings(self):
         p = read(UI / 'Popups.java')

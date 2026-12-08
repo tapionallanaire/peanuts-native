@@ -16,7 +16,7 @@ Plays on Android at the game's own 60 fps. The profile offers no frame-rate cap:
 - The slow frames come at scene and level changes (frames 2308, 14266, 14282, 14688 of the run): the game's own main thread and its `BatchDel` thread are busy, with no new pipeline in those frames. 21 of the 141 gameplay windows had a frame over 33.4 ms.
 - First launch from an empty pipeline cache: 294 graphics and 117 compute pipelines made, none failed, 170 of them on the frame path.
 - Memory: footprint 2,302 MiB at the start, 2,763 MiB at its peak (frame 35400), 2,724 MiB at the end.
-- The opening movie `GI.mp4` needs the H.264 low-latency fix for streams in decode order (its 1920×1080 Main profile stream has `pic_order_cnt_type` 2): without it the decoder keeps the last two pictures and the game waits on the last frame. The fix is its own pull request.
+- The opening movie `GI.mp4` needs the H.264 low-latency fix for streams in decode order (its 1920×1080 Main profile stream has `pic_order_cnt_type` 2): without it the decoder keeps the last two pictures and the game waits on the last frame. The host does this for every game now (the profile key `avc_low_latency`, on by default; `DM_AVC_LOW_LATENCY=0` turns it off for one run), so the profile no longer sets it.
 
 ## Tested on
 

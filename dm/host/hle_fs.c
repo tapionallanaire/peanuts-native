@@ -568,12 +568,11 @@ static int root_path(const char *root, const char *rest, char *out, size_t n) {
     }
     return 1;
 }
-const char *dm_rom_redirect(const char *rest) __attribute__((weak));   // PEANUTS: a game's host can ask for another file of the overlay first (hle_mk8_cups.c: an extra track's music)
 static int rom_overlay_path(const mount_t *m, const char *rest, char *out, size_t n) {
     char *roots = strdup(m->overlay);
     if (!roots) die("rom overlay path allocation failed");
     char *save = NULL;
-    const char *alt = dm_rom_redirect ? dm_rom_redirect(rest) : NULL;   // PEANUTS: served only when an overlay folder has it, else the path as asked
+    const char *alt = dm_mod_rom_redirect(rest);   // PEANUTS: a mod library's other file (hle_mod.c), served only when an overlay folder has it, else the path as asked
     if (alt) {   // PEANUTS begin
         char *alt_roots = strdup(m->overlay), *alt_save = NULL;
         if (!alt_roots) die("rom overlay path allocation failed");
@@ -1123,12 +1122,11 @@ static Result commit_mount_locked(int i, int *notify_error) {
     }
     return r;
 }
-void dm_save_commit_extra(const char *name, const char *work_dir) __attribute__((weak));   // PEANUTS: writes a host part's file into a save's working folder before it is committed
 HLE_FORCE("_ZN2nn2fs6CommitEPKc", "fsp-srv; transactional save: the whole work directory tree is cloned, then swapped atomically with the committed directory (renamex_np RENAME_SWAP)", Result, h_fs_Commit, const char *name) { dm_thread_service_request();
     PATH_LOCK(); pthread_mutex_lock(&g_lock);
     int i = 0; while (i < g_nmnt && strcmp(g_mnt[i].name, name)) i++;
     if (i == g_nmnt || !g_mnt[i].commit[0]) { pthread_mutex_unlock(&g_lock); return RES_OK; }   // non-transactional mount: nothing to commit
-    if (dm_save_commit_extra) dm_save_commit_extra(name, g_mnt[i].dir);   // PEANUTS: a host part's own file joins this commit (hle_mk8_cups.c: the extra tracks' records)
+    dm_mod_save_commit_extra(name, g_mnt[i].dir);   // PEANUTS: a mod library's own file joins this commit (hle_mod.c)
     int notify_error = 0; Result r = commit_mount_locked(i, &notify_error);
     pthread_mutex_unlock(&g_lock);
     if (notify_error) front_save_failed(notify_error);
@@ -1831,14 +1829,13 @@ HLE_FORCE("_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci", "fsp-srv → o
     }
     *out = (uint64_t)h; return RES_OK;
 }
-int dm_save_hidden(const char *file) __attribute__((weak));   // PEANUTS: a host part's own file in a save's folder (dm_save_commit_extra) is not the game's: a game may delete the files it does not know (Mario Kart 8 Deluxe at boot)
 HLE_FORCE("_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandleEl", "fsp-srv → readdir(3)", Result, h_fs_ReadDirectory, int64_t *count, DirectoryEntry *ents, uint64_t hh, int64_t max) { dm_thread_service_request();
     if (!hh) { *count = 0; return RES_FAIL; }
     PATH_LOCK(); dirh_t *h = (dirh_t *)hh; int64_t n = 0; struct dirent *e;
     if (h->snap) { while (n < max && h->psnap < h->nsnap) { DirectoryEntry *src = &h->snap[h->psnap++]; if (!(h->mode & (src->type == ENT_DIR ? DIRMODE_DIR : DIRMODE_FILE))) continue; ents[n++] = *src; } *count = n; return RES_OK; }
     int dfd = dirfd(h->d);
     while (n < max && (e = readdir(h->d))) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || (dm_save_hidden && dm_save_hidden(e->d_name))) continue;   // PEANUTS: dm_save_hidden
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || dm_mod_save_hidden(e->d_name)) continue;   // PEANUTS: a mod library's own file (hle_mod.c)
         // a directory's type comes from d_type without stat; files need a size, taken with fstatat relative to the directory fd (following links, like the old stat)
         struct stat st; int isdir;
         if (e->d_type == DT_DIR) isdir = 1;
@@ -1882,7 +1879,7 @@ HLE_FORCE("_ZN2nn2fs22GetDirectoryEntryCountEPlNS0_15DirectoryHandleE", "fsp-srv
     DIR *d = opendir(h->path); if (!d) return err_res("opendir", h->path);
     struct dirent *e;
     while ((e = readdir(d))) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || (dm_save_hidden && dm_save_hidden(e->d_name))) continue;   // PEANUTS: dm_save_hidden
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || dm_mod_save_hidden(e->d_name)) continue;   // PEANUTS: a mod library's own file (hle_mod.c)
         char c[1280]; snprintf(c, sizeof c, "%s/%s", h->path, e->d_name);
         struct stat st; if (stat(c, &st)) continue;
         if (h->mode & (S_ISDIR(st.st_mode) ? DIRMODE_DIR : DIRMODE_FILE)) n++;

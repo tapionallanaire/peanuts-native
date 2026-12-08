@@ -197,7 +197,7 @@ public final class MiiActivity extends Activity {
         c.setOnClickListener(Feel.button(v -> {
             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             try { startActivityForResult(pick, IMPORT); }
-            catch (android.content.ActivityNotFoundException e) { Toast.makeText(this, "No file picker on this device.", Toast.LENGTH_LONG).show(); }
+            catch (android.content.ActivityNotFoundException e) { dev.peanuts.ui.Toasts.makeText(this, "No file picker on this device.", Toast.LENGTH_LONG).show(); }
         }));
         return c;
     }
@@ -304,7 +304,7 @@ public final class MiiActivity extends Activity {
     }
 
     private void duplicate(MiiStore.Mii m) {
-        if (miis.size() >= MiiStore.MAX_MIIS) { Toast.makeText(this, "There are already " + MiiStore.MAX_MIIS + " Miis. Delete one first.", Toast.LENGTH_LONG).show(); return; }
+        if (miis.size() >= MiiStore.MAX_MIIS) { dev.peanuts.ui.Toasts.makeText(this, "There are already " + MiiStore.MAX_MIIS + " Miis. Delete one first.", Toast.LENGTH_LONG).show(); return; }
         MiiStore.Mii copy = m.copy(MiiStore.copyName(m.name));
         miis.add(copy);
         if (!save()) return;
@@ -325,7 +325,7 @@ public final class MiiActivity extends Activity {
 
     private boolean save() {
         try { MiiStore.save(getFilesDir(), miis); return true; }
-        catch (IOException e) { Toast.makeText(this, "The Miis were not saved: the app could not write their files. Try again.", Toast.LENGTH_LONG).show(); return false; }
+        catch (IOException e) { dev.peanuts.ui.Toasts.makeText(this, "The Miis were not saved: the app could not write their files. Try again.", Toast.LENGTH_LONG).show(); return false; }
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {

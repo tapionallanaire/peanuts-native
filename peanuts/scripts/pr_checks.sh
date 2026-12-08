@@ -39,11 +39,12 @@ check "game patches index (docs_patches.py --check)" python3 dm/tools/docs_patch
 check "symptom index (docs_symptoms.py --check)" python3 dm/tools/docs_symptoms.py --check
 check "environment switches (env_switches.py --check)" python3 dm/tools/env_switches.py --check
 check "advanced settings (advanced_switches.py --check)" python3 dm/tools/advanced_switches.py --check
+check "runtime profile C regions (gen_runtime_profile.py c-regions --check)" python3 dm/peanuts/profile/gen_runtime_profile.py c-regions --check
 check "runtime profiles (gen_runtime_profile.py check-all)" python3 dm/peanuts/profile/gen_runtime_profile.py check-all
 check "profiles (check-profiles.sh)" sh peanuts/scripts/check-profiles.sh
 
 # 3. Publishing rules (check-publish.sh <merge-base>): no AI attribution in the commits this pull request adds, no private data in the files it
-#    changes. A private-data line its file already had at the merge-base (the sample e-mail in test_docs.py) is not held against it
+#    changes. A private-data line its file already had at the merge-base is not held against it (pr_ready.py drops it the same way)
 if (cd "$head" && sh peanuts/scripts/check-publish.sh "$base" > "$out/p.head" 2>&1); then
     echo "ok    publishing rules (check-publish.sh): no AI attribution, no private data"
 else

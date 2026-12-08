@@ -1,7 +1,7 @@
 <!-- PEANUTS: offline Android profile for updates 1.5.0 and 2.2.0. -->
 # FANTASY LIFE i: The Girl Who Steals Time (`0100755017EE0000`)
 
-Updates 1.5.0 (v524288) and 2.2.0 (v917504); Unreal Engine 4, NVN, SDK 18.3.7. The shader map is the union of both versions: 23,372 keys, including 2,687 vertex shaders ([Shaders](#shaders)). The opening uses dynamic texture slots. <!-- PEANUTS: #800 -->
+Updates 1.5.0 (v524288) and 2.2.0 (v917504); Unreal Engine 4, NVN, SDK 18.3.7. The shader map is the union of both versions: 23,372 keys, including 2,687 vertex shaders ([Shaders](#shaders)). The opening uses dynamic texture slots, which the Vulkan replay loads for every game once it proves their handles come from c2's tables (no profile key since 2026-12-07). <!-- PEANUTS: #800 -->
 
 ## Builds
 
@@ -14,14 +14,14 @@ Updates 1.5.0 (v524288) and 2.2.0 (v917504); Unreal Engine 4, NVN, SDK 18.3.7. T
 
 ## Offline New Game
 
-The offline host does not provide Epic Online Services. On startup the game subscribes to notifications through an absent interface; during New Game it asks for the platform handle and local Epic account ID. The [build-specific cuts](patches.py) skip the two subscriptions and make both getters return null. They do not create an account or enable network play.
+The offline host does not provide Epic Online Services. On startup the game subscribes to notifications through an absent interface; during New Game it asks for the platform handle and local Epic account ID. The [build-specific cuts](patches.tsv) skip the two subscriptions and make both getters return null. They do not create an account or enable network play.
 
-When the host reports dictionary version zero, the game's avatar form rejects ordinary names before running its two word checks. The final cut leaves both checks reachable when there is no dictionary version. On an Odin 2 with Turnip v27.0.0-R1, the 1.5.0 build accepted a name, started a new game, and allowed movement and conversations on the opening ship. Cold-loading the resulting save also reached the ship. Later quests, multiplayer, and the system GPU driver were not tested.
+When the host reports dictionary version zero, the game's avatar form rejects ordinary names before running its two word checks. A fifth cut used to leave both checks reachable. The host now answers `nn::ngc::ProfanityFilter::GetContentVersion` with version 1 for every game ([#292](../../../docs/reference/services.md#ngcprofanityfiltergetcontentversion-reports-a-word-list), `hle_misc.c`), so the game's `cbz w0` there never branches and the cut is gone; the form runs both checks as before. On an Odin 2 with Turnip v27.0.0-R1, the 1.5.0 build accepted a name, started a new game, and allowed movement and conversations on the opening ship. Cold-loading the resulting save also reached the ship. Later quests, multiplayer, and the system GPU driver were not tested.
 
 <!-- PEANUTS: #800 -->
 ### 2.2.0
 
-`nso_fnmap.py` cannot carry these addresses: both `main` builds have unwind entries for only 18,414 functions, and none of the five cut functions is among them. Each 1.5.0 site was located in 2.2.0 instead by its ±0x40-byte instruction window, with the address bits masked as `nso_fnmap.py` masks them; each window occurs once in each build. Each site was then compared by disassembly:
+`nso_fnmap.py` cannot carry these addresses: both `main` builds have unwind entries for only 18,414 functions, and none of the cut functions is among them. Each 1.5.0 site was located in 2.2.0 instead by its ±0x40-byte instruction window, with the address bits masked as `nso_fnmap.py` masks them; each window occurs once in each build. Each site was then compared by disassembly:
 
 | Cut | 1.5.0 | 2.2.0 | Check |
 |---|---|---|---|
@@ -29,9 +29,9 @@ When the host reports dictionary version zero, the game's avatar form rejects or
 | no identity-interface subscription | `+0x5ad9288` | `+0x5e5bb50` | the same call in the same startup sequence; its 1,756-byte callee is identical after masking |
 | no EOS platform handle | `+0x5a9f190` | `+0x5e1cab0` | the getter's `sub sp, sp, #0x40` prologue; the 308-byte function is identical |
 | no Epic account ID | `+0x5a9f680` | `+0x5e1cfa0` | the getter's `sub sp, sp, #0x50` prologue; the 356-byte function is identical |
-| avatar name dictionary version | `+0x5b3bca0` | `+0x5ec5710` | the `cbz w0` after `nn::ngc::ProfanityFilter::GetContentVersion`, before `MaskProfanityWordsInText` |
+| avatar name dictionary version (cut removed, see [Offline New Game](#offline-new-game)) | `+0x5b3bca0` | `+0x5ec5710` | the `cbz w0` after `nn::ngc::ProfanityFilter::GetContentVersion`, before `MaskProfanityWordsInText` |
 
-1.5.0's getters branch to the `mov x0, xzr; ret` at `+0x5a902a8`. That function changed in 2.2.0, so its tail no longer matches. 2.2.0's getters branch to the same two instructions at `+0x5e0cba0`, the tail of a function of the same shape (`tbnz w8, #0x1e` to them, else a tail call). The Android rewriter applied all five 2.2.0 cuts (`main.cuts.tsv`).
+1.5.0's getters branch to the `mov x0, xzr; ret` at `+0x5a902a8`. That function changed in 2.2.0, so its tail no longer matches. 2.2.0's getters branch to the same two instructions at `+0x5e0cba0`, the tail of a function of the same shape (`tbnz w8, #0x1e` to them, else a tail call). The Android rewriter applied all five 2.2.0 cuts (`main.cuts.tsv`); four remain.
 
 ## Shaders
 

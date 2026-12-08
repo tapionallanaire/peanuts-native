@@ -8,15 +8,15 @@ On the Mac: the logos and the opening movie, the title (offline), the first-run 
 
 | Setting | Where | Why |
 |---|---|---|
-| Frame limiter `mov w1,#30` → `#60` at `main+0x706fa4` | [`patches.py`](patches.py), `main` build `df3766a2…` | the render thread's CPU limiter sleeps out 1000 / fps ms; see [Frame rate](#frame-rate) |
-| Frame update step `ldr s8,[x8,#0x6ec]` (1/30) → `ldr s8,[x8,#0x834]` (1/60) at `main+0x667904` | `patches.py`, `main` build `df3766a2…` | the frame update takes a fixed step: with the limiter cut alone everything ran twice as fast on the iPhone |
+| Frame limiter `mov w1,#30` → `#60` at `main+0x706fa4` | [`patches.tsv`](patches.tsv), `main` build `df3766a2…` | the render thread's CPU limiter sleeps out 1000 / fps ms; see [Frame rate](#frame-rate) |
+| Frame update step `ldr s8,[x8,#0x6ec]` (1/30) → `ldr s8,[x8,#0x834]` (1/60) at `main+0x667904` | `patches.tsv`, `main` build `df3766a2…` | the frame update takes a fixed step: with the limiter cut alone everything ran twice as fast on the iPhone |
 | `pad_layout full` | [`game.tsv`](game.tsv) | the 3D layout: the right stick turns the camera and the D-pad switches spells and items |
 | `sys_resource 0x0` | `game.tsv` | the NPDM declares 0 MB of system resource: `IsVirtualAddressMemoryEnabled` is false, as on Horizon. The game sets a 3.10 GB heap (pool − used) |
 | 4 GB layout: `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | `game.tsv` | the 4 GB layout of the games without virtual address memory |
 | `mem_used 0x6e00000` (110 MB) | `game.tsv` | the rewritten modules (110 MB with `main`'s 51 MB bss) are larger than the default 64 MB of used memory the game takes off the pool for its heap |
 | `shader_groups .bdt#=dvdbnd` | `game.tsv` | the shaders in the dvdbnd archives; see [Files and shaders](#files-and-shaders) |
 
-No `render_cond`: `SetRenderEnableConditional` is drawn unconditionally, as in Big Brain Academy; nothing seen looked wrong.
+Drawn unconditionally (before `render_cond` became the default), `SetRenderEnableConditional` looked right, as in Big Brain Academy. Since `render_cond` became the default for every game the conditions are evaluated here too; not yet rechecked on this game.
 
 ## Frame rate
 

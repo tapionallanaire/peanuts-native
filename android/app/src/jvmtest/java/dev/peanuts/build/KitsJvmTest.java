@@ -61,6 +61,14 @@ public final class KitsJvmTest {
         return id + "\t1." + minor + ".0\tkit-" + id + "-" + h.substring(0, 12) + ".zip\t" + kit.length + "\t" + h;
     }
 
+    /** A game's NX_PROFILES row of this app's shape (56 columns: build.gradle nxProfiles), its op_mode (column 47) and code (column 48) as given */
+    static String wide(String id, String name, String code, String handheld) {
+        String[] c = new String[56];
+        Arrays.fill(c, "");
+        c[0] = id; c[1] = name; c[2] = "1"; c[3] = "unknown"; c[4] = "1 @1.0.0 main=00"; c[47] = handheld; c[Kits.CODE_COLUMN] = code;
+        return String.join("\t", c);
+    }
+
     static boolean refused(IORunnable r, String words) {
         try { r.run(); return false; } catch (IOException e) { return words == null || String.valueOf(e.getMessage()).contains(words); }
     }
@@ -75,9 +83,28 @@ public final class KitsJvmTest {
         byte[] other = zip("kit.tsv", "format\t1\ntitle_id\t" + OTHER + "\n", "dm/games/" + OTHER + "/game.tsv", "name\tAnother\n");
 
         // the manifest: well formed and this version's, or not used at all
+        // the release of a version's line (kits.py tag names the same): 0.1.x keeps kits, from 0.2.0 on each line has its own
+        check(Kits.tag("0.1.10").equals("kits") && Kits.tag("0.1.11.1").equals("kits") && Kits.tag("0.1-bringup").equals("kits") && Kits.tag("").equals("kits") && Kits.tag(null).equals("kits"), "0.1.x reads the kits release");
+        check(Kits.tag("0.2.0").equals("kits-0.2") && Kits.tag("0.2.3-test").equals("kits-0.2") && Kits.tag("1.0.0").equals("kits-1.0"), "a later line reads its own");
+        check(Kits.tag("0.99999999999.0").equals("kits"), "an overlong number is no line, and no class load fails on it");
+        check(Kits.BASE.equals("https://github.com/igawa6/peanuts-native/releases/download/kits/"), "this app (0.1.10) reads the kits release");
         String good = manifest("0.1.10", row(ID, 1, kit), row(OTHER, 2, other));
         Map<String, Kits.Kit> m = Kits.parse(good, "0.1.10");
         check(m != null && m.size() == 2 && m.get(OTHER).version.equals("1.2.0") && m.get(ID).size == kit.length, "a good manifest");
+        String digest = "ab".repeat(32);
+        Map<String, Kits.Kit> wider = Kits.parse(manifest("0.1.10", row(ID, 1, kit) + "\t" + digest + "\t" + digest + "\t3"), "0.1.10");
+        check(wider != null && wider.get(ID).build.equals(digest) && wider.get(ID).play.equals(digest) && wider.get(ID).size == kit.length, "a later manifest's further column (the baseline) is left out");
+        // from 0.2.0 on the ninth column, the kit's minimum app version (kits.py min-app): a row above this app's version is left out and said, the app keeps the kit it has
+        Map<String, String> later = new java.util.HashMap<>();
+        String nine = "\t" + digest + "\t" + digest + "\t0\t";
+        Map<String, Kits.Kit> mins = Kits.parse(manifest("0.2.1", row(ID, 1, kit) + nine + "0.2.0", row(OTHER, 2, other) + nine + "0.2.3"), "0.2.1", later::put);
+        check(mins != null && mins.containsKey(ID) && !mins.containsKey(OTHER) && later.equals(Map.of(OTHER, "0.2.3")), "a kit for 0.2.3 on is left out for 0.2.1, and said: " + later);
+        check(Kits.parse(manifest("0.2.1", row(ID, 1, kit) + nine + "0.2.1"), "0.2.1").containsKey(ID), "a kit for this very version");
+        check(Kits.parse(manifest("0.2.1.1", row(ID, 1, kit) + nine + "0.2.1.1"), "0.2.1.1").containsKey(ID) && Kits.parse(manifest("0.2.1", row(ID, 1, kit) + nine + "0.2.1.1"), "0.2.1").isEmpty(),
+                "a hotfix's number counts");
+        check(Kits.parse(manifest("0.2.1", row(ID, 1, kit) + nine + "0.2"), "0.2.1") == null, "a minimum that is no version: a damaged manifest, never half used");
+        check(Kits.above("0.2.10", "0.2.9") && !Kits.above("0.2.0", "0.2.3-test") && Kits.above("0.3.0", "0.2.3-test") && !Kits.above("0.3.0", "bringup"),
+                "numbers, not text; an app without an X.Y version has no limit");
         check(Kits.parse(good, "0.1.11") == null, "another app version's manifest");
         check(Kits.parse(good.replace("format 1", "format 2"), "0.1.10") == null, "a format this app does not know");
         check(Kits.parse(good.replace(sha(kit), "nothex"), "0.1.10") == null, "a damaged row makes the whole manifest unused");
@@ -134,6 +161,11 @@ public final class KitsJvmTest {
         File d = Kits.dir(c);
         Files.write(new File(d, Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 2, fixed)).getBytes(StandardCharsets.UTF_8));
         check(Kits.manifest(c).get(ID).version.equals("1.2.0") && Kits.kit(c, ID) == null, "the fix is asked for, not the old kit");
+        // a fix whose kit needs a newer app than this one (0.1.10): the APK's own row of that game stays, and a build says why
+        Files.write(new File(d, Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 2, fixed) + "\t" + digest + "\t" + digest + "\t0\t0.1.11", row(OTHER, 2, other) + "\t" + digest + "\t" + digest + "\t0\t0.1.10").getBytes(StandardCharsets.UTF_8));
+        check(Kits.manifest(c).get(ID).sha256.equals(sha(kit)) && Kits.manifest(c).get(OTHER).version.equals("1.2.0") && "0.1.11".equals(Kits.needsNewer(c, ID))
+                && Kits.needsNewer(c, OTHER) == null, "the APK's kit of the game whose fix needs a newer app; the other game's fix as before");
+        Files.write(new File(d, Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 2, fixed)).getBytes(StandardCharsets.UTF_8));
         check(Kits.importFile(c, new ByteArrayInputStream(fixed)).titleId.equals(ID) && Kits.kit(c, ID) != null, "the fix as a kit file");
         check(Kits.importFile(c, new ByteArrayInputStream(kit)).titleId.equals(ID), "the APK's own kit is still trusted");
         Files.write(new File(d, Kits.FETCHED).toPath(), manifest("0.1.9", row(ID, 2, fixed)).getBytes(StandardCharsets.UTF_8));
@@ -212,6 +244,8 @@ public final class KitsJvmTest {
                 "profiles/" + ID + ".profile.bin", "PNRP");
         check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(zip("kit.tsv", head, "dm/games/" + ID + "/game.tsv", "name\tThe APK's\n",
                 "dm/games/" + ID + "/patches.py", "import os\n")), apk), "holds code"), "a kit file with code");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(zip("kit.tsv", head, "dm/games/" + ID + "/game.tsv", "name\tThe APK's\n",
+                "dm/games/" + ID + "/__pycache__/patches.cpython-314.pyc", "x")), apk), "holds code"), "a kit file with compiled code");
         check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(zip("kit.tsv", head, "dm/games/" + ID + "/game.tsv", "name\tChanged\n")), apk),
                 "game.tsv is not the app's own"), "a kit file that changes game.tsv");
         check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(zip("kit.tsv", head, "dm/games/" + ID + "/game.tsv", "name\tThe APK's\n",
@@ -233,6 +267,49 @@ public final class KitsJvmTest {
         Kits.importFile(c, new ByteArrayInputStream(own), apk);
         check(Kits.importFile(c, new ByteArrayInputStream(kit)).checked && !Kits.isUnchecked(c, ID), "a checked kit file of the game ends the unchecked one");
 
+        // patch tables (patches.tsv) are data a kit carries, but a kit file no manifest names must have the app's own: their rows are the bytes the rewriter
+        // writes into the game's code. A remote APK knows them by SHA-256 (Kits.tablesKey, assets/kits/patches-sha256.tsv), as its tools.zip has none
+        String tables = "format\t1\n# the release's cuts\n", tablesSha = sha(tables.getBytes(StandardCharsets.UTF_8));
+        java.util.function.Function<String, Map<String, byte[]>> apkTables = id -> {
+            Map<String, byte[]> m2 = apk.apply(id);
+            m2.put(Kits.tablesKey(id), tablesSha.getBytes(StandardCharsets.UTF_8));
+            return m2;
+        };
+        java.util.function.Function<String, byte[]> withTables = rows -> {
+            try { return zip("kit.tsv", head, "dm/games/" + ID + "/game.tsv", "name\tThe APK's\n", "dm/games/" + ID + "/patches.tsv", rows, "profiles/" + ID + ".profile.bin", "PNRP"); }
+            catch (IOException e) { throw new RuntimeException(e); }
+        };
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(withTables.apply(tables)), apk), "patches.tsv is not the app's own"),
+                "a kit file that adds patch tables the app's profile has not");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(withTables.apply("format\t1\n# other cuts\n")), apkTables), "patches.tsv is not the app's own"),
+                "a kit file that changes the patch tables");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(own), apkTables), "lacks the app's patches.tsv"), "a kit file without the app's patch tables");
+        check(!Kits.importFile(c, new ByteArrayInputStream(withTables.apply(tables)), apkTables).checked && Kits.isUnchecked(c, ID), "the app's own patch tables: taken, not checked");
+        Map<String, byte[]> keyFiles = Kits.keyFiles(c, ID);
+        check(keyFiles.size() == 2 && new String(keyFiles.get("dm/games/" + ID + "/patches.tsv"), StandardCharsets.UTF_8).equals(tables)
+                && new String(keyFiles.get("dm/games/" + ID + "/game.tsv"), StandardCharsets.UTF_8).equals("name\tThe APK's\n"), "the key's files are the kit's on the phone (PackCheck)");
+        check(Kits.removeUnchecked(c) == 1, "removed again");
+        keyFiles = Kits.keyFiles(c, ID);
+        check(keyFiles.size() == 1 && keyFiles.containsKey("dm/games/" + ID + "/game.tsv"), "a kit without patch tables: game.tsv alone, so the key hashes none: " + keyFiles.keySet());
+        check(Kits.keyFiles(c, "0100FFFFFFFFF000") == null, "no kit on the phone: the key cannot be told");
+
+        // placing a kit with patch tables: the kit's patches.tsv in the folder, never a copy the unpacked tools had, and none when the kit has none
+        File tgame = new File(root, "trepo/dm/games/" + ID);
+        tgame.mkdirs();
+        Files.write(new File(tgame, "game.tsv").toPath(), "name\tThe APK's\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(tgame, "patches.py").toPath(), "# the APK's\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(tgame, "patches.tsv").toPath(), "format\t1\n# a stale copy\n".getBytes(StandardCharsets.UTF_8));
+        byte[] tkit = withTables.apply(tables);
+        Files.write(new File(Kits.dir(c), Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 8, tkit)).getBytes(StandardCharsets.UTF_8));
+        check(Kits.importFile(c, new ByteArrayInputStream(tkit)).checked, "a kit with patch tables a manifest names");
+        Kits.place(c, new File(root, "trepo"), ID);
+        check(new String(Files.readAllBytes(new File(tgame, "patches.tsv").toPath()), StandardCharsets.UTF_8).equals(tables)
+                && new String(Files.readAllBytes(new File(tgame, "patches.py").toPath()), StandardCharsets.UTF_8).equals("# the APK's\n"), "the kit's patch tables, the APK's code");
+        Files.write(new File(Kits.dir(c), Kits.FETCHED).toPath(), manifest("0.1.10", row(ID, 9, kit)).getBytes(StandardCharsets.UTF_8));
+        Kits.place(c, new File(root, "trepo"), ID);
+        check(!new File(tgame, "patches.tsv").exists() && new File(tgame, "patches.py").isFile(), "a kit without patch tables leaves none");
+        new File(Kits.dir(c), Kits.FETCHED).delete();
+
         // the build kit history (What's new): the fetched one before the APK's, a game's versions newest first, a damaged row left out, the pack's version
         String baked = "# build kit history\tformat 1\nversion\t" + ID + "\t-\t1.0.0\t2026-11-29\t0.1.10\nnote\t" + ID + "\t-\t1.0.0\tnew\tBuilds version 1.0.0.\tigawa6\n";
         String hist = baked + "version\t" + OTHER + "\t-\t1.0.0\t2026-11-29\t0.1.10\nnote\t" + OTHER + "\t-\t1.0.0\tnew\tBuilds version 1.0.0.\n"
@@ -250,6 +327,14 @@ public final class KitsJvmTest {
         check(h.get(0).notes.size() == 2 && h.get(0).notes.get(0).authors.equals(java.util.Arrays.asList("davdxpx", "igawa6")) && h.get(0).notes.get(1).kind.equals("colour"),
                 "authors, a later column left out, a later kind kept, a cut row left out");
         check(Kits.history(c, OTHER).size() == 1 && Kits.history(c, OTHER).get(0).notes.get(0).authors.isEmpty(), "each game its own versions");
+        // known issues: rows with no version, which an app before them leaves out of the versions
+        check(Kits.known(c, ID).isEmpty(), "no known issue");
+        Files.write(new File(Kits.dir(c), Kits.HISTORY).toPath(), ("# build kit history\tformat 1\nknown\t" + ID + "\t-\t-\tThe sky flickers at dusk.\tigawa6\t12\nknown\t" + OTHER + "\t-\t-\tOther.\n"
+                + "known\t" + ID + "\t-\t1.0.0\tWith a version.\nknown\t" + ID + "\t-\t-\t\n" + hist.substring(hist.indexOf('\n') + 1)).getBytes(StandardCharsets.UTF_8));
+        java.util.List<KitNotes.Note> k = Kits.known(c, ID);
+        check(k.size() == 1 && k.get(0).text.equals("The sky flickers at dusk.") && k.get(0).authors.equals(java.util.Arrays.asList("igawa6")) && k.get(0).kind.equals(KitNotes.KNOWN),
+                "a game's known issue, its authors; one with a version or without a text left out");
+        check(Kits.history(c, ID).size() == 3, "the versions as before: known rows are no version's notes");
         check(KitNotes.by(java.util.Arrays.asList("a", "b", "c")).equals("By a, b and c") && KitNotes.by(java.util.Arrays.asList("a")).equals("By a") && KitNotes.by(new java.util.ArrayList<>()).isEmpty(), "who made it");
         check(KitNotes.compare("1.10.0", "1.9.9") > 0 && KitNotes.compare("1.0.0", "1.0.0") == 0 && KitNotes.compare("", "0.0.1") < 0 && KitNotes.compare(null, "1.0.0") < 0, "versions are numbers");
         Kits.keep(c, ID, pack);
@@ -261,11 +346,40 @@ public final class KitsJvmTest {
                 + "0100FFFFFFFFF000\tA game the APK has not\t1\tx\t1.0.0=main:dd\n" + OTHER + "\tbroken";
         String merged = Kits.overlay(apkTable, idx, "0.1.10");
         check(merged.split("\n").length == 2 && merged.split("\n")[0].endsWith("1.3.0=main:cc") && merged.split("\n")[1].equals(OTHER + "\tBrilliant Diamond\t5\tdef\t1.0.0=main:bb")
-                && !merged.contains("0100FFFFFFFFF000"), "the fixed row in place, a broken row and a new game left out: " + merged);
+                && !merged.contains("0100FFFFFFFFF000"), "the fixed row in place, a broken row and a row that cannot say it has no code left out: " + merged);
         check(Kits.overlay(apkTable, idx.replace("app 0.1.10", "app 0.1.11"), "0.1.10").equals(apkTable), "another version's index changes nothing");
         check(Kits.overlay(apkTable, "not an index", "0.1.10").equals(apkTable), "not an index");
         check(Kits.overlay(apkTable, "# build kit index\tformat 1\tapp 0.1.10\n" + ID + "\tSuper Mario Odyssey\t10\tabc\t1.0.0=main:aa\textra", "0.1.10").equals(apkTable),
                 "a row of another shape (a cut or longer row) keeps the APK's");
+
+        // C4: an index row of a game the APK lacks adds it, after the APK's own games, when it has the APK rows' shape and its profile no code (Kits.addProblem)
+        String full = wide(ID, "Super Mario Odyssey", "", "") + "\n" + wide(OTHER, "Brilliant Diamond", "", "handheld");
+        String ihead = "# build kit index\tformat 1\tapp 0.1.10\n";
+        check(Kits.overlay(full, ihead + full, "0.1.10").equals(full), "an index of the APK's own rows: the APK's table byte for byte");
+        check(Kits.overlay(full, ihead + wide(OTHER, "Brilliant Diamond", "", "handheld") + "\n" + wide(ID, "Super Mario Odyssey", "", ""), "0.1.10").equals(full), "in the APK's order");
+        check(Kits.overlay(full, ihead, "0.1.10").equals(full) && Kits.overlay(full, "", "0.1.10").equals(full), "an empty index, or none: the APK's table");
+        String fixedRow = wide(ID, "Super Mario Odyssey (fixed)", "", "");
+        check(Kits.overlay(full, ihead + fixedRow, "0.1.10").equals(fixedRow + "\n" + wide(OTHER, "Brilliant Diamond", "", "handheld")), "a fix of an APK game, as before");
+        String data = wide("0100AAAAAAAAA000", "A data-only game", "", "handheld"), withCode = wide("0100BBBBBBBBB000", "A game with patches.py", "1", "");
+        java.util.List<String> said = new java.util.ArrayList<>();
+        String added = Kits.overlay(full, ihead + data + "\n" + fixedRow + "\n" + withCode + "\n" + "0100CCCCCCCCC000\tA cut row\t1\tx\t1.0.0=main:ee", "0.1.10", (id, why) -> said.add(id + ": " + why));
+        check(added.equals(fixedRow + "\n" + wide(OTHER, "Brilliant Diamond", "", "handheld") + "\n" + data), "a data-only game added after the APK's, the fix in place: " + added);
+        check(said.size() == 2 && said.get(0).contains("0100BBBBBBBBB000") && said.get(0).contains("patches.py") && said.get(1).contains("0100CCCCCCCCC000") && said.get(1).contains("columns"),
+                "a game with code and a row of another shape are not added, each with its reason: " + said);
+        check(Kits.overlay(full, ihead.replace("app 0.1.10", "app 0.1.11") + data, "0.1.10").equals(full) && Kits.overlay(full, "# build kits\tformat 1\tapp 0.1.10\n" + data, "0.1.10").equals(full),
+                "another app version's index, or a file that is not an index, adds nothing");
+        check(Kits.addProblem(data, 56) == null && Kits.addProblem(withCode, 56).contains("patches.py") && Kits.addProblem(data + "\textra", 56).contains("columns")
+                && Kits.addProblem(data, 57).contains("columns"), "the rule: the APK rows' shape, and no code");
+        // index(): the index in the cache (Kits.refresh keeps a signed one), read once a process; the games it does not add say why (Profile.missing)
+        Kits.attach(c);
+        File indexFile = new File(Kits.dir(c), Kits.INDEX);
+        check(Kits.index(full).equals(full), "no index in the cache: the APK's table");
+        Files.write(indexFile.toPath(), (ihead + data + "\n" + withCode + "\n").getBytes(StandardCharsets.UTF_8));
+        check(Kits.index(full).equals(full + "\n" + data) && Kits.notAdded("0100BBBBBBBBB000").contains("patches.py") && Kits.notAdded("0100AAAAAAAAA000") == null
+                && Kits.notAdded(ID) == null, "the cached index adds the data-only game, and says why not the other: " + Kits.notAdded("0100BBBBBBBBB000"));
+        indexFile.delete();
+        // the signature check of the index is as it was: a fetched file counts only when the releases' key signed it (Kits.signed; no key in this APK: never)
+        check(!Kits.signed(data.getBytes(StandardCharsets.UTF_8), new byte[8], "") && !Kits.signed(data.getBytes(StandardCharsets.UTF_8), null, "a2V5"), "an index without the releases' signature is not taken");
 
         // two writers of the same file never share a part file, a replace leaves no part behind, and a cut kit in the cache does not pass its check
         File part1 = Kits.partOf(Kits.dir(c), "x"), part2 = Kits.partOf(Kits.dir(c), "x");
@@ -333,6 +447,160 @@ public final class KitsJvmTest {
         check(refused(() -> Kits.copy(new ByteArrayInputStream(kit), new ByteArrayOutputStream(), kit.length, stopped), "stopped"), "a stopped copy ends");
         Kits.Progress build = (n, all) -> {};
         check(Kits.copy(new ByteArrayInputStream(kit), new ByteArrayOutputStream(), kit.length, build).equals(sha(kit)), "a build's copy goes to its end");
+
+        // D4 (iii): unsigned build kits, accepted by the player. Off by default, and while it is off nothing changes: the byte for byte rule refuses a kit
+        // file that changes game.tsv as before, an unsigned kit on the phone is not used, and the game table is the one without it
+        String fullTable = wide(ID, "Super Mario Odyssey", "", "") + "\n" + wide(OTHER, "Brilliant Diamond", "", "handheld");
+        String addId = "0100AAAAAAAAA000", addRow = wide(addId, "A data-only game", "", "handheld");
+        Context.baked = good.getBytes(StandardCharsets.UTF_8);
+        new File(Kits.dir(c), Kits.FETCHED).delete();
+        new File(Kits.dir(c), Kits.INDEX).delete();
+        Kits.removeUnchecked(c);
+        File signedKit = Kits.kit(c, ID);
+        check(signedKit != null && !Kits.unsignedAllowed(c) && Kits.unsignedGames(c).isEmpty(), "off by default, the release's kit in use");
+        // Home's covers are kept while their signature is the same (Library.signature): Kits.unsignedState is in it, so each change below draws them again
+        java.util.Set<String> states = new java.util.HashSet<>();
+        check(states.add(Kits.unsignedState(c)), "the covers' state while off: " + Kits.unsignedState(c));
+        String uhead = "format\t1\ntitle_id\t" + ID + "\nversion\t2.0.0-test\nsource\tmade for a test\n";
+        byte[] changedGame = zip("kit.tsv", uhead, "dm/games/" + ID + "/game.tsv", "title_id\t" + ID + "\nname\tChanged by a player\n",
+                "dm/games/" + ID + "/patches.tsv", "format\t1\n# the player's cuts\n", "profiles/" + ID + ".profile.bin", "PNRQ");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(changedGame), apk, fullTable), "is not the app's own"),
+                "switch off: a kit file that changes game.tsv is refused, as before");
+        check(Kits.dir(c).list((dd, nn) -> nn.startsWith(Kits.PENDING) || nn.matches("unsigned-[0-9A-F]{16}\\.zip")).length == 0, "and nothing is kept of it");
+        Files.write(Kits.unsigned(c, ID).toPath(), changedGame);
+        check(Kits.kit(c, ID).equals(signedKit) && !Kits.isUnsigned(c, ID) && Kits.mark(c, ID, null) == null, "switch off: an unsigned kit on the phone of a known game is not used, no mark");
+        StringBuilder flog = new StringBuilder();
+        check(Kits.fetch(c, ID, "Game", null, l -> flog.append(l).append('\n')).equals(signedKit) && flog.toString().contains("Allow unsigned build kits is off"), "a build takes the signed kit and says why: " + flog);
+        new File(Kits.dir(c), "pin-" + ID + ".tsv").delete();
+        Kits.unsigned(c, ID).delete();
+
+        // on: a kit file no manifest names goes through the unsigned checks, then the player's yes; data only still
+        check(Kits.allowUnsigned(c, true) && Kits.unsignedAllowed(c), "turned on (Settings)");
+        check(states.add(Kits.unsignedState(c)), "the switch changes the covers' state: " + Kits.unsignedState(c));
+        java.util.function.BiFunction<String, String[], byte[]> ukit = (kitTsv, rest) -> {
+            String[] all = new String[rest.length + 2];
+            all[0] = "kit.tsv"; all[1] = kitTsv;
+            System.arraycopy(rest, 0, all, 2, rest.length);
+            try { return zip(all); } catch (IOException e) { throw new RuntimeException(e); }
+        };
+        String g = "dm/games/" + ID + "/";
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(ukit.apply(uhead, new String[] {g + "game.tsv", "name\tX\n", g + "patches.py", "import os\n"})), apk, fullTable),
+                "holds code"), "patches.py is refused, with why");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(ukit.apply(uhead, new String[] {g + "game.tsv", "name\tX\n", g + "tool.pyc", "x"})), apk, fullTable),
+                "holds code"), "compiled code too");
+        // the files a patches.tsv's rows name below the profile folder (a variant's rows, a frame step's moved code: variant_rows, variant_pin,
+        // step_reloc_block) are data: an unsigned kit may carry them, in a folder of the game's too, and the player is asked as for any other
+        byte[] withData = ukit.apply(uhead, new String[] {g + "game.tsv", "name\tX\n", g + "patches.tsv", "format\t1\n", g + "frame_step_helpers.tsv", "# moved code\n",
+                g + "speedfix60/main.tsv", "# rows\n", g + "speedfix60/romfs.tsv", "# rows\n"});
+        Kits.Taken dataKit = Kits.importFile(c, new ByteArrayInputStream(withData), apk, fullTable);
+        check(dataKit.ask != null && dataKit.ask.titleId.equals(ID) && !dataKit.unsigned && Kits.pending(c, sha(withData)).isFile(), "an unsigned kit with the tables' data files is asked about");
+        Kits.declineUnsigned(c, sha(withData));
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(ukit.apply(uhead, new String[] {g + "game.tsv", "name\tX\n", g + "speedfix60/rows.pyc", "x"})), apk, fullTable),
+                "holds code"), "compiled code in a folder of the game's too");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(ukit.apply(uhead, new String[] {g + "game.tsv", "name\tX\nNot A Key\tx\n"})), apk, fullTable),
+                "not a key"), "a malformed game.tsv row is refused");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(ukit.apply(uhead, new String[] {g + "game.tsv", "title_id\t" + OTHER + "\n"})), apk, fullTable),
+                "another game"), "a game.tsv of another game is refused");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(ukit.apply(uhead, new String[] {g + "patches.tsv", "format\t1\n"})), apk, fullTable),
+                "no game.tsv"), "a kit without its game.tsv is refused");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(ukit.apply(uhead, new String[] {g + "game.tsv", "name\tX\n", "dm/games/" + OTHER + "/game.tsv", "x"})), apk, fullTable),
+                "not its game's"), "a file of another game is refused");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(ukit.apply(uhead, new String[] {g + "game.tsv", "name\tX\n", "profiles/" + ID + ".so", "x"})), apk, fullTable),
+                "not its game's"), "a play file the host has no name for is refused");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(ukit.apply(uhead, new String[] {g + "game.tsv", "name\tX\n", g + "../../../x.tsv", "x"})), apk, fullTable),
+                "outside its folder"), "a path out of the folder is refused");
+        java.io.ByteArrayOutputStream nb = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(nb)) {
+            z.putNextEntry(new ZipEntry("kit.tsv")); z.write(uhead.getBytes(StandardCharsets.UTF_8));
+            z.putNextEntry(new ZipEntry(g + "game.tsv")); z.write("name\tX\n".getBytes(StandardCharsets.UTF_8));
+            z.putNextEntry(new ZipEntry(g + "patches.tsv")); z.write(new byte[] {'f', (byte) 0xC3, (byte) 0x28, '\n'});
+        }
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(nb.toByteArray()), apk, fullTable), "patches.tsv is not UTF-8"), "a patches.tsv that is not UTF-8 is refused");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(bomb(uhead, g + "shader_pairs.tsv", Kits.MAX_UNPACKED + 1)), apk, fullTable), "too large"), "a zip bomb");
+        check(Kits.dir(c).list((dd, nn) -> nn.startsWith(Kits.PENDING) || nn.matches("unsigned-[0-9A-F]{16}\\.zip") || nn.startsWith("part-")).length == 0, "a refused kit leaves nothing behind: " + Arrays.toString(Kits.dir(c).list()));
+
+        // a known game's changed game.tsv and patches.tsv: asked first, used only after the yes to this exact file
+        Kits.Taken asked = Kits.importFile(c, new ByteArrayInputStream(changedGame), apk, fullTable);
+        check(asked.ask != null && !asked.unsigned && !asked.checked && asked.ask.titleId.equals(ID) && !asked.ask.adds && asked.ask.name.equals("Changed by a player")
+                && asked.ask.version.equals("2.0.0-test") && asked.ask.source.equals("made for a test") && asked.ask.sha256.equals(sha(changedGame)), "the question: the kit and the game");
+        check(Kits.kit(c, ID).equals(signedKit) && !Kits.isUnsigned(c, ID) && Kits.pending(c, sha(changedGame)).isFile(), "not used before the yes");
+        Kits.declineUnsigned(c, sha(changedGame));
+        check(!Kits.pending(c, sha(changedGame)).exists() && Kits.kit(c, ID).equals(signedKit) && Kits.unsignedGames(c).isEmpty(), "no: nothing kept, nothing changed");
+        check(Kits.importFile(c, new ByteArrayInputStream(changedGame), apk, fullTable).ask != null, "a no is not remembered: asked again");
+        check(refused(() -> Kits.acceptUnsigned(c, "0".repeat(64), fullTable), "no longer here"), "a yes to a file that is not kept");
+        Kits.Taken yes = Kits.acceptUnsigned(c, sha(changedGame), fullTable);
+        check(yes.unsigned && yes.titleId.equals(ID) && Kits.isUnsigned(c, ID) && Arrays.equals(Files.readAllBytes(Kits.kit(c, ID).toPath()), changedGame), "yes: builds of the game use it");
+        check(Kits.builtWith(c, ID).contains("unsigned") && Kits.mark(c, ID, null).equals(Kits.MARK) && Kits.unsignedGames(c).equals(Arrays.asList(ID)), "its card and the build card say so");
+        check(states.add(Kits.unsignedState(c)), "the yes changes the covers' state, so the cover says Unsigned kit at once: " + Kits.unsignedState(c));
+        Map<String, byte[]> ukeys = Kits.keyFiles(c, ID);
+        check(new String(ukeys.get(g + "patches.tsv"), StandardCharsets.UTF_8).contains("the player's cuts"), "the pack's key reads the unsigned kit's patches.tsv (PackCheck)");
+        StringBuilder ulog = new StringBuilder();
+        check(Kits.fetch(c, ID, "Game", null, l -> ulog.append(l).append('\n')).equals(Kits.unsigned(c, ID)) && ulog.toString().contains(Kits.UNSIGNED_LOG)
+                && ulog.toString().contains(sha(changedGame)) && ulog.toString().contains("2.0.0-test"), "the build log's mark: " + ulog);
+        check(Kits.importFile(c, new ByteArrayInputStream(changedGame), apk, fullTable).unsigned, "the same file again: the yes is remembered by its SHA-256, not asked");
+        byte[] changedAgain = zip("kit.tsv", uhead, g + "game.tsv", "title_id\t" + ID + "\nname\tChanged once more\n");
+        check(Kits.importFile(c, new ByteArrayInputStream(changedAgain), apk, fullTable).ask != null, "another file: asked again, the yes is not global");
+        Kits.declineUnsigned(c, sha(changedAgain));
+        check(Arrays.equals(Files.readAllBytes(Kits.kit(c, ID).toPath()), changedGame), "declining another file keeps the one in use");
+        // placing it: its tables over the folder, the APK's code kept, never a .py of the kit
+        File ugame = new File(root, "urepo/dm/games/" + ID);
+        ugame.mkdirs();
+        Files.write(new File(ugame, "patches.py").toPath(), "# the APK's\n".getBytes(StandardCharsets.UTF_8));
+        Kits.place(c, new File(root, "urepo"), ID);
+        check(new String(Files.readAllBytes(new File(ugame, "game.tsv").toPath()), StandardCharsets.UTF_8).contains("Changed by a player")
+                && new String(Files.readAllBytes(new File(ugame, "patches.py").toPath()), StandardCharsets.UTF_8).equals("# the APK's\n"), "placed: the kit's tables, the APK's code");
+        File upack = new File(root, "upack");
+        upack.mkdirs();
+        Kits.keep(c, ID, upack);
+        String rec = new String(Files.readAllBytes(Kits.kept(upack, Kits.RECORD).toPath()), StandardCharsets.UTF_8);
+        check(rec.contains("unsigned\t1") && rec.contains(sha(changedGame)) && Kits.builtUnsigned(upack) && Kits.fix(c, ID, upack) == null, "the pack's record says unsigned, no fix question meanwhile");
+        check(Kits.mark(c, ID, upack).equals(Kits.MARK) && Kits.runNote(c, ID, upack).contains("UNSIGNED") && Kits.shareLine(c, ID, upack).contains("UNSIGNED")
+                && Kits.shareLine(c, ID, upack).contains("Allow unsigned build kits on"), "the mark on the card and page, the game's log and a shared build log");
+        check(Kits.runNote(c, ID, new File(root, "nowhere")) == null && Kits.shareLine(c, OTHER, null).contains("signed kits"), "a game without one: no run line, its shared log says signed");
+
+        // adding a game the app does not list: only with the kit's own index row of the APK rows' shape and no code (the signed index's rule, Kits.addProblem)
+        String ahead = "format\t1\ntitle_id\t" + addId + "\n", ag = "dm/games/" + addId + "/";
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(zip("kit.tsv", ahead, ag + "game.tsv", "name\tA data-only game\n")), apk, fullTable), "no index row"),
+                "a new game without an index row");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(zip("kit.tsv", ahead + "index\t" + wide(addId, "A game with code", "1", ""), ag + "game.tsv", "name\tA\n")), apk, fullTable),
+                "patches.py"), "a new game whose row says it has code");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(zip("kit.tsv", ahead + "index\t" + addRow + "\textra", ag + "game.tsv", "name\tA\n")), apk, fullTable),
+                "columns"), "a new game's row of another shape");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(zip("kit.tsv", ahead + "index\t" + wide(OTHER, "B", "", ""), ag + "game.tsv", "name\tA\n")), apk, fullTable),
+                "another game"), "an index row of another game");
+        byte[] adder = zip("kit.tsv", ahead + "index\t" + addRow + "\n", ag + "game.tsv", "title_id\t" + addId + "\n", ag + "shader_pairs.tsv", "00\t01\n", "profiles/" + addId + ".profile.bin", "PNRP");
+        Kits.Taken addAsk = Kits.importFile(c, new ByteArrayInputStream(adder), apk, fullTable);
+        check(addAsk.ask != null && addAsk.ask.adds && addAsk.ask.name.equals("A data-only game") && addAsk.ask.version.isEmpty(), "the question says it adds the game, named by its row");
+        check(Kits.index(fullTable).equals(fullTable), "not listed before the yes");
+        Kits.acceptUnsigned(c, sha(adder), fullTable);
+        check(Kits.index(fullTable).equals(fullTable + "\n" + addRow) && Kits.index(fullTable, false).equals(fullTable) && Kits.notAdded(addId) == null, "yes: the kit's row adds the game, after the APK's");
+        check(Kits.kit(c, addId).equals(Kits.unsigned(c, addId)) && Kits.mark(c, addId, null).equals(Kits.MARK), "its kit, its mark");
+        File apack = new File(root, "apack");
+        apack.mkdirs();
+        Kits.keep(c, addId, apack);
+        check(Kits.builtUnsigned(apack) && Kits.playFiles(Kits.kit(c, addId), addId).containsKey(Kits.PROFILE) && Kits.kept(apack, Kits.PROFILE) != null, "a game with no manifest row keeps its play files");
+
+        // a checked kit file of a known game ends the unsigned one in use; the signed path is as it was
+        Kits.Taken signedAgain = Kits.importFile(c, new ByteArrayInputStream(kit), apk, fullTable);
+        check(signedAgain.checked && !Kits.isUnsigned(c, ID) && Kits.kit(c, ID).equals(signedKit), "a checked kit of the game: the release's kit again");
+        Kits.importFile(c, new ByteArrayInputStream(changedGame), apk, fullTable);   // remembered: used at once
+        check(Kits.isUnsigned(c, ID), "the remembered unsigned kit again");
+
+        // off again: nothing is deleted; the known game builds with its signed kit, its pack shows it needs one; the added game is not listed, and says why
+        String onState = Kits.unsignedState(c);
+        check(!Kits.allowUnsigned(c, false), "turned off");
+        check(!Kits.unsignedState(c).equals(onState) && states.add(Kits.unsignedState(c)), "off changes the covers' state: " + Kits.unsignedState(c));
+        check(Kits.unsigned(c, ID).isFile() && Kits.unsigned(c, addId).isFile() && Kits.unsignedGames(c).size() == 2, "nothing deleted");
+        check(Kits.kit(c, ID).equals(signedKit) && !Kits.isUnsigned(c, ID) && Kits.builtWith(c, ID).isEmpty(), "the known game builds with its signed kit");
+        check(Kits.mark(c, ID, upack).equals(Kits.MARK_OFF) && Kits.mark(c, ID, null) == null && Kits.FIX_BUILD.equals(Kits.fix(c, ID, upack)), "its unsigned pack needs a signed kit (rebuild)");
+        check(Kits.index(fullTable).equals(fullTable) && Kits.notAdded(addId).contains("Allow unsigned build kits is off") && Kits.mark(c, addId, apack).equals(Kits.MARK_OFF),
+                "the added game is not listed, and says why: " + Kits.notAdded(addId));
+        check(Kits.runNote(c, ID, upack).contains("off now") && Kits.shareLine(c, ID, upack).contains("Allow unsigned build kits off"), "its logs say the switch is off");
+        check(refused(() -> Kits.importFile(c, new ByteArrayInputStream(changedAgain), apk, fullTable), "is not the app's own"), "off: the byte for byte rule again, even for a kit said yes to");
+        String offState = Kits.unsignedState(c);
+        check(Kits.removeUnsigned(c) == 2 && Kits.unsignedGames(c).isEmpty(), "Remove unsigned kits: the player's own tap");
+        check(!Kits.unsignedState(c).equals(offState), "and the covers' state changes with it");
+        check(Kits.mark(c, ID, upack).equals(Kits.MARK_OFF), "a removed kit leaves its pack needing a signed kit: the cover reads the pack upstream's entry names");
         System.out.println("ok");
     }
 }

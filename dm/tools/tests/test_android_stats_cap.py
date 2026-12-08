@@ -56,7 +56,7 @@ class Wiring(unittest.TestCase):
         pick = s[s.index('PUi.add(box, choices(c, labels, at, offered, i -> {'):]   # PEANUTS: the stats page's picker (StatsView) is Peanuts's
         pick = pick[:pick.index('}), 8);')]
         self.assertLess(pick.index('h.cap(caps[i]);'), pick.index('closeControl();'))
-        self.assertRegex(pick, r'if \(h\.capRunning\(\) != h\.cap\(\)\) openControl\(from, false\);', 'a pick that waits for a restart shows the note again')
+        self.assertRegex(pick, r'if \(h\.capRunning\(\) != h\.cap\(\)\) openControl\(from, CAP\);', 'a pick that waits for a restart shows the note again')
 
     def test_adb_takes_the_same_call(self):
         link = (REPO / 'android/app/src/main/java/dev/peanuts/ctl/GameLink.java').read_text(encoding='utf-8')

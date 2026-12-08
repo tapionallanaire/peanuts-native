@@ -14,6 +14,10 @@ ipa	HogwartsLegacy.ipa
 app_category	public.app-category.games
 # PEANUTS begin: Peanuts Local: no Play together. The game has no multiplayer; its main imports nn::ldn anyway (README.md)
 local_play	0
+# Console mode: handheld by default on a phone (no built-in gamepad) of 12 GB or less: docked on a Galaxy S24 Ultra (11 GB) froze for 1.2-3 s four times a minute through
+# Hogsmeade, each with a burst of the low-memory killer, at GPU 22-24 ms a frame; handheld held 30 fps in two minutes of the same walk (2026-11-24). The AYN Thor (12 GB, a
+# handheld) held 30 docked at GPU 13-17 ms, so devices with a built-in gamepad keep docked
+screen_mode_handheld	low_ram
 # PEANUTS end
 
 # ---- Versions ----

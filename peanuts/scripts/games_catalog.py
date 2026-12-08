@@ -6,7 +6,8 @@ this app version ships, from the sources the repository keeps:
 - dm/games/<title ID>/game.tsv: the profile's name, its builds (build rows: the update's version number and display version), the builds
   Android plays (android_builds; all build rows without it) and the package's version;
 - peanuts/games.tsv: the catalog's order, the name players know, the Game update cell where a profile has no display version ("?"),
-  whether a companion exists, and the GitHub accounts of the game's contributors (the Brought by column).
+  whether a companion exists, the GitHub accounts of the game's contributors (the Brought by column), and the other names players find it
+  by (the app's game search: dev.peanuts.ui.GameSearch).
 
     python3 peanuts/scripts/games_catalog.py            # write peanuts/games.json and the two tables
     python3 peanuts/scripts/games_catalog.py --refresh  # first: add a row to games.tsv for a game that ships without one, and set the
@@ -45,17 +46,18 @@ def titles(root=ROOT):
 
 
 def game_rows(root=ROOT):
-    """peanuts/games.tsv as {title ID: {'name', 'update', 'companion' True/False/None}}, in the file's order"""
+    """peanuts/games.tsv as {title ID: {'name', 'update', 'companion' True/False/None, 'since', 'contributors', 'aka'}}, in the file's order"""
     rows = {}
     for ln in (root / GAMES).read_text(encoding='utf-8').splitlines():
         if not ln.strip() or ln.startswith('#'):
             continue
-        cells = (ln.split('\t') + [''] * 5)[:6]
+        cells = (ln.split('\t') + [''] * 6)[:7]
         comp = cells[3].strip().casefold()
         rows[cells[0].strip()] = {'name': cells[1].strip(), 'update': cells[2].strip(),
                                   'companion': True if comp == 'yes' else False if comp == 'no' else None,
                                   'since': cells[4].strip(),   # the release a game first ships in; empty: an earlier one
-                                  'contributors': [c.strip() for c in cells[5].split(',') if c.strip()]}   # GitHub accounts
+                                  'contributors': [c.strip() for c in cells[5].split(',') if c.strip()],   # GitHub accounts
+                                  'aka': [c.strip() for c in cells[6].split(',') if c.strip()]}   # other names the app's search finds it by
     return rows
 
 
@@ -118,6 +120,7 @@ def build(root=ROOT, warn=print):
             'companion': row['companion'] if row else None,
             'since': row['since'] or None if row else None,
             'contributors': row['contributors'] if row else [],
+            'aka': row['aka'] if row else [],
             'profile': f'dm/games/{t}/game.tsv',
             'note': f'dm/games/{t}/README.md' if note.is_file() else None,
         })
@@ -218,7 +221,7 @@ def refresh(root=ROOT, warn=print, fetch=companions):
     out, seen = [], set()
     for ln in text.splitlines():
         if ln.strip() and not ln.startswith('#'):
-            cells = (ln.split('\t') + [''] * 5)[:6]
+            cells = (ln.split('\t') + [''] * 6)[:7]
             seen.add(cells[0].strip())
             if live is not None:
                 cells[3] = 'yes' if cells[0].strip() in live else 'no'

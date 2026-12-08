@@ -12,6 +12,11 @@
 #        gen_runtime_profile.py seed <title id> <out.bin>      (the title's vk_prewarm.bin, copied verbatim; empty file when it has none)
 #        gen_runtime_profile.py schema-stamp <out.c>           (the schema version this script's field tables imply, as a small .c; compiled once into the generic host)
 #        gen_runtime_profile.py schema                          (prints the schema version, for scripts)
+#        gen_runtime_profile.py c-regions --write | --check
+#                                                          (regenerates / verifies the marked regions in profile_rt.h (the dm_game_profile_t fields), game_profile_generic.h
+#                                                          (the scalar #defines) and test/dump_const.c + test/dump_runtime.c (the scalar print lines) from SCALAR and
+#                                                          LAYOUT below: these tables are the single source for those four files. Adding a simple scalar key = the
+#                                                          key in game.py, one SCALAR row and one LAYOUT row here (appended at the end), then `c-regions --write`)
 #        gen_runtime_profile.py check-all                        (every dm/games/* profile: the build guard - fails if header() emits a macro this script
 #                                                                  does not know, so an upstream addition is never silently wrong; see
 #                                                                  peanuts/scripts/check-runtime-profile.sh, which also builds and runs the equivalence test)
@@ -42,7 +47,7 @@ SCALAR = {
     'ROMFS_SUBST': ('romfs_subst', 'str'), 'NWINDOW_FN': ('nwindow_fn', 'int'), 'NSUBGROUP_ONE_LANE': ('nsubgroup_one_lane', 'int'),
     'NMESH_VEGETATION_CUT': ('nmesh_vegetation_cut', 'int'), 'NMESH_PREPASS_CUT': ('nmesh_prepass_cut', 'int'), 'NFPS_STEPS': ('nfps_steps', 'int'),
     'NDRS_CTL': ('ndrs_ctl', 'int'), 'NRES_LEVELS': ('nres_levels', 'int'),
-    'EVENT_WAIT': ('event_wait', 'int'), 'OCCLUSION_SPLIT_PASS': ('occlusion_split_pass', 'int'), 'LOW_RAM_PLACE_PART_MB': ('low_ram_place_part_mb', 'int'),
+    'LOW_RAM_PLACE_PART_MB': ('low_ram_place_part_mb', 'int'),
     'LOW_RAM_IMG_CACHE_MAX_MB': ('low_ram_img_cache_max_mb', 'int'), 'LOW_RAM_APP_POOL_MB': ('low_ram_app_pool_mb', 'int'),
     'PLACE_JOIN_MB': ('place_join_mb', 'int'), 'PUSH_DESC_QCOM_OLD_OFF': ('push_desc_qcom_old_off', 'int'),
     'RENDER_DEFAULT_OUT': ('render_default_out', 'str'), 'NRENDER_CFG': ('nrender_cfg', 'int'), 'NRT_POOL': ('nrt_pool', 'int'),
@@ -55,6 +60,8 @@ SCALAR = {
     'SPARSE_PLAIN_ALL': ('sparse_plain_all', 'int'),   # PEANUTS: vka_tex.c storage_mode / vka_tex_mirror_mip (game.tsv sparse_plain_all)
     'AVC_REORDER': ('avc_reorder', 'int'),   # PEANUTS: movie_avc_android.c open_codec (game.tsv avc_reorder)
     'DEPTH_MODE': ('depth_mode', 'int'),   # PEANUTS: vka_pso.c pcl_open (game.tsv depth_mode: 0 unset, 1 gl, 2 zero)
+    'BASELINE': ('baseline', 'int'),   # PEANUTS: vka_ctl.c gate_default (game.tsv baseline, the default-gate epoch the game was checked at)
+    'ADDRESS_SPACE': ('address_space', 'int'),   # hle_svc.c mem_init_once, guest_layout.h (game.tsv address_space, the NPDM's address space type)
 }
 # PRESENCE: macros header() emits only when the game.tsv key is set (optional; absent means "the host decides some other way", e.g. by SDK version).
 PRESENCE = {'SHARED_FONT_TTF': 'shared_font_ttf', 'NVN_API_MAJOR': 'nvn_api_major', 'NVN_API_MINOR': 'nvn_api_minor'}
@@ -65,10 +72,11 @@ ARRAY_NAMES = {'MODULES', 'DISPLAY_VERSIONS', 'WINDOW_FN', 'SUBGROUP_ONE_LANE', 
                'RENDER_CFG', 'RENDER_QUALITY', 'RT_POOL'}
 
 KNOWN = set(SCALAR) | set(PRESENCE) | ARRAY_NAMES
+FIELD_MACRO = {f: m for m, (f, _) in SCALAR.items()}   # struct field -> macro name
 
 # Found in review: the schema must cover the *layout* (field order, sizes, capacities), not only the known-macro-name set - a same-size field
-# reorder or type-width change keeps every macro name the same and would otherwise pass unnoticed. LAYOUT is profile_rt.h's dm_game_profile_t field list,
-# by hand, in its exact declared order, as (field name, C type) pairs: both this hash and DM_PROFILE_LAYOUT_SIZE (schema_stamp, from the real encoder
+# reorder or type-width change keeps every macro name the same and would otherwise pass unnoticed. LAYOUT is the source of profile_rt.h's dm_game_profile_t
+# field list (c-regions --write generates the struct from it), in its exact declared order, as (field name, C type) pairs: both this hash and DM_PROFILE_LAYOUT_SIZE (schema_stamp, from the real encoder
 # output) feed into the schema, and profile_rt.c's _Static_assert(sizeof(dm_game_profile_t) == DM_PROFILE_LAYOUT_SIZE, ...) catches the struct drifting
 # from this list even when a profile.bin built from an old or new layout happens to be the same total size.
 LAYOUT = [
@@ -85,7 +93,7 @@ LAYOUT = [
     ('nmesh_vegetation_cut', 'u32'), ('mesh_vegetation_cut', 'u64[128]'), ('nmesh_prepass_cut', 'u32'), ('mesh_prepass_cut', 'row[64]:u64x4'),
     ('nfps_steps', 'u32'), ('fps_steps', 'row[8]:char[48]+u64+u32+u32+u32+u64[3]'), ('ndrs_ctl', 'u32'), ('drs_ctl', 'row[8]:char[48]+u64x4'),
     ('nres_levels', 'u32'), ('res_levels', 'row[8]:char[48]+u64+u32+u32+row[12]:u64+u32'),
-    ('event_wait', 'u32'), ('occlusion_split_pass', 'u32'), ('low_ram_place_part_mb', 'u32'), ('low_ram_img_cache_max_mb', 'u32'), ('low_ram_app_pool_mb', 'u32'), ('place_join_mb', 'u32'),
+    ('low_ram_place_part_mb', 'u32'), ('low_ram_img_cache_max_mb', 'u32'), ('low_ram_app_pool_mb', 'u32'), ('place_join_mb', 'u32'),
     ('push_desc_qcom_old_off', 'u32'),
     ('render_default_out', 'char[16]'), ('render_quality', 'u32[4]'),
     ('nrender_cfg', 'u32'), ('render_cfg', 'row[4]:char[48]+u64+u32x4+u32[8][4]+u32x5'),
@@ -99,6 +107,8 @@ LAYOUT = [
     ('sparse_plain_all', 'u32'),   # PEANUTS
     ('avc_reorder', 'u32'),   # PEANUTS
     ('depth_mode', 'u32'),   # PEANUTS
+    ('baseline', 'u32'),   # PEANUTS
+    ('address_space', 'u32'),
 ]
 
 
@@ -458,7 +468,7 @@ def build_profile_bytes(g, modules_override=None):
     rl_rows = [row_res_levels(b_, table, lvln, nl, (lists + [(0, 0)] * 12)[:12]) for b_, table, lvln, nl, lists in rl]
     b, a = pack_rows(rl_rows, CAPS['res_levels'], zrl); p.sub(b, a)
 
-    for n in ('EVENT_WAIT', 'OCCLUSION_SPLIT_PASS', 'LOW_RAM_PLACE_PART_MB', 'LOW_RAM_IMG_CACHE_MAX_MB', 'LOW_RAM_APP_POOL_MB', 'PLACE_JOIN_MB', 'PUSH_DESC_QCOM_OLD_OFF'): p.u32(as_int(val(n)))
+    for n in ('LOW_RAM_PLACE_PART_MB', 'LOW_RAM_IMG_CACHE_MAX_MB', 'LOW_RAM_APP_POOL_MB', 'PLACE_JOIN_MB', 'PUSH_DESC_QCOM_OLD_OFF'): p.u32(as_int(val(n)))
     p.raw(unq(val('RENDER_DEFAULT_OUT')), 16)
     rq = [as_int(x) for x in split_top(unbrace(val('RENDER_QUALITY')))]
     assert len(rq) == 4, rq
@@ -473,18 +483,156 @@ def build_profile_bytes(g, modules_override=None):
     p.u32(nrt)
     zrt = row_rt_pool('', '', 0, 0, 0, 0, [], [], [], 0)
     b, a = pack_rows([row_rt_pool(*r) for r in rt], CAPS['rt_pool'], zrt); p.sub(b, a)
-    p.u64(as_int(val('TEX_POOL_RANGE')))   # PEANUTS
-    p.u32(as_int(val('AVC_LOW_LATENCY')))   # PEANUTS
-    p.u32(as_int(val('MOVIE_NV12_COLORSPACE')))   # PEANUTS
-    p.u32(as_int(val('SB_GW')))   # PEANUTS
-    p.u32(as_int(val('IMAGE_RAW32')))   # PEANUTS
-    p.u32(as_int(val('TBUF_COPY_OFF')))   # PEANUTS
-    p.u32(as_int(val('SPARSE_PLAIN_ALL')))   # PEANUTS
-    p.u32(as_int(val('AVC_REORDER')))   # PEANUTS
-    p.u32(as_int(val('DEPTH_MODE')))   # PEANUTS
+    # Every simple scalar key appended to LAYOUT after rt_pool: packed from the tables (macro found through SCALAR, width through LAYOUT), so a new key
+    # needs no edit here. Its order in the profile.bin is its order in LAYOUT.
+    for field, typ in LAYOUT[[n for n, _ in LAYOUT].index('rt_pool') + 1:]:
+        macro = FIELD_MACRO.get(field)
+        problem = appended_field_problem(field, typ)
+        if problem: sys.exit(f'gen_runtime_profile.py: {problem}')
+        (p.u32 if typ == 'u32' else p.u64)(as_int(val(macro)))
 
     out, _ = p.finish()
     return out
+
+
+# --- generated C regions --------------------------------------------------------------------------------------------------------------------------
+# One source for four C files (SCALAR + LAYOUT above; the notes/casts/array declarations below are the only per-field extras). Each file holds one
+# region between a BEGIN and an END marker line; `c-regions --write` rewrites the regions, `--check` (and peanuts/tests/test_runtime_profile_regions.py)
+# fails when a file differs from what the tables generate. Everything outside the markers is hand-written and untouched.
+
+# Field comments carried into profile_rt.h (struct field) and game_profile_generic.h (the #define) for the field.
+FIELD_NOTES = {
+    'magic': 'DM_PROFILE_MAGIC: a file of another kind is refused',
+    'schema': 'DM_PROFILE_MAGIC, DM_PROFILE_SCHEMA_VERSION (gen_runtime_profile.py): a mismatch is refused, never silently defaulted',
+    'has_shared_font_ttf': 'presence macro: absent (has=0) -> the host decides by SDK version, as today (hle_sdk16.c)',
+    'has_nvn_api': 'presence macro: absent (has=0) -> decided by SDK version (hle_nvn.c)',
+    'push_desc_qcom_old_off': 'game.tsv push_desc_qcom_old off (vka_pso.c layout_slow)',
+    'tex_pool_range': 'PEANUTS: game.tsv tex_pool_range (hle_nvn.c texpool_range)',
+    'avc_low_latency': 'PEANUTS: game.tsv avc_low_latency (movie_avc_android.c)',
+    'movie_nv12_colorspace': 'PEANUTS: game.tsv movie_nv12_colorspace (hle_movie.c)',
+    'sb_gw': 'PEANUTS: game.tsv sb_gw on (vka_draw.c stage_writes)',
+    'image_raw32': 'PEANUTS: profile image_raw32 (vka_tex.c id_view)',
+    'tbuf_copy_off': 'PEANUTS: game.tsv tbuf_copy off (vka_draw.c tbuf_view)',
+    'sparse_plain_all': 'PEANUTS: profile sparse_plain_all (vka_tex.c storage_mode / vka_tex_mirror_mip)',
+    'avc_reorder': 'PEANUTS: game.tsv avc_reorder (movie_avc_android.c open_codec)',
+    'baseline': 'PEANUTS: game.tsv baseline (vka_ctl.c gate_default: below a default gate\'s epoch the game keeps its old default)',
+    'address_space': "game.tsv address_space, the NPDM's address space type: 39 = the Switch's 64 GB alias region (hle_svc.c mem_init_once, guest_layout.h)",
+}
+# Scalar macros whose call sites want an int (the field itself keeps its LAYOUT width): the #define casts, and the dump files print it as %d.
+INT_CAST = {'TEX_POOL_RANGE', 'AVC_REORDER', 'MOVIE_NV12_COLORSPACE'}
+# The C declaration of every LAYOUT field that is not a plain u32 / u64 / char[N] / u32[N]: arrays and row arrays, whose row types and caps live in profile_rt.h.
+ARRAY_DECL = {
+    'modules': 'char modules[DM_PROFILE_MODULES_CAP][32]',
+    'display_versions': 'dm_pf_display_version_t display_versions[DM_PROFILE_DISPLAY_VERSIONS_CAP]',
+    'window_fn': 'dm_pf_window_fn_t window_fn[DM_PROFILE_WINDOW_FN_CAP]',
+    'subgroup_one_lane': 'uint64_t subgroup_one_lane[DM_PROFILE_SUBGROUP_ONE_LANE_CAP]',
+    'mesh_vegetation_cut': 'uint64_t mesh_vegetation_cut[DM_PROFILE_MESH_VEGETATION_CUT_CAP]',
+    'mesh_prepass_cut': 'dm_pf_mesh_prepass_cut_t mesh_prepass_cut[DM_PROFILE_MESH_PREPASS_CUT_CAP]',
+    'fps_steps': 'dm_pf_fps_steps_t fps_steps[DM_PROFILE_FPS_STEPS_CAP]',
+    'drs_ctl': 'dm_pf_drs_ctl_t drs_ctl[DM_PROFILE_DRS_CTL_CAP]',
+    'res_levels': 'dm_pf_res_levels_t res_levels[DM_PROFILE_RES_LEVELS_CAP]',
+    'render_cfg': 'dm_pf_render_cfg_t render_cfg[DM_PROFILE_RENDER_CFG_CAP]',
+    'rt_pool': 'dm_pf_rt_pool_t rt_pool[DM_PROFILE_RT_POOL_CAP]',
+}
+REGION_BEGIN = '// BEGIN GENERATED by dm/peanuts/profile/gen_runtime_profile.py c-regions (edit SCALAR/LAYOUT there, then run `c-regions --write`): '
+REGION_END = '// END GENERATED: '
+C_REGION_FILES = {   # path from the repo root -> region name
+    'dm/peanuts/profile/profile_rt.h': 'struct-fields',
+    'dm/peanuts/profile/game_profile_generic.h': 'scalar-defines',
+    'dm/peanuts/profile/test/dump_const.c': 'scalar-dump',
+    'dm/peanuts/profile/test/dump_runtime.c': 'scalar-dump',
+}
+
+
+def c_decl(field, typ):
+    if field in ARRAY_DECL: return ARRAY_DECL[field]
+    m = re.fullmatch(r'(u32|u64|char)(?:\[(\d+)\])?', typ)
+    if not m: sys.exit(f'gen_runtime_profile.py: LAYOUT field {field} has type {typ}, which needs an ARRAY_DECL row')
+    base = {'u32': 'uint32_t', 'u64': 'uint64_t', 'char': 'char'}[m[1]]
+    if m[1] == 'char' and not m[2]: sys.exit(f'gen_runtime_profile.py: LAYOUT field {field}: char needs a length')
+    return f'{base} {field}' + (f'[{m[2]}]' if m[2] else '')
+
+
+def region_struct():
+    out = []
+    for field, typ in LAYOUT:
+        note = FIELD_NOTES.get(field)
+        out.append(f'    {c_decl(field, typ)};' + (f'   // {note}' if note else ''))
+    return out
+
+
+def region_defines():
+    out = []
+    for macro, (field, _) in SCALAR.items():
+        note = FIELD_NOTES.get(field)
+        rhs = f'((int)g_profile.{field})' if macro in INT_CAST else f'(g_profile.{field})'
+        out.append(f'#define DM_GAME_{macro} {rhs}' + (f'   // {note}' if note else ''))
+    return out
+
+
+def dump_fmt(field, kind):   # (printf format, cast) of one scalar in both dump files; the same text on both sides keeps their diff meaningful
+    if kind == 'str': return '%s', ''
+    if dict(LAYOUT)[field] == 'u64' and FIELD_MACRO[field] not in INT_CAST: return '%llu', '(unsigned long long)'
+    return '%d', '(int)'
+
+
+def region_dump(runtime):
+    out = []
+    for macro, (field, kind) in SCALAR.items():
+        fmt, cast = dump_fmt(field, kind)
+        src = f'p->{field}' if runtime else f'DM_GAME_{macro}'
+        out.append(f'    printf("{field}={fmt}\\n", {cast}{src});')
+    return out
+
+
+def region_text(path):
+    name = C_REGION_FILES[path]
+    return {'struct-fields': region_struct, 'scalar-defines': region_defines}.get(name, lambda: region_dump(path.endswith('dump_runtime.c')))()
+
+
+def splice(path, text, body):
+    name = C_REGION_FILES[path]
+    b, e = REGION_BEGIN + name, REGION_END + name
+    lines = text.split('\n')
+    try: i, j = lines.index(b), lines.index(e)
+    except ValueError: sys.exit(f'gen_runtime_profile.py: {path}: marker lines "{b}" / "{e}" not found')
+    return '\n'.join(lines[:i + 1] + body + lines[j:])
+
+
+# the fields before rt_pool are packed one by one in build_profile_bytes; a key added there would not be packed, so new keys are appended after rt_pool
+FIXED_FIELDS = 79   # LAYOUT's fields up to and including rt_pool (PEANUTS: +1 for host_env)
+
+
+def appended_field_problem(field, typ):
+    """Why a field appended after rt_pool cannot be packed by the loop in build_profile_bytes, or None"""
+    macro = FIELD_MACRO.get(field)
+    if macro is None: return f'LAYOUT field {field} has no SCALAR row (add one: macro -> (field, kind))'
+    if typ not in ('u32', 'u64'): return f'LAYOUT field {field} is {typ}: a key appended after rt_pool is a number (u32 or u64); a string or array needs its own encoder'
+    return None
+
+
+def layout_problems():
+    names = [n for n, _ in LAYOUT]
+    out = []
+    if 'rt_pool' not in names or names.index('rt_pool') + 1 != FIXED_FIELDS:
+        out.append('a field was inserted before rt_pool: append new keys at the end of LAYOUT (the fields before rt_pool are packed by hand)')
+    else:
+        out += [p for p in (appended_field_problem(f, t) for f, t in LAYOUT[FIXED_FIELDS:]) if p]
+    return out
+
+
+def c_regions(write):
+    """Paths whose marked region differs from what SCALAR/LAYOUT generate (rewritten when write is set)."""
+    for problem in layout_problems(): sys.exit(f'gen_runtime_profile.py c-regions: {problem}')
+    root = HERE.parent.parent.parent
+    stale = []
+    for path in C_REGION_FILES:
+        f = root / path
+        old = f.read_text(); new = splice(path, old, region_text(path))
+        if new != old:
+            stale.append(path)
+            if write: f.write_text(new)
+    return stale
 
 
 def schema_stamp_h():
@@ -506,6 +654,11 @@ def main():
         Path(a[2]).write_bytes(p.read_bytes() if p.is_file() else b'')
     elif len(a) == 2 and a[0] == 'schema-stamp':
         Path(a[1]).write_text(schema_stamp_h())
+    elif len(a) == 2 and a[0] == 'c-regions' and a[1] in ('--write', '--check'):
+        stale = c_regions(a[1] == '--write')
+        if a[1] == '--write': print(f'c-regions: rewrote {len(stale)} file(s)' + ''.join(f'\n  {x}' for x in stale))
+        elif stale: sys.exit('c-regions: stale (run gen_runtime_profile.py c-regions --write): ' + ', '.join(stale))
+        else: print('c-regions: up to date')
     elif a == ['schema']:
         print(schema_version())
     elif a == ['check-all']:
@@ -514,7 +667,7 @@ def main():
         print(f'gen_runtime_profile.py check-all: {len(games)} profiles, all macros known, schema {schema_version():#010x}, layout {layout_size()} bytes')
     else:
         sys.exit('usage: gen_runtime_profile.py profile <id> <out.bin> | profile-modules <id> <out.bin> <mod1,mod2,...> | seed <id> <out.bin> | '
-                 'schema-stamp <out.h> | schema | check-all')
+                 'schema-stamp <out.h> | c-regions --write|--check | schema | check-all')
 
 
 if __name__ == '__main__':

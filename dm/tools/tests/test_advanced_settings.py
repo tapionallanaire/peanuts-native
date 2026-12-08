@@ -25,9 +25,9 @@ class AdvancedSettings(unittest.TestCase):
     def test_real_table_is_complete_and_valid(self):
         keys, ids = A.profile_keys()
         wp = REPO / 'wiki/Settings-Advanced.md'
-        bad = A.problems(A.load(), A.read_env(), keys, ids, A.java_strings(), wp.read_text() if wp.exists() else '')
+        bad = A.problems(A.load(), A.read_env(), keys, ids, A.java_strings(), wp.read_text(encoding='utf-8') if wp.exists() else '')
         self.assertEqual(bad, [])
-        self.assertEqual((A.TABLE).read_text(), A.text(A.load()), 'run dm/tools/advanced_switches.py')
+        self.assertEqual((A.TABLE).read_text(encoding='utf-8'), A.text(A.load()), 'run dm/tools/advanced_switches.py')
 
     def test_missing_and_extra_rows_fail(self):
         self.assertEqual(A.problems([row('DM_A'), row('DM_B'), row('DM_P')], ENV), [])

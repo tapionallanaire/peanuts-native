@@ -1,4 +1,4 @@
-# PEANUTS: Persona 5 Tactica (Switch, update 1.1.0 = v262144), SDK 16.2.0, Unity 2021.3.23f1 IL2CPP, NVN.
+# Persona 5 Tactica (Switch, update 1.1.0 = v262144), SDK 16.2.0, Unity 2021.3.23f1 IL2CPP, NVN.
 title_id	010087701B092000
 program_id	010087701B092000
 
@@ -17,9 +17,10 @@ mem_reserve	0x498000000
 mem_alias	0x400000000
 mem_stack	0x80000000
 app_pool	0xCD500000
+# 16 MiB, as main.npdm declares
 sys_resource	0x1000000
 
-# PEANUTS: Unity 2021.3.23f1 delta-time game (FPSLocker Warehouse 1.1.0 circle: no patch needed beyond NVN present interval).
+# Unity 2021.3.23f1 delta-time game (FPSLocker Warehouse 1.1.0 circle: no patch needed beyond NVN present interval).
 present_interval	display
 fps_limit	30
 fps_limit_min	30

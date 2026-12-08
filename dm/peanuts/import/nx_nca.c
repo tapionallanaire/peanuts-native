@@ -910,13 +910,48 @@ int nx_title_control(const NxTitle *t, NxNca *ctl) {
     return nx_nca_open(ctl, t->c, e);
 }
 
+// PEANUTS (#1697, #1745, #1750): 1 when the first 0x400 bytes of the NCA at e decrypt to an NCA's header with prod.keys' header_key, as nx_nca_open_store
+// reads them; 0 when they do not; -1 when they cannot be read. Quiet: a read that fails leaves the error the caller had
+static int header_reads(const NxContainer *c, const NxEntry *e) {
+    uint8_t h[0x400]; NxAes a1, a2;
+    if (e->size < 0xC00 || pread(c->fd, h, sizeof h, (off_t)e->off) != (ssize_t)sizeof h) return -1;
+    nx_aes_init(&a1, nx_keys.header_key); nx_aes_init(&a2, nx_keys.header_key + 16);
+    nx_aes_xts_decrypt(&a1, &a2, 0, 0x200, h, h, 0x400);
+    return !memcmp(h + 0x200, "NCA3", 4) || !memcmp(h + 0x200, "NCA2", 4);
+}
+
+// PEANUTS (#1697, #1745, #1750): a title's meta NCA whose header does not decrypt to an NCA's said only "<nca>: not an NCA (wrong header key?)", and the app's
+// card "Tap Retry", which can never help. Three players saw it on a base game while the probe of their update file, with the same keys, read its meta NCA:
+// their keys were right. The rest of the file tells the cases apart, and the message says which, starting with the file's name, which the card names
+// (dev.peanuts.build.Compressed): a header in the clear (a tool decrypted the NCA); one damaged NCA in a file whose other NCAs read with the same keys; or a
+// file none of whose NCAs read with them (the header_key is not a console's, or the file is not a dump). Any other failure keeps the message it had, a
+// cut-off file's too (an entry past the file's end: nx_nca_open_store says so)
+static void meta_not_nca(const NxContainer *c, const NxEntry *e) {
+    struct stat st; if (fstat(c->fd, &st) || e->off > (uint64_t)st.st_size || e->size > (uint64_t)st.st_size - e->off) return;
+    if (header_reads(c, e) != 0) return;
+    uint8_t raw[0x204];
+    if (pread(c->fd, raw, sizeof raw, (off_t)e->off) == (ssize_t)sizeof raw && (!memcmp(raw + 0x200, "NCA3", 4) || !memcmp(raw + 0x200, "NCA2", 4))) {
+        nx_err("%s: %s does not read as an NCA: its header is not encrypted, as a tool that decrypts NCAs leaves it", leaf_name(c->path), e->name); return;
+    }
+    int others = 0;
+    for (int i = 0; i < c->n; i++) {
+        const NxEntry *f = &c->e[i]; size_t l = strlen(f->name);
+        if (f == e || l < 4 || (strcmp(f->name + l - 4, ".nca") && strcmp(f->name + l - 4, ".ncz"))) continue;
+        int r = header_reads(c, f); if (r < 0) continue;
+        if (r) { nx_err("%s: %s does not read as an NCA, while the file's other NCAs read with the same keys: the file is damaged", leaf_name(c->path), e->name); return; }
+        others++;
+    }
+    nx_err("%s: %s does not read as an NCA, nor %s (wrong header key, or not a dump?)", leaf_name(c->path), e->name,
+           others == 0 ? "is there another NCA in the file to try" : others == 1 ? "does the file's other NCA" : "do any of the file's other NCAs");
+}
+
 int nx_container_titles(NxContainer *c, NxTitle **out, int *count) {
     NxTitle *ts = NULL; int n = 0;
     for (int i = 0; i < c->n; i++) {
         const NxEntry *e = &c->e[i]; size_t l = strlen(e->name);
         int is_meta = (l > 9 && !strcmp(e->name + l - 9, ".cnmt.nca")) || c->kind == 2;
         if (!is_meta) continue;
-        NxNca m; if (nx_nca_open(&m, c, e)) { if (c->kind == 2) continue; goto fail; }
+        NxNca m; if (nx_nca_open(&m, c, e)) { if (c->kind == 2) continue; meta_not_nca(c, e); goto fail; }
         if (m.content_type != 1) { nx_nca_close(&m); continue; }
         int s = nx_nca_find_section(&m, NX_FS_PFS0); NxNode *root = s >= 0 ? nx_pfs0_tree(&m, s) : NULL; if (s < 0) nx_err("%s: the meta NCA %s has no PFS0 section", c->path, e->name);
         if (!root && s >= 0 && !m.key_ok) nx_err("%s: %s: %s", leaf_name(c->path), e->name, m.key_why);   // names the file, as a cut-off one is (#1427)

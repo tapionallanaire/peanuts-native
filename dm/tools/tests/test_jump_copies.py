@@ -596,8 +596,9 @@ class ScheduledOffsetsRewrite(unittest.TestCase):
         struct.pack_into('<6I', raw, 0x20, 0, 0x1000, 0x1000, 0x2000, 0x3000, 0x1000); struct.pack_into('<I', raw, 0x38, 0)
         tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp)
         src = Path(tmp) / 'input.nro'; src.write_bytes(raw)
+        # a time limit: a rewrite that hangs (a pool worker that never ends: test_rewrite_parallel.py) fails here, not at the job's limit
         run = subprocess.run([sys.executable, str(TOOLS / 'patch_nso.py'), str(src), tmp, 'nro0'],
-                             env=os.environ | {'DM_GAME': '010015100B514000', 'DM_REWRITE_J': str(jobs)}, capture_output=True, text=True)
+                             env=os.environ | {'DM_GAME': '010015100B514000', 'DM_REWRITE_J': str(jobs)}, capture_output=True, text=True, timeout=300)
         return run, Path(tmp)
 
     def test_the_rewriter_resolves_it_in_its_workers(self):

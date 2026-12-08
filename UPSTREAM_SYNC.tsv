@@ -1,0 +1,7 @@
+# Latest upstream sync marker for this fork.
+# Updated on every sync from igawa6/peanuts-native dev.
+upstream_repo	igawa6/peanuts-native
+upstream_branch	dev
+upstream_commit	e0eaa536e46de846abd494dd614b644ca6cbaf22
+upstream_date	2026-12-07 19:28:10 +0700
+upstream_subject	Profile ledger: present_snap and pso_mtl4 are player-setting defaults; Unity stream buffer rows name the landed rule (#2112)
