@@ -387,6 +387,12 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Found on:** [Pokémon Sword](../../dm/games/0100ABF008968000/README.md): after the [GFPAK reader](#bnsh-entries-of-gfpak-archives), 38 shaders the opening drew were still missing; none was a patched copy of a split shader (the nearest ones of the same length differ in hundreds of bytes). `main` imports `glslcCompile` from `subsdk1` but never calls it and holds no GLSL source. The only zlib stream in `main` that inflates (`main+0x1c98ed9`, 39.5 MB) holds 3,155 shaders (3,015 distinct, 3,112 pixel and 43 vertex); they covered all 38.
 - **Check:** a temporary trace in `nvnProgramSetShaders` (the key's code and control addresses, a backtrace and the heap around them) showed control sections packed back to back with technique names such as `ps_BrightPassT1_THRESHOLD_LUMINANCE_S1` beside them; the names are in `main`, and so is the data.
 
+### Visual Concepts 2K ZIP archives in main
+
+- **How it is stored:** `main`'s data holds ZIP archives (each found by its end record, `PK 05 06`, with the central directory right before it) whose `*.shader` members are one stage each: u32 magic `c69e1ce8`, u32, u32 control length, u32 code length, then from +0x18 the control section and the code area. Members are deflated (method 8); stored (0) and Oodle (27, 32) are read too.
+- **Reader:** `vc2k_main_shaders` and `vc2k_record` in `shader_split.py`, labels `main#VC2K@<data offset>+<stored size>+<raw size>+<method>`, single-stage programs (`SINGLE_STAGE`). A `main` with no `.shader` bytes is not scanned; a `.shader` member that does not decode to the magic is left. `dm/tools/tests/test_split_vc2k_main.py` covers it.
+- **Found on:** NBA 2K26 1.03 (`0100CBF022E18000`, no profile on `dev` yet): 181 ZIPs in `main`, 488 `.shader` members (209 vertex, 257 pixel, 18 compute, 4 geometry), 344 distinct keys: the UI, post-process and blit shaders. Of the other `main`s on hand none holds such a member (the pull request that added the reader lists them).
+
 ### Loose control sections and code areas in main (Bink 2)
 
 - **Symptom:** two `[RED] shader … is not in the shader map` lines and `program has no vertex shader` as the opening movie starts; every movie drew white.
@@ -545,6 +551,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Cause:** the translator's SPIR-V generator reuses an identical type, so a shared (or local) memory of 8 words took the support buffer's `uint[8]`, which carries `ArrayStride 16`; Workgroup and Private variables may have no explicit layout.
 - **Fix:** shared and local memory arrays get a type of their own (`CodeGen/Spirv/Declarations.cs` `DeclareMemories`, `TypeArray(…, forceIdAllocation: true)`).
 - **Found on:** [Orbitals](../../dm/games/040032B023CA4000/README.md): 24 compute shaders.
+
+### LZNA and Bitknit streams go to the game's own decoder
+
+- **Symptom:** a split whose ooz worker (`DM_OODLE_OOZ`, or `DM_OODLE_OOZ_LIB` on the phone) meets an LZNA or Bitknit stream stops with `the ooz worker (...) failed`, and the worker logs `decoder type 5 (lzna)` or `decoder type 11 (bitknit)`.
+- **Cause:** `unoodle` builds neither decoder: their upstream files carry no licence notice, so `unoodle.cpp` stubs them to fail ([dm/third_party/ooz/README.md](../../dm/third_party/ooz/README.md)). Kraken, Mermaid, Selkie and Leviathan are unaffected.
+- **Fix:** `shader_split.py` `oodle_ask` sends a stream whose first block header names decoder type 5 or 11 (`ooz_cannot`) to the game's own decoder when the split has one (`ooz_split.game_decoder`: the Mac host, or the phone's host library). A running ooz worker is closed for it; the game's decoder then takes the streams that follow. Without a game decoder (the PC builder) the stream still goes to the ooz worker, which refuses it as before. `dm/tools/tests/test_ooz_split.py` covers the routing.
+- **Found on:** NBA 2K26 (`0100CBF022E18000`, no profile on `dev` yet): the `.shader` members of its `.iff` ZIP archives are LZNA.
 
 ### The ooz worker decodes Oodle Leviathan wrongly on arm64
 <!-- PEANUTS: an entry of this fork. -->
