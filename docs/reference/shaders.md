@@ -2160,6 +2160,15 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Check:** `DM_VK_RT_LOG=<w>x<h>` lists a draw's texture bindings: before, the cube maps and the copy pass's depth texture were missing; after, they are present. `DM_VK_UB_PEEK=<key>` with `DM_VK_UB_PEEK_AT` shows the two words (low 20 bits of one, high bits of the other). On a replay of the capture the picture went from dark to lit and the three missing health bars appeared. The Metal host (`nvn_mtl.m`) has the same pattern; not checked.
 - **Found on:** [FINAL FANTASY XII THE ZODIAC AGE](../../dm/games/0100EB100AB42000/README.md) (0100EB100AB42000): the shaders `a4937ef7594b21e3` (cube maps of the lit materials) and `1f225c10a8c8c313` (the copy pass's depth texture; [GitHub issue #920](https://github.com/igawa6/peanuts-native/issues/920)).
 
+<!-- PEANUTS begin -->
+### Compute NOSLOT 32-element storage image arrays indexed through UBO_PTR handles (Android)
+
+- **Symptom:** (Android) Visual Concepts compute passes (such as static arena light-probe baking and post-processing) fail to bind storage images and leave outputs zeroed or black because the translator emitted a 32-element `DMSH_VK_BF_NOSLOT` storage image array (`cp_i*_cb0_40000000_`) whose index loads a handle from a constant byte offset of a `UBO_PTR` constant buffer.
+- **Cause:** `vka_shader.c` leaves `DMSH_VK_BF_NOSLOT` 32-element compute storage image arrays unbound as built because no fixed slot maps the array directly to a descriptor binding.
+- **Fix:** `vka_spv_cs_img_ubo` (`dm/gfx/vk_android/vka_spvpatch.c`) and `csimg_of` (`dm/gfx/vk_android/vka_shader.c`), controlled by `DM_VK_CS_IMG_UBO` (default `1`; `0` disables at restart, registered in `vka_ctl.c` and `docs/env_switches.tsv`), rewrite each resolved access chain into a scalar storage image variable bound via `DMSH_VK_KIND_IMG_UBO(reg, off)` with `DMSH_VK_BF_RW` set when passed to `OpImageWrite` or `OpImageTexelPointer`. Covered by unit tests in `dm/host/tests/t_android_spvpatch.c`.
+- **Found on:** NBA 2K26 (`0100CBF022E18000`, update 1.03, Visual Concepts engine).
+<!-- PEANUTS end -->
+
 ### The models a files mod brings draw incompletely (Android)
 
 - **Symptom:** with a files mod on (a mod of RomFS files, laid over the game's), parts of its own models are missing while the game's own draw; `[RED] vk: shader … (program stage N) is not in the shader library` for keys none of which are in the profile's `shader_map.tsv`, the same keys every run of the same place.
