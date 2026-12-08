@@ -84,7 +84,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 |---|---|---|---|---|---|---|
 | [Animal Crossing: New Horizons](#animal-crossing-new-horizons) | 0 | 0 | 0 | 0 | 0 | `build` |
 | [ASTRAL CHAIN](#astral-chain) | 0 | 0 | 112 | 0 | 0 | `build` → `game` |
-| [Batman: Arkham Knight](#batman-arkham-knight) | 8 | 0 | 0 | 0 | 0 | `build` → `game` ×4 |
+| [Batman: Arkham Knight](#batman-arkham-knight) | 8 | 0 | 0 | 0 | 0 | `build` → `game` ×2 |
 | [DARK SOULS: REMASTERED](#dark-souls-remastered) | 2 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Digimon Story Time Stranger](#digimon-story-time-stranger) | 1 | 0 | 0 | 0 | 0 | `build` |
 | [DOOM Eternal](#doom-eternal) | 4 | 0 | 0 | 0 | 0 | `build` → `game` |
@@ -255,10 +255,8 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 ### Batman: Arkham Knight
 
-[Batman: Arkham Knight](../../dm/games/0100ACD0163D0000/README.md), `0100ACD0163D0000`, [patches.tsv](../../dm/games/0100ACD0163D0000/patches.tsv), [patches.py](../../dm/games/0100ACD0163D0000/patches.py).
+[Batman: Arkham Knight](../../dm/games/0100ACD0163D0000/README.md), `0100ACD0163D0000`, [patches.tsv](../../dm/games/0100ACD0163D0000/patches.tsv).
 
-- **`build` → `game`**, race, gap, judgement: task ring push and pop barriers. A data race in the game's own task ring
-- **`build` → `game`**, address space, gap, judgement: UE3's GMalloc setup skipped, the host allocator in (hle_uemalloc.c). UE3 inlines the allocator's constructor into the GMalloc setup and has its own vtable layout (25 slots, 32-bit sizes), so the Unreal 4/5 discovery does not apply
 - **`build` → `game`**, race, gap, judgement: task ring push and pop barriers. A data race in the game's own task ring
 - **`build` → `game`**, address space, gap, judgement: UE3's GMalloc setup skipped, the host allocator in (hle_uemalloc.c). UE3 inlines the allocator's constructor into the GMalloc setup and has its own vtable layout (25 slots, 32-bit sizes), so the Unreal 4/5 discovery does not apply
 
@@ -1492,7 +1490,7 @@ Each profile row that sets a host switch for its game, and each patch of a profi
 | [TRIANGLE STRATEGY](../../dm/games/0100CC80140F8000/README.md) | `pso_async=off` | choice | Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame | Background pipelines trade first-run stalls for draws skipped while their pipelines are made (vka_draw.c g_skip_warm); this game keeps what such draws would have made, so with them on its first run draws wrong until the pipeline cache is warm: the opening map drawn white; the player may still turn them on | — |
 | [Luigi's Mansion 3](../../dm/games/0100DCA0064A6000/README.md) | `DM_LM3_FIXED_RES` | repair | option_patch words that pin the game's render scale and its docked cap to 1.0 (theboy181's Disable Dynamic Resolution, and the live scale pinned, #398) | the option itself is a real trade-off (more GPU time, a steady size), but the profile turns it on for every player (recommend any) because without it the Vulkan replay's images grew to 8,094 MiB at the opening bus cutscene on Turnip and a lift or room change can show the doubled picture: the replay keeps a separate image for each live render size | replay: live resolution variants sharing one physical image, as the Metal host's image_texture does (docs/reference/rendering.md, 'Live resolution variants share physical image storage'); then the recommend row goes and the option stays a choice |
 
-### Profile code: 18 enhance, 11 repair
+### Profile code: 18 enhance, 9 repair
 
 | Game | Patch | Class | Why | Retired by |
 |---|---|---|---|---|
@@ -1514,8 +1512,6 @@ Each profile row that sets a host switch for its game, and each patch of a profi
 | [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) | 60 fps frame step and render scale (ksys::VFR) | enhance | 60 fps and a render scale choice | — |
 | [Metroid Dread](../../dm/games/010093801237C000/README.md) | cutscene frame time from the game clock at a 60 fps target | enhance | cutscenes at the 60 fps target | — |
 | [Fire Emblem Engage](../../dm/games/0100A6301214E000/README.md) | Unity QualitySettings.vSyncCount held at 1 | enhance | 60 fps: the game asks for a vsync count of 2 | — |
-| [Batman: Arkham Knight](../../dm/games/0100ACD0163D0000/README.md) | task ring push and pop barriers | repair | a memory-order race in the engine's task ring: a dropped task and a hang | rewriter: an engine rule found by fingerprint (a load-acquire and store-release in the engine's queue) for every game on that engine version; the host has no fix: the phone's and Apple's cores reorder where the Switch's Cortex-A57 practically does not (UE3's task ring) |
-| [Batman: Arkham Knight](../../dm/games/0100ACD0163D0000/README.md) | UE3's GMalloc setup skipped, the host allocator in (hle_uemalloc.c) | repair | UE3's allocator reserves 37 GB of pools the host cannot give | rewriter: UE3's allocator found by its GMalloc setup, as Unreal 4/5's is found by name, or host: guest regions of the Switch's sizes, reserved without commit where the device's address space holds them, so the allocator's reservation needs no cut; where it cannot (the iPhone's guest block), the rewriter's allocator rule for the engine instead of a build's offsets |
 | [Batman: Arkham Knight](../../dm/games/0100ACD0163D0000/README.md) | task ring push and pop barriers | repair | a memory-order race in the engine's task ring: a dropped task and a hang | rewriter: an engine rule found by fingerprint (a load-acquire and store-release in the engine's queue) for every game on that engine version; the host has no fix: the phone's and Apple's cores reorder where the Switch's Cortex-A57 practically does not (UE3's task ring) |
 | [Batman: Arkham Knight](../../dm/games/0100ACD0163D0000/README.md) | UE3's GMalloc setup skipped, the host allocator in (hle_uemalloc.c) | repair | UE3's allocator reserves 37 GB of pools the host cannot give | rewriter: UE3's allocator found by its GMalloc setup, as Unreal 4/5's is found by name, or host: guest regions of the Switch's sizes, reserved without commit where the device's address space holds them, so the allocator's reservation needs no cut; where it cannot (the iPhone's guest block), the rewriter's allocator rule for the engine instead of a build's offsets |
 | [DOOM Eternal](../../dm/games/0100B1A00D8CE000/README.md) | RenderSubmit handoff: clear job handle and (fn, arg) before signaling/calling | repair | multi-core host scheduling exposes a RenderSubmit handoff race in id Tech 7 | rewriter: an engine rule found by fingerprint (a load-acquire and store-release in the engine's queue) for every game on that engine version; the host has no fix: the phone's and Apple's cores reorder where the Switch's Cortex-A57 practically does not (id Tech 7 RenderSubmit handoff) |
