@@ -4,18 +4,37 @@ Update 1.0.5 (v327680) over the base game; the base NSP is a 7 MB stub and the u
 
 Two pull requests brought this game up before this profile, separately: [#339](https://github.com/seedds/nxnative/pull/339) / [#340](https://github.com/seedds/nxnative/pull/340) and [#384](https://github.com/seedds/nxnative/pull/384). This port was done on its own and then checked against them; what it takes from them is named below.
 
+## Status
+
+- **Android:** on the release list since 0.1.9 (Android, below). 60 fps from 0.1.11 (`present_interval display`, `fps_limit 60`, `fps_modes 30,60`, `thermal_cap 1`; [Frame rate](#frame-rate)). On a phone without a fan the GPU clock is cut within minutes and 60 does not hold (Tested on).
+- **Mac:** 30 fps in the diner (Frame rate).
+
+## Tested on
+
+| Device | Driver | Build | Result |
+|---|---|---|---|
+| Galaxy Z Fold 8 (SM-F971B, Adreno 840), Android 17 | Turnip Gen8 V39 (`git-2648b2059f`) | a test build of another host branch with these frame-rate rows, before `thermal_cap`; 2026-12-08 | about 20 minutes of play at the 60 limit, charging: 55 to 60 fps for the first 2 minutes (GPU p50 6 to 12 ms), then thermal status 3 (severe), CPU caps 1.67/1.63 GHz, and 29 to 50 fps (GPU p50 22 to 32 ms) for the rest; frame time p50 23.8 ms, p95 30.9 ms over the run; memory footprint peak 2811 MiB; no crash, 0 audio underruns; Road markings fix on |
+| Galaxy Z Fold 8, as above | as above | the same host branch, game's own 30 (before these rows); 2026-12-07 | about 3 minutes: 30 fps, GPU p50 10 ms |
+| Galaxy S24 Ultra (Adreno 750), Android 17 | Turnip Gen8 V39 | 0.1.11.2, game's own 30; 2026-12-08 | Batmobile on Bleake Island, docked: GPU p50 7.6 ms at a 1000 MHz GPU clock, about 20 ms once the phone cut it to 366 MHz within 2 minutes; Road markings fix off: about 35 % less GPU time at the same clock, no blocks seen in the frames checked |
+
+## Builds
+
+| Build | Display version | `main` |
+|---|---|---|
+| v327680 (update) | 1.0.5 | `feae83dc…` |
+
 ## What it needs
 
 | Setting | Where | Why |
 |---|---|---|
-| The allocator's construction skipped; the host's allocator in its object | [`patches.tsv`](patches.tsv), `hle_uemalloc.c` layout `UE3` | it would reserve 1 GB + 37 GB of address space; see [Memory](#memory) |
-| Barriers in the task ring | `patches.tsv` | its push and pop publish an item with no barrier, and Apple's cores drop items; see [Threads](#threads) |
+| The allocator's construction skipped; the host's allocator in its object | [`patches.py`](patches.py), `hle_uemalloc.c` layout `UE3` | it would reserve 1 GB + 37 GB of address space; see [Memory](#memory) |
+| Barriers in the task ring | `patches.py` | its push and pop publish an item with no barrier, and Apple's cores drop items; see [Threads](#threads) |
 | Node area cut 1 GB → 62 MB and regions of 4 MB and more aligned to 2 MB, as SDK 20 | `dm/tools/sdk_patches.py`, the SDK-wide rules (`MATCH_CUTS`) on `sdk` build `2aef2cff…` | a row for this build gave the node area cut alone until 2026-10-30; the smoke route makes no region of 256 MB or more, and ran the same with the rules |
 | `shader_key_skip 0x770+0x78` | [`game.tsv`](game.tsv) | the engine shares one control section among shaders that differ only in GLSLC's compile information; see [Files and shaders](#files-and-shaders) |
 | A 2 GB block: `mem_reserve 0x80000000`, `mem_alias 0x58000000` | `game.tsv` | the host heap lies outside the block; see [Memory](#memory) |
 | `sys_resource 0x2000000` | `game.tsv` | the NPDM's 32 MB of system resource: virtual address memory |
 
-The game asks for present interval 2 and runs at 30 fps, as on the Switch. On Android it plays Game owned (that 30) by default; frame limits up to 60 are an experimental choice ([Frame rate](#frame-rate)). <!-- PEANUTS -->
+The game asks for present interval 2 and runs at 30 fps, as on the Switch. On Android the frame limit offers 30 or 60, 60 by default, and holds 30 while the phone is hot ([Frame rate](#frame-rate)). <!-- PEANUTS -->
 
 ## Files and shaders
 
@@ -34,15 +53,14 @@ The game asks for present interval 2 and runs at 30 fps, as on the Switch. On An
 ## Threads
 
 - **Resolved: every run froze as New Story loaded** (frame 7,800 in one, 11,700 in another): the picture stopped, the sound went on. The main thread spun in the game's wait for two jobs it had just handed the `GameAboveNormalWorker` threads (`main+0x12f8010`, the counter `main+0x511c0f0`, the jobs `main+0x12f8bc0`); both workers sat in the host's same-core handoff after signalling the main thread, waiting for it to block. The host held a waker whose affinity mask (0x5) allows another core, which Horizon would move there: [A same-core handoff holds only a waker pinned to that core](../../../docs/reference/threads.md#a-same-core-handoff-holds-only-a-waker-pinned-to-that-core). The fix is in `hle_thread.c`, for every game.
-- **The task ring's barriers** are #340's finding (freezes at the menus, in the opening and in the diner, 2 of 3 of its runs; [Lock-free queues published without barriers](../../../docs/reference/threads.md#lock-free-queues-published-without-barriers)). Its cut words were checked against this build's disassembly and are in `patches.tsv`; this port's runs did not meet that freeze before or after.
+- **The task ring's barriers** are #340's finding (freezes at the menus, in the opening and in the diner, 2 of 3 of its runs; [Lock-free queues published without barriers](../../../docs/reference/threads.md#lock-free-queues-published-without-barriers)). Its cut words were checked against this build's disassembly and are in `patches.py`; this port's runs did not meet that freeze before or after.
 
 ## Frame rate
 
-- **Current:** 30 fps in the diner on the Mac (an Apple M6, headless): frame time p50 33.4 / p95 42.8 ms, GPU p50 9.7 ms, about a minute after it loaded; the first seconds there are slower while pipelines are built on first use (p50 41.8 ms), and there is no `pso_manifest.tsv` yet. #384 runs it at 60 with `present_interval display` (the engine's own cap is 62); not taken here.
-- **What holds 30** (`main` 1.0.5, `feae83dc…`, read from the disassembly): the window is built with present interval 2 (`nvnWindowBuilderSetPresentInterval(…, 2)` at `main+0xb6ce70`; `nvnWindowSetPresentInterval` is never called). The engine's own limit is `UGameEngine::GetMaxTickRate` (vtable `main+0x3353848` slot `0x158`, `main+0x1283dd4`): with `GSystemSettings.bUseVSync` on (`main+0x5117244`; `bUseVSync=TRUE` in `Switch-BmSystemSettings.ini`) it returns the float at `GEngine+0x884` (`GEngine` at `main+0x511a150`), the 62 of `MaxSmoothedFrameRate=62` as far as #384's 60 shows; nothing in `main` writes it. `FrameRateLimitingSetting=7` (`GEngine+0x9a0`) is only the debug menu's "Limit FPS" index (7 = 30 fps in its table at `main+0x2cc3910`); no native code reads it to pace frames. The game's own benchmark mode (`RPlayerController::SetBenchmarkingActive`, `main+0x20178c4`) uncaps by clearing vsync, that index and `bSmoothFrameRate`. <!-- PEANUTS -->
-- **Game speed follows the elapsed time.** The time update (`main+0x1932960`) takes `appSeconds()` each frame, sleeps to `1 / GetMaxTickRate()` and sets `GDeltaTime` (`main+0x32b6570`) to the measured time, sleep included (no clamp: `MaxDeltaTime=0.0`); the fixed step (`GUseFixedTimeStep`, `main+0x4840464`, 1/30 s) is off unless the `USEFIXEDTIMESTEP` console command turns it on. So a rate above 30 should not speed the game up; the game's own systems at 40-60 (Batmobile physics, combat timing, cutscene sync) are not checked. <!-- PEANUTS -->
-- **Android (experimental):** `fps_limit_present 1` offers Game owned and frame limits of 20 to 60 fps; a limit passes interval 1 (`DM_FPSLOCKER_INTERVAL`), the host's limiter, and the `fpslocker` row `target_f32 0x511a150/0x884`, which writes the chosen rate into the engine's limit each frame, so the engine paces itself at it. Game owned is the recommended choice on every phone (`recommend any fps_cap=own`), and `thermal_cap 1` holds 30 while the phone is hot. Expected (from GPU time alone, docked 1080p with the Turnip road fixes): an Odin 2 (GPU p50 about 24.5 ms) about 40 fps at best, a Galaxy S24 Ultra (about 22 ms) about 45; 60 is out of reach on both. Not measured yet on a device. <!-- PEANUTS -->
-
+- **Current:** 30 fps in the diner on the Mac (an Apple M6, headless): frame time p50 33.4 / p95 42.8 ms, GPU p50 9.7 ms, about a minute after it loaded; the first seconds there are slower while pipelines are built on first use (p50 41.8 ms), and there is no `pso_manifest.tsv` yet.
+- **What holds 30** (`main` 1.0.5, `feae83dc…`, from the disassembly): the window is built with present interval 2 (`nvnWindowBuilderSetPresentInterval(…, 2)`, `mov w1, #2` at `main+0xb6ce70`, in the window setup at `main+0xb6caa0`); `nvnWindowSetPresentInterval` is never called, so there is no value in memory to write, and FPSLocker Warehouse lists this build as needing no patch. The engine's own limit is `UGameEngine::GetMaxTickRate` (`main+0x1283dd4`): `MaxSmoothedFrameRate`, 62 in `Switch-BmEngine.ini`.
+- **The game steps by the measured time.** The time update (`appUpdateTimeAndHandleMaxTickRate`, `main+0x1932960`) sets the frame's delta from the measured time, with no clamp (`MaxDeltaTime=0.0`); the world time advances by delta times time dilation (`main+0x1292afc`). The fixed step (`GUseFixedTimeStep` `main+0x4840464`, `GFixedDeltaTime` `main+0x32b6568`, 1/30 s) is off in a retail start: only `-USEFIXEDTIMESTEP`, the console command or the benchmark mode turn it on, and the Batmobile's script function `SetUseFixedTimeDelta` (`main+0x1952ef8` → `main+0x1fcf7b0`). The 1/30 s constants in the code are upper clamps (`min(delta, 1/30)`) or durations. Physics substeps (`MaxPhysicsSubsteps 5`) and the PhysX vehicle use the frame's delta.
+- **Android:** `present_interval display` (one frame per display tick) and the host's frame limit (`fps_limit 60`, `fps_modes 30,60`): 60 by default, 30 as a choice, Game owned the game's own 30. `thermal_cap 1` holds 30 while Android reports severe heat.
 ## Mac routes
 
 - Build with `scripts/build_ipa_from_nsp.py <dump folder> --platform mac`; its last line runs the game.
@@ -69,8 +87,9 @@ The game asks for present interval 2 and runs at 30 fps, as on the Switch. On An
 
 ## Open
 
+- 60 fps on a hot phone: the GPU clock is cut within minutes (Frame rate, Android), and the road markings fix (`TU_DEBUG=flushall`) costs about a third of the GPU time a frame. Whether Adreno 750 and 840 need it (it was found on an Adreno 740) is not checked.
 - iOS: no IPA built yet; untested on a device (the 2 GB block comes from #384's iPad run).
-- Picture settings (render scale, the engine's SMAA): #384 has both; not taken here. The frame limits above 30 on a device: rate, pacing and game speed. The dynamic resolution's budget (`[DynamicResolution] FrameTimeBudget=33.3`, `bLockedToMin=True`) is left at 30 fps. <!-- PEANUTS -->
+- Picture settings (render scale, the engine's SMAA): #384 has both; not taken here. The dynamic resolution's budget (`[DynamicResolution] FrameTimeBudget=33.3`, `bLockedToMin=True`) is left at 30 fps. <!-- PEANUTS -->
 - Only update 1.0.5 is registered.
 
 ## Found on this game

@@ -35,6 +35,12 @@ app_pool	0xCD500000
 # The game sets near = 0 at startup (device log on the Odin 2, both drivers: "[nvn] depth mode near=0"), so pipeline bases made before it runs take the main0_z entries
 depth_mode	zero
 
+# ---- Graphics ----
+# Qualcomm's driver before 512.800 (512.676, Adreno 740): with push descriptors on, Reid's field sprite in the second forest road scene of a new game
+# is drawn with tiles of the font and UI atlases, every time; with them off (DM_VK_PUSH_DESC=0) it is drawn right, and DM_VK_PUSH_DELTA=0 alone does not
+# help (README.md). Turnip and newer Qualcomm drivers keep push descriptors. DM_VK_PUSH_DESC still overrides it
+push_desc_qcom_old	off
+
 # ---- Shader split (shader_split.py; Unity Shader objects, read by unityfs.py) ----
 shader_groups	/Data/=data
 shader_note	Tales of Eternia Remastered shaders

@@ -281,7 +281,7 @@ EXPECTED = {
     '01008C0016544000': ('Sea of Stars', 'limit', '-', 'own,60,45,40,30', 'own,90,60,45,40,30', 'own,120,90,60,45,40,30', '-', 'high'),   # PEANUTS: #937, present pacing, fps_limit 60, 30 to 120
     '01001BB01E8E2000': ('FANTASIAN Neo Dimension', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
     '01004BC0166CC000': ('CRISIS CORE –FINAL FANTASY VII– REUNION', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
-    '0100ACD0163D0000': ('Batman: Arkham Knight', 'limit', '-', 'own,60,45,40,30,20', 'own,60,45,40,30,20', 'own,60,45,40,30,20', '-', '-'),   # PEANUTS: this fork's experimental frame limits (fps_limit_present, FPSLocker), Game owned recommended
+    '0100ACD0163D0000': ('Batman: Arkham Knight', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),   # PEANUTS: display pacing, fps_limit 60, 30 or 60
     '010057D006492000': ('OCTOPATH TRAVELER', 'limit', '-', 'own,60,45,40,30', 'own,60,45,40,30', 'own,60,45,40,30', '-', '-'),   # PEANUTS: #886, the Warehouse t.MaxFPS row, fps_limit 60, 30 to 60
     # PEANUTS: Xenoblade Chronicles 2 and 3 on the 0.1.10 release list (2026-11-27)
     '0100E95004038000': ('Xenoblade Chronicles 2', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),

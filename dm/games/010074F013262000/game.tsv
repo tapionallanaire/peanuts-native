@@ -24,9 +24,8 @@ zip_store	.ard:.arh:.pck:.webm:.metallib
 
 # ---- Memory ----
 # the NPDM declares 32 MB of system resource (virtual address memory) and main never sets a heap: a 5 GB block with a 4.375 GB alias region, where the game maps its memory itself
-# PEANUTS: a 64.125 GB alias region in a 64.75 GB block, so an Android pack, which keeps the game's 60 GB reservation (patches.py), boots without DM_ALIAS_SIZE; it was 0x140000000 / 0x118000000
-mem_reserve	0x1030000000
-mem_alias	0x1008000000
+mem_reserve	0x140000000
+mem_alias	0x118000000
 mem_stack	0x10000000
 app_pool	0xCD500000
 # the NPDM declares 32 MB of system resource
@@ -41,21 +40,20 @@ shader_note	Xenoblade Chronicles 3 shaders
 # The allocator probes the physical-memory budget by mapping until failure.
 
 # ---- Frame rate ----
-# PEANUTS begin: reviewed FPSLocker Warehouse 2.2.1 (82D187FE9EF9BE92) 60 fps support
+# Reviewed FPSLocker Warehouse 2.2.1 (82D187FE9EF9BE92) 60 fps support
 # Whole 60 Hz divisors only (vsync_u32): default 30 fps for handheld thermals, 60 fps selectable, Game owned skips the code plan.
 # Cutscene flag main+0x1ba1a98 (strict boolean 0/1: set at main+0xd15450, cleared at main+0xd15698) drops cutscenes back to 30 fps.
 # Code plan patches dynamic-resolution base frame time (main+0x124f518) and ether-gathering frametime clamp (main+0x67360, with cbz x21 null guard).
-# Observed at boot: nvnDeviceSetDepthMode near=-w.
-depth_mode	gl
 present_interval	display
 fps_limit	30
 fps_limit_min	30
 fps_limit_max	60
 fps_modes	30,60
+# vsync_u32 writes 60 / fps to both vsync interval slots (read by presentation and the engine wait loop at main+0x124fab0); inverse_f32 sets the UI timestep to 1 / fps.
 fpslocker	82d187fe9ef9be921b8e1b1cddf7bd28	vsync_u32	@0x1b42db0	2	0
 fpslocker	82d187fe9ef9be921b8e1b1cddf7bd28	inverse_f32	0x1ba1a90/0x80	1	1:1
 fpslocker	82d187fe9ef9be921b8e1b1cddf7bd28	flag_cap_u8	@0x1ba1a98	1	1:30
-# etherFix code cave (main+0x67360): ldr x21,[x0]; cbz x21,+0x10; mov w8,#0x8889; movk w8,#0x3d08,lsl #16; str w8,[x21,#0x214]; ret
+# etherFix code cave (main+0x67360), clamps [x21,#0x214] to 1/30 s (0x3d088889): ldr x21,[x0]; cbz x21,+0x10; mov w8,#0x8889; movk w8,#0x3d08,lsl #16; str w8,[x21,#0x214]; ret
 fpslocker_plan	82d187fe9ef9be921b8e1b1cddf7bd28	c0x0	-	150040f9
 fpslocker_plan	82d187fe9ef9be921b8e1b1cddf7bd28	c0x4	-	950000b4
 fpslocker_plan	82d187fe9ef9be921b8e1b1cddf7bd28	c0x8	-	28119152
@@ -67,4 +65,3 @@ fpslocker_plan	82d187fe9ef9be921b8e1b1cddf7bd28	m0x67360	150040f9	l0x0
 fpslocker_plan	82d187fe9ef9be921b8e1b1cddf7bd28	m0x124f518	086540f9	p8:0x0
 fpslocker_plan	82d187fe9ef9be921b8e1b1cddf7bd28	m0x124f51c	00013fd6	000140bd
 fpslocker_plan	82d187fe9ef9be921b8e1b1cddf7bd28	d0x0	-	8988883c
-# PEANUTS end

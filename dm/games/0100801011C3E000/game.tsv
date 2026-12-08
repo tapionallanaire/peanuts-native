@@ -1,4 +1,4 @@
-# PEANUTS: Persona 5 Strikers (Switch, base 1.0.0 = v0), SDK 8.3.2, Koei Tecmo KTGL/MOTOR engine, NVN.
+# Persona 5 Strikers (Switch, base 1.0.0 = v0), SDK 8.3.2, Koei Tecmo KTGL/MOTOR engine, NVN.
 title_id	0100801011C3E000
 program_id	0100801011C3E000
 
@@ -16,10 +16,11 @@ mem_reserve	0x100000000
 mem_alias	0x10000000
 mem_stack	0x10000000
 app_pool	0xCD500000
+# the modules take 0x4200000: with this, SetHeapSize fits inside app_pool
 mem_used	0x4400000
 sys_resource	0x0
 
-# PEANUTS: reviewed FPSLocker Warehouse 1.0.0 (C4DF04F647BDC727) code plan and memory rows.
+# Reviewed FPSLocker Warehouse 1.0.0 (C4DF04F647BDC727) code plan and memory rows.
 # Default 30 fps (game's own rate), 60 fps selectable; Game owned restores original instructions.
 present_interval	display
 fps_limit	30
