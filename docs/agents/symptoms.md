@@ -396,6 +396,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - a null read at boot in `nn::os::SdkMutexType` under `nn::gs::sdk::SetGraphicsFrameLengthMode`, called from `nn::oe::SetGraphicsTargetFrameRate`. → [The target frame rate (graphics frame length)](../reference/services.md#the-target-frame-rate-graphics-frame-length)
 - gRPC in Nintendo's online library (NPLN) aborts at startup (`main+0x21f0c7c`) because its poll engine's initializer (`main+0x21f1280`) finds no wakeup fd while socket calls fail offline. → [Eventfds served offline](../reference/services.md#eventfds-served-offline)
 - crash or abort at the first gameplay transition when sending an asynchronous play report (`nn::prepo::PlayReport::Send`). → [An asynchronous play report opens prepo:u](../reference/services.md#an-asynchronous-play-report-opens-prepou)
+- abort during early boot on SDK 19 titles that call `nn::ro::InitializeForRuntime` / `nn::ro::LookupNextSymbol` or probe invalid `svcGetInfo` info types (`>= 64`, checking that `x1` is preserved), and aborts inside `OodleLZ_Decompress` when decoding LZNA streams during shader split or runtime streaming. → [SDK 19 runtime symbol lookup, svcGetInfo invalid InfoType >= 64, and Oodle LZNA fuzzSafe](../reference/services.md#sdk-19-runtime-symbol-lookup-svcgetinfo-invalid-infotype--64-and-oodle-lzna-fuzzsafe)
 
 ## Movies
 
