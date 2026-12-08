@@ -87,7 +87,7 @@ final class PackImportUi {
         if (no != null) {
             Haptics.play(a.getWindow().getDecorView(), Haptics.Word.REJECT);
             if (no[0].equals("no_access")) LibrarySettings.askAccess(a, "The app needs All files access to read the pack and write it where Build looks for it.");
-            else Toast.makeText(a, no[1], Toast.LENGTH_LONG).show();
+            else Toasts.makeText(a, no[1], Toast.LENGTH_LONG).show();
             return;
         }
         FirstImport.Game g = game(a, t, chosenUpdate);

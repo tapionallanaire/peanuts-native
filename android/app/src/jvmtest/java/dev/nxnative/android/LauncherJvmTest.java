@@ -154,7 +154,16 @@ public final class LauncherJvmTest {
         check(!l.get(0).dlss && !lim.dlss && Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\t\t\t\t\t\t\t\t1").get(0).dlss
                 && !Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\t\t\t\t\t\t\t1\t").get(0).dlss, "dlss column");
         check(Profile.of("040074A01BF12000") != null && Profile.of("0100000000010000") == null, "Profile.of over BuildConfig.NX_PROFILES");
-        check(Profile.missing("040074A01BF12000", null) == null, "included profile has no missing-profile error");
+        check(Profile.missing("0100000000010000", "Mario").startsWith("This app version does not include Mario.") && Profile.missing("040074A01BF12000", null) == null, "Profile.missing");   // PEANUTS: build text in the player's words (0.1.8)
+        // PEANUTS: C4, a game a build kit adds: op_mode handheld (column 47) and code (48) are columns, and only a game the APK's table lacks counts as added
+        // (ScreenMode reads the handheld column for those only; the APK's games keep NX_PEANUTS_HANDHELD)
+        String apk = "0100000000010000\tA\t1\tx\t\t" + "\t".repeat(42) + "handheld\t1";
+        String kit = "0100AAAAAAAAA000\tB\t1\tx\t\t" + "\t".repeat(42) + "handheld\t";
+        List<Profile> merged = Profile.kitAdded(Profile.parse(apk + "\n" + kit), apk);
+        check(merged.size() == 2 && merged.get(0).handheld && merged.get(0).code && !merged.get(0).kitAdded, "the APK's game: its columns, not added: " + merged.get(0).titleId);
+        check(merged.get(1).handheld && !merged.get(1).code && merged.get(1).kitAdded, "the kit's game: handheld, no code, added");
+        check(!Profile.parse("0100000000010000\tA\t1\tx\t").get(0).handheld && !Profile.parse("0100000000010000\tA\t1\tx\t").get(0).code, "a row without the columns: neither");
+        check(Profile.kitAdded(Profile.parse(apk), apk).stream().noneMatch(q -> q.kitAdded), "the APK's table alone: nothing added");
     }
 
 

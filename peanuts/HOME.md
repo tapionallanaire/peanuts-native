@@ -25,9 +25,9 @@ checked by reading the sources (`peanuts/tests/test_home_views.py`, `test_home_f
 - Split (no second screen, not docked, a window of at least 840 by 560 dp: a tablet, an unfolded phone): Grid, Compact and Covers take the left, a
   320 dp pane at the right shows the chosen game large with A's action and its page. A tap chooses for the pane; a tap on the chosen one does its A.
   The pane stays in sight while the covers scroll.
-- The header's buttons in three groups, a wider gap between them: the library's (Find, Sort, View), the builds' (Build all, Screens off), the app's
-  (FAQ, Settings). Each shows only while it has something to do: Find and Sort from two games on (Find also while it has words), Screens off while
-  something builds, Build all while it would build something: a game that needs a build or whose build stopped and that does not wait already, or a
+- The header's buttons, each in a cell of one width with one gap between every two: the library's (Find, Sort, View), Build all, the app's (FAQ,
+  Settings). Each shows only while it has something to do, and a hidden one leaves no gap: Find and Sort from two games on (Find also while it has
+  words), Build all while it would build something: a game that needs a build or whose build stopped and that does not wait already, or a
   built game whose pack an app update left behind (read off the main thread; the button comes once that is known). A game whose sheet asks first
   (its file is gone, its version is not listed) does not count, as Build all leaves it out.
 - A phone held upright: Find, Sort, View and Build all in a dock at the thumb, with the same rules; the tabs stay at the top while scrolling.
@@ -92,6 +92,8 @@ All of it off or a plain fade under reduced motion (`Motion.on`).
 | another view, a pinch | the covers glide 300 ms to their new places (`FlipCovers`) |
 | a game's page | its cover flies from Home into the page, 300 ms |
 | a build that ended in front of the player | the peanut cracks on its cover (1.2 s), then the check pops in |
+
+The background on both screens stands still 15 s after the last input and moves on from there at the next one (`Ambient`, `peanuts/docs/THEMES.md`).
 
 ## Feel
 

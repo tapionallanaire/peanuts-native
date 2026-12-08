@@ -77,4 +77,20 @@ uint32_t *vka_spv_gmem_bypass(const uint32_t *w, size_t nw, uint32_t base_bindin
 // Constant read extent (in 16-byte vec4 elements, 1..4096; 0 = dynamic/unknown) of each set-0 CBUF binding (base_binding + slot, slot in cbuf_mask) that has Ryujinx's
 // uniform struct { vec4[N] } (ArrayStride 16) layout and is only indexed by compile-time constants. Lets ubo_desc shadow only the bytes the shader can read.
 void vka_spv_cbuf_extents(const uint32_t *w, size_t nw, uint32_t base_binding, uint64_t cbuf_mask, uint16_t ext_vec4[64]);
+// Compute shaders with NOSLOT 32-element storage image arrays (cp_i*_cb0_40000000_) whose index loads a handle from a constant byte offset of a UBO_PTR buffer:
+// each distinct (array binding, UBO slot, byte offset) becomes a scalar storage image variable at a dedicated Set 0 binding (vka_spvpatch.c vka_spv_cs_img_ubo).
+typedef struct {
+    uint32_t binding;     // Set 0 binding of the scalar storage image variable
+    uint32_t orig_bind;   // Set 0 binding of the replaced NOSLOT storage image array
+    int16_t ubo_reg;      // UBO slot (from UBO_PTR binding's reg)
+    uint16_t ubo_off;     // byte offset into that UBO
+    uint8_t writes;       // 1 when the loaded image is passed to OpImageWrite or OpImageTexelPointer
+} vka_csimg_site;
+uint32_t *vka_spv_cs_img_ubo(const uint32_t *w, size_t nw,
+                             const uint32_t *ubo_ptr_binds, const int16_t *ubo_ptr_regs, int n_uboptr,
+                             uint32_t c0_binding,
+                             const uint32_t *noslot_binds, int n_noslot,
+                             uint64_t used_bind_mask,
+                             vka_csimg_site *sites, int max_sites, int *nsites,
+                             size_t *out_nw, char *err, size_t errn);
 // PEANUTS end

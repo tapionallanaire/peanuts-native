@@ -64,7 +64,7 @@ final class DriverFetch {
         URL u = new URL(url);
         if (!"https".equals(u.getProtocol())) throw new Failure("not an https link: " + url);
         HttpsURLConnection c = (HttpsURLConnection) u.openConnection();
-        c.setRequestProperty("User-Agent", "BananaNative-driver-fetch");
+        c.setRequestProperty("User-Agent", "PeanutsNative-driver-fetch");
         c.setRequestProperty("Accept", accept);
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
@@ -146,8 +146,8 @@ final class DriverFetch {
             UI.post(() -> {
                 if (gone(a)) return;
                 wait.dismiss();
-                if (fail != null) { Toast.makeText(a, repo + ": " + fail, Toast.LENGTH_LONG).show(); return; }
-                if (got.isEmpty()) { Toast.makeText(a, repo + ": no .zip assets in its releases", Toast.LENGTH_LONG).show(); return; }
+                if (fail != null) { dev.peanuts.ui.Toasts.makeText(a, repo + ": " + fail, Toast.LENGTH_LONG).show(); return; }
+                if (got.isEmpty()) { dev.peanuts.ui.Toasts.makeText(a, repo + ": no .zip assets in its releases", Toast.LENGTH_LONG).show(); return; }
                 String[] labels = new String[got.size()];
                 for (int k = 0; k < got.size(); k++) labels[k] = got.get(k).label();
                 new PadFocus.Builder(a).setTitle(repo)
@@ -167,8 +167,8 @@ final class DriverFetch {
             UI.post(() -> {
                 if (gone(a)) return;
                 wait.dismiss();
-                if (fail != null) { Toast.makeText(a, "Not installed: " + fail, Toast.LENGTH_LONG).show(); return; }
-                Toast.makeText(a, "Installed and picked " + got.label(), Toast.LENGTH_LONG).show();
+                if (fail != null) { dev.peanuts.ui.Toasts.makeText(a, "Not installed: " + fail, Toast.LENGTH_LONG).show(); return; }
+                dev.peanuts.ui.Toasts.makeText(a, "Installed and picked " + got.label(), Toast.LENGTH_LONG).show();
                 GpuDriver.dialog(a, request);
             });
         }, "driver-download").start();

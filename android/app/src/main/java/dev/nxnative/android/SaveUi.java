@@ -121,7 +121,7 @@ final class SaveUi {
             pendingFor = g;
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
                     .putExtra(Intent.EXTRA_TITLE, UserSaves.zipName(a, g, stamp()));   // PEANUTS: the user's name in it (upstream: SaveZip.zipName(g.titleId, stamp()))
-            Toast.makeText(a, "Pick where the backup goes (a .zip)", Toast.LENGTH_LONG).show();
+            dev.peanuts.ui.Toasts.makeText(a, "Pick where the backup goes (a .zip)", Toast.LENGTH_LONG).show();
             a.startActivityForResult(i, CREATE_EXPORT);
             return;
         }
@@ -243,7 +243,7 @@ final class SaveUi {
                         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
                         a.startActivityForResult(i, PICK_IMPORT_ZIP);
                     } else {
-                        Toast.makeText(a, "Pick the save folder (the one that holds the save's files)", Toast.LENGTH_LONG).show();
+                        dev.peanuts.ui.Toasts.makeText(a, "Pick the save folder (the one that holds the save's files)", Toast.LENGTH_LONG).show();
                         a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_IMPORT_DIR);
                     }
                 })
@@ -340,7 +340,7 @@ final class SaveUi {
                             return;
                         }
                         SaveStore.Restored x = (SaveStore.Restored) r;
-                        Toast.makeText(a, "Restored " + x.now.files + " files (" + SaveStore.size(x.now.bytes) + (x.parts.contains(SaveStore.DEVICE) ? ", with the device save" : "") + ")"
+                        dev.peanuts.ui.Toasts.makeText(a, "Restored " + x.now.files + " files (" + SaveStore.size(x.now.bytes) + (x.parts.contains(SaveStore.DEVICE) ? ", with the device save" : "") + ")"
                                 + (x.before != null ? "; the old save is in " + x.before.dir : ""),
                                 Toast.LENGTH_LONG).show();
                     });

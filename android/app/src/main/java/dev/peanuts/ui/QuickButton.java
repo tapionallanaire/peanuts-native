@@ -140,7 +140,7 @@ public final class QuickButton {
 
     private static void take(Activity a, int k, Runnable done) {
         PeanutsPrefs.quickKey(a, k);
-        Toast.makeText(a, name(k) + " now opens the quick menu in a game", Toast.LENGTH_SHORT).show();
+        Toasts.makeText(a, name(k) + " now opens the quick menu in a game", Toast.LENGTH_SHORT).show();
         if (done != null) done.run();
     }
 }

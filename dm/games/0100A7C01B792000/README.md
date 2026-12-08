@@ -20,7 +20,7 @@ Update 1.1.3.0 (v131072) over the base game 1.1.1.0 (v0), SDK 20.5.15. Mojang St
 
 ## Dynamic texture handles
 
-64 vertex shaders (Unreal's particle vertex factories, as in [FINAL FANTASY RESONANCE](../0100606026F12000/README.md)) pick their texture and sampler slots from c2's tables at run time. Without `tex_dyn_slots on` the first run logged `[RED] vk: shader … dynamic texture handles (profile key tex_dyn_slots is off); its draws are skipped` for each of them. The library already has their fallback arrays (249 `tex_dyn` / `samp_dyn` bindings), so the key needs no new shaders. **Resolved:** the second run with the key (2026-11-23, Squid Coast, about 2 minutes) had no `[RED]` line, median 57.6 fps.
+64 vertex shaders (Unreal's particle vertex factories, as in [FINAL FANTASY RESONANCE](../0100606026F12000/README.md)) pick their texture and sampler slots from c2's tables at run time. Without `tex_dyn_slots on` the first run logged `[RED] vk: shader … dynamic texture handles (profile key tex_dyn_slots is off); its draws are skipped` for each of them. The library already has their fallback arrays (249 `tex_dyn` / `samp_dyn` bindings), so the key needs no new shaders. **Resolved:** the second run with the key (2026-11-23, Squid Coast, about 2 minutes) had no `[RED]` line, median 57.6 fps. Since 2026-12-07 the Vulkan replay proves per shader that the handles come from c2's tables and loads such shaders for every game, so the profile no longer sets the key ([Texture slots picked at run time](../../../docs/reference/shaders.md#texture-slots-picked-at-run-time)).
 
 ## Memory
 

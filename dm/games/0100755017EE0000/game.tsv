@@ -35,6 +35,4 @@ sys_resource	0x5000000
 # ---- Shader split ----
 # Global cache in PAK, material shaders in IoStore exports.
 shader_groups	GlobalShaderCache-=global .utoc#=game
-# Opening-scene vertex shaders select their texture slot at runtime.
-tex_dyn_slots	on
 shader_note	FANTASY LIFE i: The Girl Who Steals Time shaders

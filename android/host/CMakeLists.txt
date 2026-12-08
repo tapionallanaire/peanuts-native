@@ -93,6 +93,25 @@ set_source_files_properties(${NSP_C} PROPERTIES COMPILE_OPTIONS -O2)
 list(APPEND HOST_C ${NSP_C})
 # PEANUTS end
 add_subdirectory(${ROOT}/dm/peanuts/rt ${CMAKE_CURRENT_BINARY_DIR}/peanuts_rt)   # PEANUTS: the companion runtime (C++), linked into every host below
+# Mod libraries: each folder dm/mods/<name> is libpn_mod_<name>.so of its own (its .c files; its tests/ stay out), beside the host in the APK. The host links
+# none of them: it opens one only for an observation gate that the loaded modules name and nothing serves (dm/host/hle_mod.c, dm_mod.h), from the names given
+# here (DM_MOD_LIBS). A library reaches the host only through dm_mod.h's table, so it links against libc alone
+file(GLOB NX_MOD_DIRS LIST_DIRECTORIES true CONFIGURE_DEPENDS ${ROOT}/dm/mods/*)
+set(NX_MOD_LIBS)
+foreach(d ${NX_MOD_DIRS})
+  if(IS_DIRECTORY ${d})
+    get_filename_component(m ${d} NAME)
+    file(GLOB MOD_C CONFIGURE_DEPENDS ${d}/*.c)
+    add_library(pn_mod_${m} SHARED ${MOD_C})
+    target_include_directories(pn_mod_${m} PRIVATE ${HOST})   # dm_mod.h and dm_input.h only
+    target_compile_definitions(pn_mod_${m} PRIVATE _GNU_SOURCE)
+    target_compile_options(pn_mod_${m} PRIVATE -O1 -g -Wall -Wno-unused-function -fvisibility=hidden)
+    target_link_options(pn_mod_${m} PRIVATE -Wl,--no-undefined)
+    list(APPEND NX_MOD_LIBS libpn_mod_${m}.so)
+  endif()
+endforeach()
+string(REPLACE ";" ":" NX_MOD_LIBS_STR "${NX_MOD_LIBS}")
+set_source_files_properties(${HOST}/hle_mod.c PROPERTIES COMPILE_DEFINITIONS "DM_MOD_LIBS=\"${NX_MOD_LIBS_STR}\"")
 # dm/gfx without Metal: the NVN front (hle_nvn.c and its C helpers), nn::vi, nvdrv, the CPU texture code; android_stub.c answers for nvn_mtl.m, hle_vk.m, hle_gl.m and the other .m files
 file(GLOB GFX_C CONFIGURE_DEPENDS ${GFX}/*.c ${GFX}/nvn/*.c ${GFX}/tex/*.c ${GFX}/vk_android/*.c)   # vk_android: the NVN → Vulkan replay
 # Lossless Scaling frame generation (dm/gfx/vk_android/lsfg, ported from Eden): GPL-3.0-or-later, so a libnxhost.so built with it (the default) is GPL-3.0-or-later as a whole

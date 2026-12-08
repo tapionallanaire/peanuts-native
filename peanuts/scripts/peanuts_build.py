@@ -15,7 +15,7 @@
 #   peanuts_build.py "Dump folder" --dry-run --push                                                                    print the commands, write nothing
 # Keys: --keys, else NX_KEYS, else ~/.switch/prod.keys: the importer needs your own prod.keys (the import only; packs need none).
 # Importer: --importer, else NX_IMPORTER, else built into peanuts/.build/nximport (needs cmake and a C compiler).
-# Oodle and Unreal games (PC_DECODE below), on Linux and macOS (x86-64 or arm64): the Oodle decoding worker unoodle (dm/third_party/ooz, a GPL-3.0-or-later program
+# Oodle and Unreal games (dm/games/<title ID>/pc_build.tsv), on Linux and macOS (x86-64 or arm64): the Oodle decoding worker unoodle (dm/third_party/ooz, a GPL-3.0-or-later program
 # of its own, built into peanuts/.build/ooz with a C++ compiler and patch) and, for the Unreal ones on Linux, the _nxaes module (peanuts/.build/pymod, a C compiler
 # and Python's headers; macOS has CommonCrypto); the pack step then gets DM_OODLE_OOZ and DM_UE_DECODE. Every other game with such a step, and Windows, is refused
 # as before (peanuts/docs/BUILDER.md).
@@ -249,32 +249,21 @@ STEP_MARKERS = (
 )
 
 
-# The games whose Oodle or Unreal shader step this computer does itself (Linux and macOS, x86-64 and arm64), each one checked on a PC against its profile's shader keys
-# (dm/third_party/ooz/README.md "Checked"). True: it has Oodle streams, which the unoodle worker decodes; False: an Unreal game whose archives need no Oodle decoder.
-PC_DECODE = {
-    '010051C0134F8000': True,    # PEANUTS: Kakarot (inline Unreal cooked packages, Oodle)
-    '0100A3D008C5C000': True,    # PEANUTS: Pokémon Scarlet (Trinity packs, Oodle)
-    '01008F6008C5E000': True,    # PEANUTS: Pokémon Violet (Trinity packs, Oodle)
-    '01001F5010DFA000': True,    # Pokémon Legends: Arceus (GFPAK entries, Oodle Kraken)
-    '0100F43008C44000': True,    # Pokémon Legends: Z-A (Trinity packs, Oodle Mermaid)
-    '01009720213B0000': True,    # Captain Tsubasa 2: World Fighters (Unreal IoStore, Oodle)
-    '0100AD80208A8000': True,    # PEANUTS: Demon Slayer 2 (inline Unreal IoStore shaders, Oodle)
-    '0100606026F12000': True,    # FINAL FANTASY RESONANCE (Unreal IoStore, Oodle Mermaid)
-    '0100F7E00C70E000': True,    # PEANUTS: Hogwarts Legacy 1.0.5 (Unreal pak, Oodle Kraken): a PC build's split had all 65,047 of the profile's keys, its tables the profile's byte for byte (2026-11-22)
-    '010069C01AB82000': True,    # PEANUTS: SHIN MEGAMI TENSEI V: Vengeance 1.0.3 (inline Unreal cooked packages in paks, Oodle): a PC build's targeted split had all 19,746 of the profile's keys and no other, its tables the profile's byte for byte (2026-11-30)
-    '01005270232F2000': True,    # OCTOPATH TRAVELER 0 (Unreal pak, Oodle Mermaid): its streams and keys were checked, a build from its game files was not run
-    '01003E601E324000': False,   # DRAGON QUEST III HD-2D Remake (Unreal pak, LZ4)
-    '0100A7C01B792000': True,    # PEANUTS: Minecraft Dungeons II 1.1.3.0 (Unreal IoStore, Oodle Leviathan): an arm64 Mac build's split had all 15,826 of the profile's keys (2026-11-27)
-    '0100739018020000': False,   # PEANUTS: LEGO 2K Drive 1.17 (Unreal pak, LZ4 shader archives): an arm64 Mac build's split had all 15,885 of the profile's keys (2026-11-27)
-    '0100B1A00D8CE000': True,    # DOOM Eternal 1.15 (IDCL v12 .resources renderProgResource, Oodle Kraken): 8,409 shaders, 12,256 SPIR-V modules valid for spirv-val
-}
-
-# The games whose shaders sit in Oodle-compressed archives this computer has no checked decoder for: refused before the import (check_device_steps) unless a decoder
-# is given (DM_OODLE_OOZ, or the game's own with DM_OODLE_HOST and DM_OODLE_MODULES). New Pokémon Snap's DRPF archives: drp.py takes the ooz worker, but no PC build
-# from its game files has been checked against the profile's keys, so it is not in PC_DECODE
-PC_REFUSE = {
-    '0100F4300BF2C000': 'its shaders are in DRPF archives with Oodle-compressed entries',   # New Pokémon Snap
-}
+# What this computer does for a game's Oodle or Unreal shaders is the game's own fact: dm/games/<title ID>/pc_build.tsv, row "decode" (no game is listed by
+# title ID here, peanuts/docs/ARCHITECTURE.md). oodle: it has Oodle streams, which the unoodle worker decodes, each game checked on a PC against its profile's
+# shader keys (dm/third_party/ooz/README.md "Checked"); unreal: an Unreal game whose archives need no Oodle decoder; refuse: no checked decoder (the reason
+# follows), refused before the import (check_device_steps) unless a decoder is given (DM_OODLE_OOZ, or the game's own with DM_OODLE_HOST and DM_OODLE_MODULES).
+def pc_build(app):
+    """-> (decode, note) from dm/games/<app>/pc_build.tsv, or (None, '')"""
+    tsv = REPO / 'dm' / 'games' / app / 'pc_build.tsv'
+    if tsv.is_file():
+        for line in tsv.read_text(encoding='utf-8', errors='replace').splitlines():
+            row = line.split('\t')
+            if row[0] != 'decode': continue
+            if len(row) < 2 or row[1] not in ('oodle', 'unreal', 'refuse') or (row[1] == 'refuse' and (len(row) < 3 or not row[2].strip())):
+                die(f'{tsv}: the decode row must be "decode<TAB>oodle|unreal|refuse<TAB>note" (refuse needs its reason): {line!r}')
+            return row[1], (row[2] if len(row) > 2 else '')
+    return None, ''
 
 
 def profile_has(app, marker):
@@ -343,21 +332,22 @@ def build_pymod(name, src):
 def pc_decode(app, name=None):
     """What this computer does itself for a game whose shaders are Oodle-compressed or in Unreal archives -> the settings its pack step gets ({} = nothing: every
     other game, and whatever check_device_steps then refuses).
-      DM_OODLE_OOZ   the unoodle worker, for a PC_DECODE game with Oodle streams on Linux or macOS when the worker builds; one already set (your own worker) is used
+      DM_OODLE_OOZ   the unoodle worker, for a game whose pc_build.tsv says decode oodle on Linux or macOS when the worker builds; one already set (your own worker) is used
                      for any game. pack_android.py takes that decoder's output only when the split's shader keys are exactly the profile's.
       DM_UE_DECODE   for a game with /ue_shaders/ rows: the split decodes the Unreal archives itself, as the phone's does ('' here; main() names the folder);
                      with PYTHONPATH naming the folder of _nxaes.
-    A PC_DECODE game without /ue_shaders/ rows (Arceus and Z-A) whose worker cannot be had stops here, before the import, unless the game's own decoder is set (DM_OODLE_HOST)."""
+    A decode oodle game without /ue_shaders/ rows (Arceus and Z-A) whose worker cannot be had stops here, before the import, unless the game's own decoder is set (DM_OODLE_HOST)."""
     label = f'{name or app} ({app})'
     given = os.environ.get('DM_OODLE_OOZ')
     if given and not Path(given).expanduser().is_file(): die(f'DM_OODLE_OOZ names {given}, which is not a file')
-    if not given and not ((LINUX or MAC) and app in PC_DECODE): return {}
+    decode = pc_build(app)[0]
+    if not given and not ((LINUX or MAC) and decode in ('oodle', 'unreal')): return {}
     ue = profile_has(app, '/ue_shaders/')
     env = {}
     if given:
         if str(Path(given).expanduser()) != given: env['DM_OODLE_OOZ'] = given = str(Path(given).expanduser())   # the tools start it as it is written: no ~ for them
         say(f'{label}: Oodle streams go to the worker DM_OODLE_OOZ names ({given}); the pack is made only if every shader key is the profile\'s')
-    elif PC_DECODE[app]:
+    elif decode == 'oodle':
         if not ue and os.environ.get('DM_OODLE_HOST') and os.environ.get('DM_OODLE_MODULES'): return {}   # the game's own decoder is set: nothing to add
         exe, why = build_unoodle()
         if not exe and ue:
@@ -385,9 +375,10 @@ def check_device_steps(app, name=None, have=()):
     """Refuse, before any import, a game whose shaders need a step that runs the game or the phone's decoder (GLSLC capture, Unreal Oodle archives), which
     a computer cannot do here: the profile's shader_map.tsv has /glslc_capture/ or /ue_shaders/ rows. Not refused when the folder of those files is
     given (DM_GLSLC_CAPTURE / DM_UE_SHADERS), nor for the Unreal step when this computer does it itself (have: pc_decode's settings with DM_UE_DECODE).
-    A PC_REFUSE game stops here unless a decoder is given"""
-    if app in PC_REFUSE and not os.environ.get('DM_OODLE_OOZ') and not (os.environ.get('DM_OODLE_HOST') and os.environ.get('DM_OODLE_MODULES')):
-        die(f'{name or app} ({app}): build it on the phone; the PC builder can\'t decode its archives yet ({PC_REFUSE[app]}). '
+    A game whose pc_build.tsv says decode refuse stops here unless a decoder is given"""
+    decode, why = pc_build(app)
+    if decode == 'refuse' and not os.environ.get('DM_OODLE_OOZ') and not (os.environ.get('DM_OODLE_HOST') and os.environ.get('DM_OODLE_MODULES')):
+        die(f'{name or app} ({app}): build it on the phone; the PC builder can\'t decode its archives yet ({why}). '
             'Use Build in the Peanuts app on the device: it decodes them with the game\'s own code.')
     for marker, step, var, folder, pat, why in STEP_MARKERS:
         if not profile_has(app, marker): continue

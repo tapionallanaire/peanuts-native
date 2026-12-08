@@ -12,35 +12,6 @@ opening movies, the first enemy defeat, destination tutorials, walking and the
 engagement-area collision boundary work. All 27,055 base/update shaders compile
 for Mac and iOS. The unsigned IPA is built and its archive checks pass.
 
-<!-- PEANUTS begin: Android -->
-On Android the compact layout crashes during boot, at a Wwise asset that never
-reaches the loaded state (`main+0x10141ac`, just after `audio #0 Start`). An
-Android pack therefore keeps the original six instructions. The profile's
-former 4.375 GB alias could not hold the original 60 GB reservation, so
-`game.tsv` has a 64.125 GB alias region (`mem_alias 0x1008000000`, in a
-`mem_reserve 0x1030000000` block). On an AYN Thor (Adreno 740, Turnip)
-that layout gets past the crash and holds 30 fps at the title. On the phone's
-own Adreno driver (Qualcomm, driver `0x802a4035`, before 512.800) the same
-test app also gets past the crash and holds 30 fps, about 355 draws a frame
-(2026-11-30). On an AYN Odin 2 (Adreno 740, Turnip 27.0.0-R2, 2.2.1 EU,
-`DM_LANG=en-GB`) the same layout ran 35 minutes (63,925 frames) from New Game
-through the first battle and Everblight Plain at 30.08 fps (p50 33.33 ms, p99
-50.00 ms), with a peak RSS of 3.69 GiB (#1279 review, 2026-12-01). An iOS pack
-still applies the cuts but now reserves the same larger block; that is untested.
-
-The compact layout also loses maps in story play. The Chapter 1 Scars of War
-flashback shows only sky and clouds there, with no ground or Colony and the
-characters standing on clouds. After a long session the field can come back
-only partly loaded, about 540 to 920 draws a frame against 2,100 to 2,500, and
-the party falls through it. Both match the terrain allocation entry below: a map
-whose core buffer cannot be placed in the remaining space has no terrain and no
-collision. On an AYN Odin 2 (Turnip Gen8 V39, one save, the same story path), a
-4 GB region (log `address region 4.00 GB`) drew the flashback as sky only. This
-layout (`address region 60.00 GB`) drew the Colony, then played 11 minutes at
-60 fps on Everblight Plain without a fall (2026-12-04). Event Theater draws the
-scene on both, as no field map is loaded there.
-<!-- PEANUTS end -->
-
 iOS runtime testing, DLC gameplay and later-game allocation peaks remain open.
 The supplied four DLC packs are included; their additional shaders have not been
 integrated into the base/update shader census, so DLC rendering is unvalidated.
@@ -56,11 +27,8 @@ On the release list from 0.1.10 (`peanuts/release-titles.txt`, so in the default
 
 ### Frame rate (AYN Odin 2, Turnip 27.0.0-R2, 2026-12-01)
 
-Reviewed FPSLocker Warehouse 2.2.1 (`82D187FE9EF9BE92`) rows in `game.tsv` unlock 60 fps (`fps_modes 30,60`, default `fps_limit 30`, `present_interval display`); `Game owned` skips the code plan cleanly (`0 words; Game owned`, 30.1 fps).
+Reviewed FPSLocker Warehouse 2.2.1 (`82D187FE9EF9BE92`) rows in `game.tsv` (each address explained there) make 60 fps selectable (`fps_modes 30,60`, default `fps_limit 30`, `present_interval display`): the vsync interval and UI timestep follow the cap, cutscenes and the title drop back to 30 fps on the game's own cutscene flag, and a code plan fixes the dynamic-resolution base frame time and clamps the ether-gathering frame time. `Game owned` skips the code plan cleanly (`0 words; Game owned`, 30.1 fps).
 
-- `vsync_u32 @0x1b42db0` writes `60 / fps` to both vsync interval slots (read by both presentation and the engine wait loop at `main+0x124fab0`); `inverse_f32 0x1ba1a90/0x80` sets UI timestep `1 / fps`.
-- `flag_cap_u8 @0x1ba1a98 1 1:30` watches the strict boolean cutscene/title flag (set to `1` at `main+0xd15450`, cleared to `0` at `main+0xd15698`) and drops title and cutscenes back to 30 fps automatically.
-- `fpslocker_plan` patches the dynamic-resolution base frame time at `main+0x124f518` to `1/60 s` (`0x3c888889`, multiplied by vsync at `main+0x124f544`) and installs a null-guarded `etherFix` cave at `main+0x67360` clamping `[x21, #0x214]` to `1/30 s` (`0x3d088889`).
 - Measured on AYN Odin 2 (Snapdragon 8 Gen 2 / Adreno 740, 16 GB RAM, Android 13, Turnip 27.0.0-R2, `peanuts-native-0.1.9-dev` `27b9a63d68c2`, 2.2.1 EU pack built on-device): 14 minutes (44,155 frames) through New Game, opening cutscene (auto-dropped to 30.0 fps), first battle won, Everblight Plain exploration, and Level 2 combat with no crashes and no visual glitches (`VmHWM 4,168,448 kB`). SurfaceFlinger over 63.81 s of live field and combat play measured 60.01 fps (3,830 frames, p50/p95/p99/max 16.67 ms, GPU busy 9.8 to 14.5 ms). Paired 60 fps vs 30 fps camera rotation (`RRight` 1.0 s on Everblight Plain) turned identically (1.0x speed), and live cap switching (`60 -> 30 -> 60`) worked in-session. Unsupported caps (`45`, `40`, `20`) are refused.
 - Open: Qualcomm system driver (`1a285a84ae`, `0x802a4000`, `< 512.800`) renders the title at 30 fps (`GPU 9.2 ms`) but hits `VK_ERROR_DEVICE_LOST` (`-4`) at submission 1664 upon starting New Game (after unbound storage view shape `0x81` on shader `570940180d9bb760`). Heavy ether gathering (`etherFix` trigger), later chapters, DLC, and non-EU releases remain untested at 60 fps.
 - Re-verified on 0.1.10 (`95eabf400` + runtime handoff/audio-sync/streaming-eviction/`depth_mode gl`, AYN Odin 2, Turnip 27.0.0-R2, 2026-12-03): Launch-1 shader parts built `17,648/17,648` programs in `154.3 s` for `near=-w (gl)` with 0 discarded. Across 10+ minutes of active Everblight Plain combat and movement (`36,471` frames), five 2-minute SurfaceFlinger windows measured `60.00`, `60.01`, `60.00`, `60.00`, and `60.00 fps` (`med=16.67 ms`, `p99=16.67 ms`, only 4 frames at 33.33 ms, 0 frames > 35 ms); live cap toggle measured `60 -> 30` (`30.96 fps`, `med=33.33 ms`) and `30 -> 60` (`60.01 fps`, `max=16.67 ms`). Audio: 0 underruns across 810,000 device callbacks, 0 `sound follows` drift events. Image VRAM stayed flat at `607 MiB` (`1,532` images, `2,410 MiB` total Vulkan) with >1,024 overwritten compressed streaming textures evicted.
@@ -74,20 +42,25 @@ Reviewed FPSLocker Warehouse 2.2.1 (`82D187FE9EF9BE92`) rows in `game.tsv` unloc
 - `mem_map_limit` (on for every game): startup attempts 1 MB physical commits until allocation
   fails, then frees its probe. An unlimited host lets it map all 60 GB; enforcing
   the hardware pool makes that probe stop at the expected physical limit.
-- **Address-space adaptation:** `nninitStartup` calls `main+0x128e58c`, reserving 60 GB.
-  Its first arena reserves 4 GB + 128 KB (`main+0x1241860`), so reducing only the
-  containing region cannot work. [patches.py](patches.py) changes that arena's
-  bump increment, subtraction and capacity together, to 512 MB + 128 KB, and its
-  containing region to 4 GB. All changes are gated by main build ID `82d187fe9ef9be921b8e1b1cddf7bd28`,
-  also reported for 2.2.0 below.
+- **Address space:** `nninitStartup` calls `main+0x128e58c`, reserving 60 GB.
+  Its first arena reserves 4 GB + 128 KB (`main+0x1241860`). The profile states the
+  NPDM's 39-bit address space (`address_space 39`), so the host gives the alias
+  region the Switch's 64 GB, reserved without commit, and both are the game's own
+  ([The Switch's alias region for a 39-bit address space](../../../docs/reference/memory.md#the-switchs-alias-region-for-a-39-bit-address-space)).
+  Before that, six cuts gated by main build ID `82d187fe9ef9be921b8e1b1cddf7bd28`
+  (also reported for 2.2.0 below) changed that arena's bump increment, subtraction
+  and capacity together, to 512 MB + 128 KB, and its containing region to 4 GB, so
+  they fit the 4.375 GB alias region; they are gone from the profile. The original
+  layout is the one the Mac run below played for 1,173.6 s with a 64 GB alias region.
   The SDK build takes the existing node-area and large-region alignment cuts.
 - A 40-second diagnostic run with the original arenas had 2,092.4 MB committed:
   about 203 MB in the first arena, about 1.8 GB in subsequent windows, and a 64 MB
   allocation near the end of the reservation. Original-layout opening battle
-  (`boot29wide`) commits 225.44 MB in the first arena. That leaves about 286 MB
-  of capacity in the compact first arena; later-game peaks remain unvalidated.
+  (`boot29wide`) commits 225.44 MB in the first arena. That left about 286 MB
+  of capacity in the compact first arena of the former cuts; with the original
+  4 GB arena later-game peaks have the game's own room.
 - Compact runs stayed at the title for over ten minutes without an allocator
-  failure. This validates the title allocation pattern, not later gameplay peaks.
+  failure (the former cut layout).
 - `pad_layout full` supplies both sticks and the D-pad.
 
 ### Update 2.2.0 and address-space evidence
@@ -184,7 +157,9 @@ iPad gameplay and DLC content beyond those menus remain unvalidated.
   retains the Switch physical-memory pool and all map work. The original-layout
   battle's reservation sequence predicts 159.56 MB of remaining outer space;
   corrected compact gameplay (`boot33compact512`) confirms bump `0xf6070000`,
-  a 512 MB + 128 KB first-arena capacity and about 225 MB committed there.
+  a 512 MB + 128 KB first-arena capacity and about 225 MB committed there. (That
+  was the former cut layout; with the 64 GB alias region the arena is the
+  original 4 GB one, whose window the 390 MB buffer fits.)
 
 ## Mac validation and remaining work
 

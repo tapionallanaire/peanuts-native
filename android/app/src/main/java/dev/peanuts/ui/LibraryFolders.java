@@ -197,7 +197,7 @@ final class LibraryFolders {
     static void pick(Activity a, FolderKind k, boolean sheet) {
         sheetOpen = sheet;
         lastKind = k;
-        Toast.makeText(a, k.pick, Toast.LENGTH_LONG).show();
+        Toasts.makeText(a, k.pick, Toast.LENGTH_LONG).show();
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3A"));
         a.startActivityForResult(i, k.request);
@@ -224,7 +224,7 @@ final class LibraryFolders {
         FolderList.Added r = FolderList.add(now, path, k.max, next);
         if (r == FolderList.Added.ALREADY) {
             Haptics.play(a.getWindow().getDecorView(), Haptics.Word.REJECT);
-            Toast.makeText(a, FolderList.clean(path) + " is already in the list", Toast.LENGTH_LONG).show();
+            Toasts.makeText(a, FolderList.clean(path) + " is already in the list", Toast.LENGTH_LONG).show();
             if (sheet) reopen(a);
             return;
         }

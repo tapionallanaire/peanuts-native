@@ -426,8 +426,8 @@ public final class ModsSection {
             MAIN.post(() -> {
                 b.setEnabled(true);
                 if (ferr != null) dev.peanuts.ui.Feel.refused(a);
-                if (ferr != null) Toast.makeText(a, "Could not turn " + m.name + (on ? " on: " : " off: ") + ferr, Toast.LENGTH_LONG).show();
-                else if (!m.hasCode()) Toast.makeText(a, m.name + (on ? " is on" : " is off") + " from the game's next start.", Toast.LENGTH_SHORT).show();   // a code mod: the Build with mods row says what comes next
+                if (ferr != null) dev.peanuts.ui.Toasts.makeText(a, "Could not turn " + m.name + (on ? " on: " : " off: ") + ferr, Toast.LENGTH_LONG).show();
+                else if (!m.hasCode()) dev.peanuts.ui.Toasts.makeText(a, m.name + (on ? " is on" : " is off") + " from the game's next start.", Toast.LENGTH_SHORT).show();   // a code mod: the Build with mods row says what comes next
                 if (ferr == null && m.hasCode()) { forget(titleId); autoBuild(); }   // another set of code mods: its build starts by itself when it has none (renders)
                 else renderCurrent();   // from disk: the switch shows what was saved
             });
@@ -487,8 +487,8 @@ public final class ModsSection {
             final String ferr = err;
             MAIN.post(() -> {
                 if (ferr != null) dev.peanuts.ui.Feel.refused(a);
-                if (ferr != null) Toast.makeText(a, "Could not save the order: " + ferr, Toast.LENGTH_LONG).show();
-                else if (!code) Toast.makeText(a, "The new order applies from the game's next start.", Toast.LENGTH_SHORT).show();   // code mods: the Build with mods row says what comes next
+                if (ferr != null) dev.peanuts.ui.Toasts.makeText(a, "Could not save the order: " + ferr, Toast.LENGTH_LONG).show();
+                else if (!code) dev.peanuts.ui.Toasts.makeText(a, "The new order applies from the game's next start.", Toast.LENGTH_SHORT).show();   // code mods: the Build with mods row says what comes next
                 if (code) { forget(titleId); autoBuild(); }   // the code mods in another order are another variant: its build starts by itself when it has none (renders)
                 else renderCurrent();   // from disk: the list shows what was saved
             });
@@ -584,6 +584,42 @@ public final class ModsSection {
     public static void pickedZip(Activity a, Uri doc, String displayName) {
         ModsSection s = startImport();
         if (s != null) ModImportUi.importZip(a, doc, ModRuntime.modsRoot(s.home), s.titleId, displayName, ModdedBuild.buildIds(s.pack), s.gameFiles(), ModsSection::importProgress, (ok, message) -> importDone(a, s, ok, message));
+    }
+
+    /**
+     * Add mod (dev.peanuts.mods.ModShareActivity): a zip another app handed over, installed for the game as Install mod… installs a picked one, with
+     * the same import state (a Mods section that shows says it is installing, and a second import waits), the same kit question, build with mods and end.
+     * zip is deleted after when own (a copy in the cache). Why it cannot start, or null: then done is called on the main thread, however it ends
+     */
+    public static String installShared(Activity a, String titleId, String gameName, String gameDir, String packDir, File zip, boolean own, String displayName,
+                                       ModImportUi.ProgressUi progress, ModImportUi.Callback done) {
+        ModsSection s = new ModsSection(a, new SectionUi(a), titleId, gameName, gameDir, packDir);
+        if (s.home == null) return gameName + " has no build yet. Build it once, then add the mod again. Nothing was added.";
+        String busy = whyNotAdd();
+        if (busy != null) return busy + " Nothing was added.";
+        importTitle = titleId; importText = "Starting…";
+        renderCurrent();
+        ModImportUi.importZipFile(a, zip, own, ModRuntime.modsRoot(s.home), titleId, displayName, ModdedBuild.buildIds(s.pack), s.gameFiles(),
+                (d, t, n) -> { importProgress(d, t, n); progress.onProgress(d, t, n); }, (ok, message) -> {
+                    importTitle = null; importText = null;
+                    if (ok) { forget(titleId); s.autoBuild(); } else renderCurrent();
+                    poll();
+                    if (ok && listChanged != null) listChanged.run();
+                    done.onDone(ok, message);
+                });
+        return null;
+    }
+
+    /** Why a mod cannot be added now (one import or delete at a time, as Install mod… waits for them), or null */
+    public static String whyNotAdd() {
+        return importTitle != null ? "Another mod is being installed. Add this one when it is done."
+                : deleteTitle != null ? "A mod is being deleted. Add this one when that is done." : null;
+    }
+
+    /** After installShared's OK: the mod's shaders translated, as after Install mod… (then runs when they are, or at once when none is needed). Main thread */
+    public static void sharedShaders(Activity a, String titleId, String gameName, String gameDir, String packDir, Runnable then) {
+        ModsSection s = new ModsSection(a, new SectionUi(a), titleId, gameName, gameDir, packDir);
+        if (dev.peanuts.build.ModShadersUi.running() || !dev.peanuts.build.ModShadersUi.before(a, titleId, s.pack, s.home, false, then)) then.run();   // one that runs: the next start catches up
     }
 
     /** The section the pick was for, with its import marked as started; null when there is none (the app was started again while the picker showed) or another import runs */
@@ -846,7 +882,7 @@ public final class ModsSection {
                 String still = ok ? variantProblem(act, id, normal, variantPack) : null;   // ended well and cannot be played: said, and not built again and again
                 if (still != null) FAILED.put(variantId, "The build ended, but " + still + ".");
                 if (ok) dev.peanuts.ui.Feel.done(act); else if (!BuildListener.CANCELLED.equals(code)) dev.peanuts.ui.Feel.refused(act);   // felt only while the app shows; a stop the user asked for is quiet
-                Toast.makeText(act.getApplicationContext(), ok ? name + " with mods is ready." : "Build with mods failed: " + message, Toast.LENGTH_LONG).show();
+                dev.peanuts.ui.Toasts.makeText(act.getApplicationContext(), ok ? name + " with mods is ready." : "Build with mods failed: " + message, Toast.LENGTH_LONG).show();
                 renderCurrent();
                 poll();   // a build that waited for this one (another game's, or this game's other set of code mods)
             }

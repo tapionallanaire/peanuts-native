@@ -78,6 +78,12 @@ def aarch64(path):   # main.npdm's flags (META +0xc) bit 0, Is64BitInstruction; 
     return d[:4] != b'META' or bool(d[0xc] & 1)
 
 
+def address_space(path):   # main.npdm's address space type (META +0xc bits 1-3) in bits: 39 (type 3), 36 (type 1), 32 (types 0 and 2); 0 without the file
+    if not Path(path).exists(): return 0
+    d = Path(path).read_bytes()
+    return {3: 39, 1: 36, 0: 32, 2: 32}.get((d[0xc] >> 1) & 7, 0) if d[:4] == b'META' else 0
+
+
 def facts_of(exefs, romfs):
     """What the profile rules (and the survey report) need from a game's code modules and RomFS"""
     exefs = Path(exefs)
@@ -103,6 +109,7 @@ def facts_of(exefs, romfs):
             F['main_markers'] = {name for pat, name in MARKERS if pat in img}
         m['kind'] = {'main': 'the game', 'sdk': 'nnSdk', 'rtld': 'rtld'}.get(p.name) or kind(m)
     F['sysres'], F['program'] = npdm(exefs / 'main.npdm')
+    F['as_bits'] = address_space(exefs / 'main.npdm')
     major = {v.split('_')[0] for v in F['sdkver']}
     F['sdk'] = min((int(v) for v in major if v.isdigit()), default=0)
 
@@ -163,6 +170,8 @@ def guess(F, hooks=None):
                ('main sets a heap of at most the pool − 64 MB' + (f' − {giant // MiB} MB of bss (counted as used memory)' if giant else '') + f': a {heap // MiB} MB heap region')
                if heap_api else 'main never sets a heap (its memory is its own bss): a 256 MB heap region')
     G['mem_reserve'] = (f'{mem[0]:#x}', mem[3]); G['mem_alias'] = (f'{mem[1]:#x}', ''); G['mem_stack'] = ('0x10000000', ''); G['app_pool'] = (f'{mem[2]:#X}'.replace('0X', '0x'), 'the sdk is built for the Switch 2 (spec: Ounce): its 9 GB pool' if F.get('ounce') else '')
+    if F.get('as_bits') in (36, 39):   # the host gives a 39-bit game the Switch's 64 GB alias region (dm/host/guest_layout.h)
+        G['address_space'] = (str(F['as_bits']), f'the NPDM declares a {F["as_bits"]}-bit address space' + (': the Switch\'s 64 GB alias region, reserved without commit' if F['as_bits'] == 39 else ''))
     G['sys_resource'] = (f'{F["sysres"]:#x}', f'the NPDM declares {F["sysres"] // MiB} MB of system resource' + ('' if F['sysres'] else
                          ': IsVirtualAddressMemoryEnabled is false, as on Horizon (Big Brain Academy: Brain vs. Brain sets a heap only then)'))
 

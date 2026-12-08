@@ -39,7 +39,7 @@ import java.util.regex.Pattern;
  * updates from updates/&lt;version&gt;. Updates and DLC are listed under the base they name (the probe's application id; for an update without one, the title ID with
  * bit 11 cleared; for a DLC, the title ID minus 0x1000 with its low 12 bits cleared).
  * <p>
- * Status: NO_PROFILE when the APK has no profile for the title (BuildConfig.NX_PROFILES); READY when the game is a dump or .nup and upstream's list has it ready
+ * Status: NO_PROFILE when the APK has no profile for the title (BuildConfig.NX_PROFILES, and a build kit's added games: Upstream.profiles); READY when the game is a dump or .nup and upstream's list has it ready
  * (Game.ready) or a pack.tsv lies in &lt;home&gt;/&lt;title ID&gt;-work/&lt;any&gt;/ (home: the dump folder or the .nup's folder, or that folder's parent); else BUILD.
  * Names: the probe's NACP name, else the catalog's catalog.json name, else the profile's, else the title ID.
  * <p>

@@ -1,0 +1,3 @@
+# PC builder facts for this game (peanuts/scripts/peanuts_build.py). Not part of the game's kit. decode: oodle (its shaders have Oodle streams the
+# unoodle worker decodes), unreal (Unreal archives without Oodle), refuse (the PC builder has no checked decoder; the reason follows)
+decode	oodle	DOOM Eternal 1.15 (IDCL v12 .resources renderProgResource, Oodle Kraken): 8,409 shaders, 12,256 SPIR-V modules valid for spirv-val

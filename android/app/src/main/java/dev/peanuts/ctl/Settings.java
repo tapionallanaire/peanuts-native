@@ -8,7 +8,8 @@ import java.util.Locale;
  * The settings the set command may change: a short list of the launcher's own rows that only choose how a game is drawn and paced. Each key's values are the
  * ones its row offers. gpu_driver only picks among the drivers already installed (by folder name, as the Settings and Game settings lists do); installing
  * one is not here. Not here on purpose: anything that names a file or folder to read, the game's extra environment, driver installs, mods (they put code or
- * host switches into the game). No Android class here: the JVM tests drive it.
+ * host switches into the game), Allow unsigned build kits and the yes to an unsigned kit (they put data into games from files: refused by name). No Android
+ * class here: the JVM tests drive it.
  */
 public final class Settings {
     private Settings() {}
@@ -114,6 +115,10 @@ public final class Settings {
                 if (i < 0) throw bad(k, String.join(", ", DISPLAYS) + " or default", v);
                 return new Change(k, true, i, "next_start");
             }
+            case "unsigned_kits": case "allow_unsigned_kits": case "unsigned_build_kits": case "unsigned_kit": case "accept_unsigned_kit":
+                // Allow unsigned build kits and the yes to one kit file put data into games from files: only the player, on the phone (BUILD-KITS.md, "Unsigned kits")
+                throw new Request.Bad("refused", "unsigned build kits are turned on, and each kit file accepted, only by the player in Settings › App › Build kits, never "
+                        + "over this interface; status reports them (app.unsigned_kits)");
             default: throw new Request.Bad("unknown_key", key + " is not a setting this command changes (" + String.join(", ", KEYS) + ")");
         }
     }

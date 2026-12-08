@@ -1,7 +1,6 @@
 package dev.peanuts.build;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -15,6 +14,8 @@ public final class KitNotes {
 
     /** The kinds: where it comes from, new, a game version it builds now, fixed, another default, shaders, and what is no longer (a mod kit: not) in it */
     public static final String ABOUT = "about", NEW = "new", GAME = "game", FIXED = "fixed", CHANGED = "changed", SHADERS = "shaders", NOT = "not";
+    /** A build kit's known issue: a row of the history with no version ("-"), for as long as it is true (Kits.known); an app before it leaves the row out */
+    public static final String KNOWN = "known";
 
     static final Pattern VERSION = Pattern.compile("(0|[1-9]\\d{0,2})\\.(0|[1-9]\\d{0,2})\\.(0|[1-9]\\d{0,2})");
 
@@ -45,8 +46,20 @@ public final class KitNotes {
         return new Note(c[1], c[2], c[3], c[4], c[5].trim(), Collections.unmodifiableList(authors));
     }
 
+    /** The known issue of a history's row (known, title ID, "-", "-", text, authors, pull requests), or null when it is not one */
+    static Note known(String[] c) {
+        if (c.length < 5 || !c[0].equals(KNOWN) || !c[3].equals("-") || c[4].trim().isEmpty()) return null;
+        List<String> authors = new ArrayList<>();
+        if (c.length > 5) for (String a : c[5].split(",")) if (a.matches("[A-Za-z0-9][A-Za-z0-9-]{0,38}")) authors.add(a);
+        return new Note(c[1], c[2], "", KNOWN, c[4].trim(), Collections.unmodifiableList(authors));
+    }
+
     /** Versions by their three numbers; a text that is no version is the oldest */
-    public static int compare(String a, String b) { return Arrays.compare(numbers(a), numbers(b)); }
+    public static int compare(String a, String b) {
+        int[] x = numbers(a), y = numbers(b);   // not Arrays.compare(int[], int[]): API 33, and the app runs from 31
+        for (int i = 0; i < 3; i++) if (x[i] != y[i]) return Integer.compare(x[i], y[i]);
+        return 0;
+    }
 
     private static int[] numbers(String v) {
         int[] out = {-1, -1, -1};

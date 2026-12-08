@@ -30,7 +30,7 @@ The base game (`v0`) is not listed: the update is the package build.
 
 The RomFS is Unreal IoStore: `RC/Content/Paks/pakchunk0-Switch.utoc` / `.ucas` (10.5 GB) beside `pakchunk0-Switch.pak` (4.7 GB), the patch containers `pakchunk0-Switch_0_P.*` and `global.utoc` / `.ucas`. The shaders are inline in the cooked packages (no shader code archives), Oodle-compressed; the split decodes them with the ooz worker (`DM_OODLE_OOZ`). 35,537 unique stage shaders: 8,808 vertex, 25,517 pixel, 1,099 compute, 113 geometry; 32,633 first found in the IoStore container and 1,557 in the pak's `Engine/GlobalShaderCache-SF_GLSL_SWITCH.bin`. 8,808 variation pairs. The split took 88 minutes on the PC (J=8). The Vulkan library is 703.3 MB (2,392.1 MB of SPIR-V before compression).
 
-Not in `peanuts_build.py` `PC_DECODE`: the PC builder refuses this game's Oodle streams unless it is added there (as Captain Tsubasa 2, Unreal IoStore with Oodle).
+No `pc_build.tsv` yet: the PC builder refuses this game's Oodle streams until one says `decode oodle` (as Captain Tsubasa 2's, Unreal IoStore with Oodle).
 
 ## Rewrite census
 

@@ -6,11 +6,11 @@ On the Mac, from a fresh save: the opening movies, the language screen, the firs
 
 ## What it needs
 
-The provisional profile's guesses held; the two texture keys were added after the first boot.
+The provisional profile's guesses held; the two texture keys were added after the first boot (and retired in 0.1.11, when texture follow took their textures for every game on Android).
 
 | Setting | Where | Why |
 |---|---|---|
-| `tex_flush_upload on`, `tex_dirty_upload on` | [`game.tsv`](game.tsv) | RE Engine writes its UI textures (ASTC) into CPU-visible pools in place, as Monster Hunter Rise ([0100B04011742000](../0100B04011742000/README.md)) does; without the keys the language screen's background and buttons were magenta (all-zero ASTC blocks), and with `tex_flush_upload` alone they still were ([CPU writes with no flush, caught by page protection](../../../docs/reference/nvn-objects.md#cpu-writes-with-no-flush-caught-by-page-protection-tex_dirty_upload)) |
+| [texture follow](../../../docs/reference/nvn-objects.md#cpu-written-textures-followed-for-every-game-texture-follow-android) (host default on Android since 0.1.11, `DM_VK_TEX_FOLLOW`) | none | RE Engine writes its UI textures (ASTC) into CPU-visible pools in place, as Monster Hunter Rise ([0100B04011742000](../0100B04011742000/README.md)) does; without the upload the language screen's background and buttons were magenta (all-zero ASTC blocks), and with `tex_flush_upload` alone they still were ([CPU writes with no flush, caught by page protection](../../../docs/reference/nvn-objects.md#cpu-writes-with-no-flush-caught-by-page-protection-tex_dirty_upload)). The profile set `tex_flush_upload on` and `tex_dirty_upload on` until then; the Metal host (Mac, iOS) reads only the keys, so there these textures are no longer uploaded. Not run on a phone since the rows went. |
 | `sys_resource 0x0` | `game.tsv` | the NPDM declares no system resource, so there is no virtual address memory: the game sets a heap of the pool − used memory |
 | 4 GB layout: `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | `game.tsv` | 256 MB alias, 256 MB stacks, 3.25 GB heap region, as Monster Hunter Rise |
 | `mem_used 0x87bc000` (135 MB) | `game.tsv` | the rewritten modules are larger than the default 64 MB of used memory ([Heap sized from the application pool less used memory](../../../docs/reference/memory.md#heap-sized-from-the-application-pool-less-used-memory)) |

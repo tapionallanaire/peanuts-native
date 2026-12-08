@@ -1,11 +1,10 @@
-<!-- PEANUTS: Android profile and verification for Persona 5 Strikers. -->
 # Persona 5 Strikers
 
 The base title ID is `0100801011C3E000`. The Android profile targets base 1.0.0 (`v0`), main build `c4df04f647bdc727926348bd9a9918c8`. The game uses Koei Tecmo's KTGL/MOTOR engine with NVN and Nintendo SDK 8.3.2. It loads `main`, `subsdk0` (NintendoSDK movie), and `sdk`.
 
 ## Status
 
-Verified playable on Android at both default 30 fps and selectable 60 fps (`1.00x` real-time pace), with on-device Direct NSP Prepare, hardware movie decoding, live `60 -> 30 -> 60` switching, and active Shibuya Crossing musou action combat tested with zero graphical glitches.
+Verified playable on Android with Turnip 27.0.0-R2 at both default 30 fps and selectable 60 fps (`1.00x` real-time pace), with on-device Direct NSP Prepare, hardware movie decoding, live `60 -> 30 -> 60` switching, and active Shibuya Crossing musou action combat tested with zero graphical glitches.
 
 ## Tested on
 
@@ -25,11 +24,9 @@ Verified playable on Android at both default 30 fps and selectable 60 fps (`1.00
 - Base `1.0.0` (`v0`): `main=c4df04f647bdc727926348bd9a9918c8`, `subsdk0=721b196b95fde7248f270bdbcad7ac53`, `sdk=0444aea83c4abc8f12a7ac7ba5c0dd3a`.
 - Full shader split: `23,092` shaders (`196` compute, `18` geometry, `11,439` pixel, `11,439` vertex; `2,653` variation pairs).
 - Targeted Fast Prepare (`DM_SPLIT_TARGETED=1`): matches full split byte-for-byte (`11.8 s` targeted vs `15.3 s` full on PC).
-- `dm/tools/patch_nso.py` (`jump_scheduled_offsets`): updated to allow a table-base register copy (`mov xB2, xB`) between `ldrsw` and `add x18` (resolving `main+0x496f20`), covered by `test_copied_table_base_between_load_and_add` in `dm/tools/tests/test_jump_copies.py`.
-- Memory budget: `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000`, `mem_used 0x4400000` (matching the `0x4200000` module footprint so `SetHeapSize` fits inside `app_pool`), `sys_resource 0x0`.
-- Frame rate modes: default 30 fps with 60 fps selectable (`fps_modes 30,60`, `present_interval display`) via reviewed FPSLocker Warehouse 1.0.0 code plan (`8` `fpslocker_plan` sites) and `4` `fpslocker` timing rows.
 
 ## Open
 
-- Qualcomm system driver was verified through boot, opening movie, and the animated title screen at `59.5-60.1 fps` (`0` failed pipelines); extended Shibuya Crossing horde combat soak was completed on Turnip 27.0.0-R2.
+- Needs #1412: `patch_nso.py` resolves the jump table at `main+0x496f20` (a table-base register copy between `ldrsw` and `add`) only with it. The conversion of `main` was run with #1412 only.
+- Qualcomm system driver: logos, opening movie and title screen only, gameplay not run.
 - Only base `1.0.0` (`v0`) is profiled.
