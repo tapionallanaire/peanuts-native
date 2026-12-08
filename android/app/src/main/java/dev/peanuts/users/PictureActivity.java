@@ -248,7 +248,7 @@ public final class PictureActivity extends Activity {
 
     private void use() {
         try { UserPictures.set(getFilesDir(), uid, pick); }
-        catch (IOException e) { Toast.makeText(this, "The picture was not saved: the app could not write its files. Try again.", Toast.LENGTH_LONG).show(); return; }
+        catch (IOException e) { dev.peanuts.ui.Toasts.makeText(this, "The picture was not saved: the app could not write its files. Try again.", Toast.LENGTH_LONG).show(); return; }
         UserImages.write(this, uid, pick);   // the picture a game asks the console for
         Feel.done(this);
         setResult(RESULT_OK);

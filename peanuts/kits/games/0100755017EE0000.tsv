@@ -1,4 +1,8 @@
 # kit notes	format 1
+version	1.1.2	2026-12-07	0.1.11
+changed	The answer that lets a new character's name pass the game's word check is part of the app for every game now, so this kit no longer sets it. Nothing changes in play.	igawa6
+version	1.1.1	2026-12-07	0.1.11
+changed	Particle effects that pick their textures while the game runs now load through the app's own check for every game, so this kit no longer turns them on. Effects look the same.	igawa6	2057
 version	1.1.0	2026-11-27	0.1.9	990341765afb72af9b37cecc8b0d567fcdba518c8d1eb967ead0505dfa6bcd1e
 game	Builds update 2.2.0 too.	tapionallanaire	800
 version	1.0.0	2026-11-25	0.1.8

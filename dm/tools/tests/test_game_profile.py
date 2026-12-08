@@ -205,6 +205,60 @@ class RtPool(unittest.TestCase):   # rt_pool (loader.c rt_pool_apply, rt_pool.h)
         self.assertIn(': rt_pool: one row per build and module', out)
 
 
+class Baseline(unittest.TestCase):
+    """baseline: one epoch, a whole number from 0, inside env_switches.window() (the newest retired epoch to the newest epoch); every header carries
+    DM_GAME_BASELINE (0 without the row), which the runtime profile packs"""
+
+    def text(self, rows, window=None):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, ID).mkdir()
+            (Path(d, ID) / 'game.tsv').write_text(TSV + rows)
+            out = str(Path(d, ID) / 'game.h')
+            if window is None: cmd = [sys.executable, str(GAME), 'header', ID, out]
+            else:   # the same header with env_switches.window() giving these epochs, for a gate table that has default gates
+                cmd = [sys.executable, '-c', 'import runpy, sys, types; m = types.ModuleType("env_switches"); m.window = lambda: ' + repr(window)
+                       + '; sys.modules["env_switches"] = m; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")', str(GAME), 'header', ID, out]
+            r = subprocess.run(cmd, env={**os.environ, 'DM_GAMES_DIR': d}, capture_output=True, text=True)
+            if r.returncode: return r.returncode, r.stdout + r.stderr
+            return 0, Path(out).read_text().split('\n', 1)[1]   # without the line naming the temporary folder
+
+    def test_rows(self):
+        rc, plain = self.text('')
+        self.assertEqual(rc, 0, plain)
+        self.assertIn('#define DM_GAME_BASELINE 0u', plain)
+        self.assertEqual(self.text('baseline\t0\n'), (0, plain))
+        for rows in ('baseline\t-1\n', 'baseline\t07\n', 'baseline\t1.5\n', 'baseline\t1000000\n', 'baseline\n', 'baseline\t1\t2\n', 'baseline\t1\nbaseline\t2\n'):
+            rc, out = header(rows)
+            self.assertNotEqual(rc, 0, rows)
+            self.assertIn(': baseline takes one row with one epoch', out, rows)
+
+    def test_window(self):
+        rc, out = self.text('baseline\t1\n', window=(0, 0))
+        self.assertNotEqual(rc, 0)
+        self.assertIn(': baseline 1: outside the epochs 0 to 0', out)
+        rc, out = self.text('baseline\t2\n', window=(1, 3))
+        self.assertEqual(rc, 0, out)
+        self.assertIn('#define DM_GAME_BASELINE 2u', out)
+        rc, plain = self.text('', window=(1, 3))   # a game without the row is at 0: the epochs are checked only for a row above 0
+        self.assertEqual(rc, 0, plain)
+        self.assertEqual(self.text('baseline\t1\n', window=(1, 3))[0], 0)
+        rc, out = self.text('baseline\t4\n', window=(1, 3))
+        self.assertNotEqual(rc, 0)
+        self.assertIn('outside the epochs 1 to 3', out)
+
+    def test_real_window(self):
+        # with the repository's own gate tables: a baseline at the newest epoch is accepted, one above it refused
+        sys.path.insert(0, str(REPO / 'dm/tools'))
+        import env_switches
+        lo, hi = env_switches.window()
+        rc, out = header(f'baseline\t{hi + 1}\n')
+        self.assertNotEqual(rc, 0)
+        self.assertIn(f': baseline {hi + 1}: outside the epochs {lo} to {hi}', out)
+        if hi:
+            rc, out = self.text(f'baseline\t{hi}\n')
+            self.assertEqual(rc, 0, out)
+
+
 class LowRam(unittest.TestCase):
     def macros(self, rows, tsv=TSV):
         with tempfile.TemporaryDirectory() as d:
@@ -308,6 +362,32 @@ class OptionGroups(unittest.TestCase):   # PEANUTS: option_group rows and group=
                 rc, out = header(rows)
                 self.assertNotEqual(rc, 0)
                 self.assertIn(msg, out)
+
+
+class UeMalloc(unittest.TestCase):   # PEANUTS: ue_malloc <main build> <layout> <object> <vtable> <cut> <cut instruction> (hle_uemalloc.c, ue_malloc_row.h)
+    MAIN = '0123456789abcdef0123456789abcdef'
+    BUILD = f'build\tv0\t1.0.0\tmain={MAIN}\n'
+    OK = f'ue_malloc\t{MAIN}\tUE3\t0x51818c0\t0x329a408\t0x192ec14\t0x140004a4\n'
+
+    def test_valid_row(self):
+        self.assertEqual(header(self.BUILD), (0, ''))   # without the key: as before
+        self.assertEqual(header(self.BUILD + self.OK), (0, ''))
+
+    def test_rejected_rows(self):
+        m = self.MAIN
+        for rows in (f'ue_malloc\t{"f" * 32}\tUE3\t0x51818c0\t0x329a408\t0x192ec14\t0x140004a4\n',   # a build no build row registers
+                     self.OK + self.OK,                                                                   # two rows for one build
+                     f'ue_malloc\t{m}\tUE9\t0x51818c0\t0x329a408\t0x192ec14\t0x140004a4\n',          # an unknown layout
+                     f'ue_malloc\t{m}\tUE3\t0x51818c4\t0x329a408\t0x192ec14\t0x140004a4\n',          # object not 8-aligned
+                     f'ue_malloc\t{m}\tUE3\t0x51818c0\t0x329a404\t0x192ec14\t0x140004a4\n',          # vtable not 8-aligned
+                     f'ue_malloc\t{m}\tUE3\t0x51818c0\t0x329a408\t0x192ec12\t0x140004a4\n',          # cut not 4-aligned
+                     f'ue_malloc\t{m}\tUE3\t0x51818c0\t0x329a408\t0x192ec14\t0x0\n',                 # no instruction
+                     f'ue_malloc\t{m}\tUE3\t0x51818c0\t0x329a408\t0x192ec14\t0x1140004a4\n',         # wider than 32 bits
+                     f'ue_malloc\t{m}\tUE3\t51818c0\t0x329a408\t0x192ec14\t0x140004a4\n',            # not 0x…
+                     f'ue_malloc\t{m}\tUE3\t0x51818c0\t0x329a408\t0x192ec14\n'):                      # a field short
+            rc, out = header(self.BUILD + rows)
+            self.assertNotEqual(rc, 0, rows)
+            self.assertIn(': ue_malloc takes <registered main build, once>', out, rows)
 
 
 if __name__ == '__main__':

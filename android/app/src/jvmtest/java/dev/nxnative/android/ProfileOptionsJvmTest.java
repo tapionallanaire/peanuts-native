@@ -19,6 +19,10 @@ public final class ProfileOptionsJvmTest {
         check(!tuned.threadTuningMatches("TestModel Plus", build), "model must match exactly");
         check(!tuned.threadTuningMatches("TestModel", "another-build"), "build must match exactly");
         check(!tuned.threadTuningMatches("TestModel", null), "unidentified pack has no tuning");
+        // PEANUTS: ue_malloc rows (column 49) as build.gradle ueMallocOf writes them, passed unchanged as DM_UE_MALLOC; an older table has none
+        String ue = build + ",UE3,0x51818c0,0x329a408,0x192ec14,0x140004a4";
+        check(baseline.ueMalloc.isEmpty() && tuned.ueMalloc.isEmpty(), "a table without column 49 has no ue_malloc rows");
+        check(Profile.parse(prefix + "\t".repeat(48) + ue).get(0).ueMalloc.equals(ue), "column 49 is the ue_malloc rows");
         // PEANUTS end
         check(Profile.parseOptions(null).isEmpty(), "null -> empty");
         check(Profile.parseOptions("").isEmpty(), "empty -> empty");
@@ -236,6 +240,24 @@ public final class ProfileOptionsJvmTest {
         check(fill.fillable(v190), "the host's camera patch (aspect rows) holds for every build");
         fill.aspectPlan = "";
         check(fill.fillable(v190), "and with no aspect_plan rows at all");
+        // Display's line where Fill is not offered (#362): none where it is, one for a game with no shape rows, another for a version the rows do not cover
+        String noGame = "Fill: not available for this game yet", noVersion = "Fill: not available for this version of the game yet";
+        check(Profile.noFill(fill, v190) == null, "a game that can fill: no line");
+        check(noGame.equals(Profile.noFill(null, v190)) && noGame.equals(Profile.noFill(null, null)), "no profile: not for this game");
+        Profile none = Profile.parse(oldLine).get(0);
+        check(noGame.equals(Profile.noFill(none, v160)) && noGame.equals(Profile.noFill(none, null)), "no shape rows: not for this game");
+        none.aspectPlan = v160 + ",ratio_fmov,m0xe0ad68,0018211e";
+        check(Profile.noFill(none, v160) == null && Profile.noFill(none, null) == null, "rows for the pack's build, or its build not known: no line");
+        check(noVersion.equals(Profile.noFill(none, v190)), "rows for another build only: not for this version");
+
+        // PEANUTS: two cards of one title on two builds (#701 review): a 1.6.0 folder and a 1.9.0 .nup, Fill stored for the title. Each card's dialog, checked item and
+        // row value follow its own pack's build, not the card played last
+        Profile two = Profile.parse(oldLine).get(0);
+        two.aspectPlan = v160 + ",ratio_fmov,m0xe0ad68,0018211e";
+        check(two.filling(v160, true), "the 1.6.0 card: Fill offered and stored, so it is the checked item");
+        check(!two.filling(v190, true), "the 1.9.0 card: Fill not offered there, so Fit or Stretch is checked although Fill is stored");
+        check(!two.filling(v160, false), "the 1.6.0 card without Fill stored (none, or a fixed shape such as 4:3): not filling");
+        check(two.filling(null, true), "a card whose pack cannot be read: as the profile has it");
 
         System.out.println("ok");
     }

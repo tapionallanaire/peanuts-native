@@ -98,6 +98,22 @@ final class BuildCheck {
             }
         }
 
+        /**
+         * Where its bytes come from, by path, size and time (RewriteKey's kept keys, KeyCache): a folder's file, or the .nup's source (Nup.identity: its path or
+         * picked document, size and time, read now) and the file in it. null when it cannot be told (unreadable, missing)
+         */
+        String source() {
+            if (error != null || !exists()) return null;
+            if (file != null) {
+                try { return "file|" + file.getCanonicalPath() + "|" + file.length() + "|" + file.lastModified(); } catch (IOException e) { return null; }
+            }
+            try (Nup.Source s = Nup.source(nup.file)) {
+                StringBuilder h = new StringBuilder();
+                if (node.sha256 != null) for (byte b : node.sha256) h.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+                return "nup|" + s.key + "|" + label + "|" + node.extentOffset + "|" + node.extentSize + "|" + node.size + "|" + node.codec + "|" + h;
+            } catch (IOException | RuntimeException e) { return null; }
+        }
+
         /** What changes when it changes (the code check's cache) */
         String stamp() {
             if (file != null) return file.length() + ":" + file.lastModified();

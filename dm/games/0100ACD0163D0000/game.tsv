@@ -34,6 +34,9 @@ mem_alias	0x58000000
 mem_stack	0x10000000
 app_pool	0xCD500000
 sys_resource	0x2000000
+# Unreal's allocator on a host malloc zone (hle_uemalloc.c layout UE3; the launcher passes the row as DM_UE_MALLOC): main 1.0.5's allocator object (bss), its vtable (25 slots) and the
+# allocator cut of patches.py with the instruction it leaves there (b 0x192fea4, a4040014). UE3 has no FMallocBinned3 name for the rewriter to find, so the row names this build only
+ue_malloc	feae83dc9e9fb34c77d0a62f1fa9ae9f	UE3	0x51818c0	0x329a408	0x192ec14	0x140004a4
 
 # ---- Shader split ----
 shader_groups	/BmGame/=bmgame
@@ -61,12 +64,12 @@ option	DM_VK_NO_OCCLUSION	Decal blinking fix	Counts every object as visible so r
 recommend	driver.id=18	option.DM_VK_NO_OCCLUSION=on
 
 # ---- Frame rate ----
-# PEANUTS: the game's 30 is its window's present interval 2 (nvnWindowBuilderSetPresentInterval(…, 2) at main+0xb6ce70; it never sets another). The engine's own limit is
-# UGameEngine::GetMaxTickRate (vtable slot 0x158, main+0x1283dd4): with GSystemSettings.bUseVSync (main+0x5117244, on) it returns the float at GEngine+0x884, and the time
-# update (main+0x1932960) sleeps to it and steps the game by the measured elapsed time (MaxDeltaTime=0). The limit list is experimental (README, Frame rate)
-fps_limit_present	1
-# PEANUTS: GEngine (main+0x511a150) +0x884: the engine's limit written to the chosen one each frame (its 62 from MaxSmoothedFrameRate=62 otherwise, as #384 ran it at 60)
-fpslocker	feae83dc9e9fb34c77d0a62f1fa9ae9f	target_f32	0x511a150/0x884	1	0
+# PEANUTS: the game asks for present interval 2 once, when it builds its window (main+0xb6ce70, mov w1,#2 for nvnWindowBuilderSetPresentInterval), and never changes it.
+# The engine steps by measured time (appUpdateTimeAndHandleMaxTickRate main+0x1932960; MaxDeltaTime 0, no fixed step in a retail start) under its own 62 fps cap
+# (MaxSmoothedFrameRate, GetMaxTickRate main+0x1283dd4). Follow the display ticks so the host's frame limit picks 30 or 60 (README.md, Frame rate). No code patch.
+present_interval	display
+fps_limit	60
+fps_modes	30,60
+# PEANUTS: hold 30 while Android reports severe heat: on a Galaxy Z Fold 8 (Adreno 840) and a Galaxy S24 Ultra (Adreno 750) the GPU clock is cut to 282-366 MHz within
+# minutes at 60, and a frame then takes 20-27 ms (35-42 fps, uneven); at full clock it takes about 8 ms (README.md, Frame rate)
 thermal_cap	1
-# PEANUTS: Game owned (the game's own 30) is the recommended cap on every phone: the GPU takes 22-25 ms a frame docked on an S24 Ultra and an Odin 2 (README.md, Android), so 60 is out of reach
-recommend	any	fps_cap=own

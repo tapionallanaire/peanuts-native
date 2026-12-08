@@ -44,14 +44,14 @@ public final class ModImportUi {
     }
 
     public static void pickFolder(Activity a, int request) {
-        Toast.makeText(a, "Pick the mod's folder", Toast.LENGTH_LONG).show();
+        dev.peanuts.ui.Toasts.makeText(a, "Pick the mod's folder", Toast.LENGTH_LONG).show();
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3A"));
         a.startActivityForResult(i, request);
     }
 
     public static void pickZip(Activity a, int request) {
-        Toast.makeText(a, "Pick the mod's zip file", Toast.LENGTH_LONG).show();
+        dev.peanuts.ui.Toasts.makeText(a, "Pick the mod's zip file", Toast.LENGTH_LONG).show();
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE);
         i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3A"));
         a.startActivityForResult(i, request);
@@ -65,15 +65,20 @@ public final class ModImportUi {
         if (path == null) { done.onDone(false, "That folder is not on the phone's storage (a cloud provider, say). Pick one on the phone or its SD card."); return; }
         File staging = new File(path);
         progress.onProgress(0, 0, "Checking free space…");
+        ModImportHold.hold(a);   // the process stays while the page goes (ModImportHold)
         // The free-space check walks the whole source tree (ModImporter.freeSpaceProblem → estimateSize), which for a multi-GB romfs mod is real
         // disk I/O: off the UI thread, same as the copy that follows it, never a synchronous stat walk on the main thread
         new Thread(() -> {
-            String problem;
-            try { problem = ModImporter.freeSpaceProblem(staging, modsRoot); } catch (RuntimeException e) { problem = "Could not read that folder: " + e; }   // always an end: the section waits for done
-            final String fproblem = problem;
-            if (fproblem != null) { UI.post(() -> done.onDone(false, fproblem)); return; }
-            try { doImport(a, staging, null, modsRoot, titleId, displayName, gameBuilds, gameFiles, false, progress, done); }
-            catch (RuntimeException e) { UI.post(() -> done.onDone(false, "Could not install the mod: " + (e.getMessage() == null ? e.toString() : e.getMessage()))); }   // always an end, as for a zip
+            try {
+                String problem;
+                try { problem = ModImporter.freeSpaceProblem(staging, modsRoot); } catch (RuntimeException e) { problem = "Could not read that folder: " + e; }   // always an end: the section waits for done
+                final String fproblem = problem;
+                if (fproblem != null) { UI.post(() -> done.onDone(false, fproblem)); return; }
+                try { doImport(a, staging, null, modsRoot, titleId, displayName, gameBuilds, gameFiles, false, progress, done); }
+                catch (RuntimeException e) { UI.post(() -> done.onDone(false, "Could not install the mod: " + (e.getMessage() == null ? e.toString() : e.getMessage()))); }   // always an end, as for a zip
+            } finally {
+                UI.post(() -> ModImportHold.release(a));
+            }
         }, "peanuts-mod-import").start();
     }
 
@@ -86,24 +91,47 @@ public final class ModImportUi {
         String displayName = displayNameHint != null ? ModImporter.nameFromPickedDisplayName(displayNameHint) : null;
         if (local != null && new File(local).isFile()) { extractAndImport(a, new File(local), null, modsRoot, titleId, displayName, gameBuilds, gameFiles, progress, done); return; }
         progress.onProgress(0, 0, "Copying the zip…");
+        ModImportHold.hold(a);
         new Thread(() -> {
             File tmp = new File(a.getCacheDir(), "mod_import_" + System.nanoTime() + ".zip");
-            try (InputStream in = a.getContentResolver().openInputStream(doc); OutputStream o = new java.io.FileOutputStream(tmp)) {
-                if (in == null) throw new IOException("the picker gave no file");
-                byte[] buf = new byte[1 << 20]; int n; long total = 0;
-                while ((n = in.read(buf)) > 0) { o.write(buf, 0, n); total += n; if (total > 16L << 30) throw new IOException("that zip is too large"); }
-            } catch (IOException e) {
-                tmp.delete();
-                UI.post(() -> done.onDone(false, "Could not copy the zip: " + e.getMessage()));
-                return;
-            }
-            UI.post(() -> extractAndImport(a, tmp, tmp, modsRoot, titleId, displayName, gameBuilds, gameFiles, progress, done));
+            try { copy(a, doc, tmp, modsRoot, titleId, displayName, gameBuilds, gameFiles, progress, done); }
+            finally { UI.post(() -> ModImportHold.release(a)); }   // after copy's own post: the extraction holds before this lets go
         }, "peanuts-mod-copy").start();
+    }
+
+    private static void copy(Activity a, Uri doc, File tmp, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, ProgressUi progress, Callback done) {
+        try (InputStream in = a.getContentResolver().openInputStream(doc); OutputStream o = new java.io.FileOutputStream(tmp)) {
+            if (in == null) throw new IOException("the picker gave no file");
+            byte[] buf = new byte[1 << 20]; int n; long total = 0;
+            while ((n = in.read(buf)) > 0) { o.write(buf, 0, n); total += n; if (total > 16L << 30) throw new IOException("that zip is too large"); }
+        } catch (IOException e) {
+            tmp.delete();
+            UI.post(() -> done.onDone(false, "Could not copy the zip: " + e.getMessage()));
+            return;
+        }
+        UI.post(() -> extractAndImport(a, tmp, tmp, modsRoot, titleId, displayName, gameBuilds, gameFiles, progress, done));
+    }
+
+    /** A zip that is a file already (Add mod: the shared file where it lies, or its copy in the cache, then own: deleted after), as importZip goes on with it. Main thread */
+    public static void importZipFile(Activity a, File zip, boolean own, File modsRoot, String titleId, String displayNameHint, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, ProgressUi progress, Callback done) {
+        String displayName = displayNameHint != null ? ModImporter.nameFromPickedDisplayName(displayNameHint) : null;
+        extractAndImport(a, zip, own ? zip : null, modsRoot, titleId, displayName, gameBuilds, gameFiles, progress, done);
+    }
+
+    /** A picked document's path on this device's storage, or null (a cloud provider, an app's own provider): read in place, no copy */
+    public static String localPath(android.content.Context c, Uri doc) {
+        String p = documentToPath(doc);
+        if (p != null || !"content".equals(doc.getScheme()) || !android.provider.MediaStore.AUTHORITY.equals(doc.getAuthority())) return p;   // another app's provider could name any path, the app's own files too
+        // a media item (Downloads, Files: content://media/...) names its file in _data, which this app may read with its storage access: a 4 GB zip is not copied
+        try (android.database.Cursor q = c.getContentResolver().query(doc, new String[] {android.provider.MediaStore.MediaColumns.DATA}, null, null, null)) {
+            return q != null && q.moveToFirst() && !q.isNull(0) && q.getString(0).startsWith("/") ? q.getString(0) : null;
+        } catch (RuntimeException e) { return null; }   // a provider without _data
     }
 
     private static void extractAndImport(Activity a, File zipFile, File deleteAfter, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, ProgressUi progress, Callback done) {
         String problem = sizeProblem(zipFile, modsRoot);
         if (problem != null) { if (deleteAfter != null) deleteAfter.delete(); done.onDone(false, problem); return; }
+        ModImportHold.hold(a);
         new Thread(() -> {
             File staging = new File(a.getCacheDir(), "mod_stage_" + System.nanoTime());
             staging.mkdirs();
@@ -131,6 +159,7 @@ public final class ModImportUi {
                 UI.post(() -> done.onDone(false, "Could not extract the zip: " + (e.getMessage() == null ? e.toString() : e.getMessage())));
             } finally {
                 if (deleteAfter != null) deleteAfter.delete();
+                UI.post(() -> ModImportHold.release(a));
             }
         }, "peanuts-mod-extract").start();
     }
@@ -235,7 +264,9 @@ public final class ModImportUi {
      * no import runs (dev.peanuts.settings.ModsSection: once per process, before its first import can start)
      */
     public static void sweepStaging(android.content.Context c) {
-        File[] left = c.getCacheDir().listFiles((d, n) -> n.startsWith("mod_stage_") || n.startsWith("mod_import_"));
+        long dayAgo = System.currentTimeMillis() - 24 * 3600_000L;
+        // a shared zip's copy may be in use by Add mod's question on another page: it goes when a day old
+        File[] left = c.getCacheDir().listFiles((d, n) -> n.startsWith("mod_stage_") || n.startsWith("mod_import_") || n.startsWith("mod_share_") && new File(d, n).lastModified() < dayAgo);
         if (left == null || left.length == 0) return;
         new Thread(() -> { for (File f : left) ModImporter.deleteTree(f); }, "peanuts-mod-sweep").start();
     }

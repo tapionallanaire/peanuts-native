@@ -1,34 +1,67 @@
-<!-- PEANUTS: opt-in KH2 native bring-up; not a release compatibility claim. -->
-# Kingdom Hearts II Final Mix
+# Kingdom Hearts II Final Mix (`010090C022978003`)
 
-**Bring-up, not certified playable.** The local Kingdom Hearts HD 1.5+2.5 ReMIX v0 collection (`010090C022978000`, NACP 1.0.0) contains six programs. Program 0 is the collection menu. Program **3**, `010090C022978003`, owns the KH2 executable and RomFS. Reaching program 0 does not demonstrate KH2 gameplay.
+Program 3 of *Kingdom Hearts HD 1.5+2.5 ReMIX* (`010090C022978000`), base v0 (1.0.0). The member's `main.npdm` identifies `010090C022978003`. The collection menu is program 0 and has another `main` build. Kingdom Hearts Final Mix (`010090C022978001`) is program 1 and has a profile of its own. The SDK modules of the three programs match.
 
-| Program 3 module | Build ID |
-| --- | --- |
+The game draws with Vulkan, not NVN: `main` imports `vkCreateShaderModule` and `vkCreateViSurfaceNN`, and its shaders are SPIR-V modules embedded in `main`. The profile uses the guest Vulkan presentation path (#996): `scripts/pack_android.py` verifies the `guest_spirv` row instead of translating NVN shaders, and the launcher routes the game's Vulkan imports to the Android loader.
+
+## Status
+
+**Reaches player control on both drivers, on `dev` with the presentation path (#996).** On an AYN Thor (2026-11-30), a new Beginner game each time (Rumble On), from a fresh `files/temp/010090C022978003`: the title, the opening movie (skipped part way), Roxas's room and the Usual Spot scenes (skipped), then Twilight Town on day 1. As Roxas the player walked the market and the back alleys, climbed onto the rooftops, jumped, and talked to the shops and townspeople with the Talk reaction command (the investigation of the stolen things). No crash and no device loss on either driver.
+
+| Driver | Recorded | Play | fps (15 s windows) | Frames over 34 ms | Memory peak |
+|---|---|---|---|---|---|
+| Turnip 27.0.0-R2 | 16.6 min | 12 min in the field (walking, jumps, talks) after the start | median 57.9; the windows under 50 are the opening movie (30) and the skip's load (19.6), two at 33 to 34 fall on gaps in the sampling | 0.04 % | 739,096 kB |
+| Qualcomm system | 35.7 min | about 15 min played, the rest in the field without input | median 59.4, lowest 29.3 (the movie) | 0.46 % | 780,392 kB |
+
+The game's own frame counter (`[vk] fps`, every 15 s) read 60.0 in the field on both drivers; its only lines under 55 are the movie's (29.9 to 30.0). The slowest frame was 483.6 ms on Turnip and 466.6 ms on Qualcomm's driver, at loads. The memory peak is the game process's VmHWM. GPU busy was up to 51 % on Turnip and up to 78 % on Qualcomm's driver. The profile has no frame rate rows: the game paces itself on the host's 60 Hz vsync event (Kingdom Hearts Final Mix, the same engine, runs at double speed with the event at 120 Hz, so 120 is not offered; not tried on this game).
+
+**Game speed is full at the launcher's default.** On the same Thor (2026-12-01), Turnip 27.0.0-R2, a test app from `dev` `e8240252` with this profile and #226's, a fresh pack and pipeline cache, a new Beginner game, about 12 minutes under control in Twilight Town on day 1 (the market, the back alleys, running, jumping and Talk): Roxas has no idle animation, so his run cycle, running in place against a railing and timed in a screen recording, took 0.65001 s (plus or minus 0.00004) over 36 loops in 23.4 s, 39 frames at 60, so 10 game seconds take 10.00 s. The host counted 60.0 fps (1,800 frames in 40 of 44 windows of 30 s; frame time median 16.62 ms, p95 19.88 ms, slowest 1,001 ms at the scene skip's load). SurfaceFlinger showed 60.0 fps, no frame over 34 ms, the slowest 33.9 ms. Memory peak 675,204 kB. No crash.
+
+The launcher's frame rate cap does not reach this game. At the start the host logs `present cap 60 fps not applied: this main has neither a frame step nor an engine frame limit the host writes that fixes the rate`, and after the first run the in-game panel shows Game owned with every cap greyed out ("This game picks its own frame rate"). A cap of 30 sent while the game ran was refused the same way, and the frame rate and the animation loop (0.65016 s) did not change. Before a game's first run the list still offers 60, 30, 20 and 15 (`FrameRateCaps.targetCaps`, no answer from the host yet; not seen on the device), and picking one has the same result: the game keeps its own pacing at every setting, so the profile offers no cap of its own.
+
+The game folder held program 0's `base/romfs` without `Switch/Mare/MOVIE` (the menu's movies, 13 GB), as for Kingdom Hearts Final Mix, which stops without program 0's RomFS; nothing asked for the movies. The library lists the folder under program 0's title ID, so the game was added with the launcher's `add_game` intent, after which its card read Kingdom Hearts II Final Mix and Ready.
+
+No `vk_pipelines.keys` was written on either driver, as expected: the guest's pipelines go to the driver directly (`vka_guest.c`), not through the NVN replay's pipeline cache (`vka_pso.c`).
+
+An earlier run, on commit `b2427d87` of the combined pull request (#226) before 0.1.7, on Qualcomm's driver, went further: the armor and accessory shops, the missing cat, the Struggle weapon choice, the Sandlot fight with Seifer, and the woods.
+
+Packing, on the PC at `b2427d87` and again from the test app's tree for the runs above: `python scripts/pack_android.py <dump> --program 3` wrote a full folder pack of 66.0 MiB without `--no-shaders`, placeholders or external shader files, and the rewritten bank matched the `guest_spirv` hash. `spirv-val --target-env vulkan1.0` accepted all 48 embedded modules (26 vertex, 22 fragment; 46 distinct).
+
+## Tested on
+
+| | |
+|---|---|
+| Device | AYN Thor, Snapdragon QCS8550 / Adreno 740, 12 GB, Android 13 |
+| Drivers | Turnip 27.0.0-R2 (Mesa 27.0.0-devel `2648b2059f`, Vulkan 1.4.367); Qualcomm system driver (Vulkan 1.3.128, build `69e13475cb`, 12/27/23) |
+| App | test app `peanuts-native-0.1.9-dev`, commit `af3519c2`: `dev` `1ad7039e` with #996 (as of 2026-11-30, with its `vka_init` fix) and this profile |
+| Pack | desktop folder pack from the same tree (`pack_android.py --program 3`, 66.0 MiB, bank verified) |
+| Game | 1.0.0 (v0), program 3, with program 0's RomFS |
+| Played | New game to Twilight Town day 1 on foot, on each driver |
+| Game speed run | 2026-12-01: test app from `dev` `e8240252` with this profile and #226's (`1d442c4f`), a fresh pack (66.0 MiB, bank verified), Turnip 27.0.0-R2 |
+
+## Builds
+
+| Module | Build ID |
+|---|---|
 | `main` | `e1bced80ffd14436980f7490b1d3c3e7` |
 | `subsdk1` | `99e21f98a397434b534c1459fc38a2b8` |
 | `sdk` | `bc204aae7319bab274894f1cc3f5da92` |
 
-At v0 startup, `main`, `subsdk1`, and `sdk` occupy `0x2d5c000`, `0x6e0000`, and `0xd14000` bytes after mapping. The host rounds their combined `0x4150000` up to `0x4200000` (66 MiB) for `SetHeapSize`; none has separately charged BSS. With the default 64 MiB reported used, KH2 requested `0xc9400000` and aborted at `main+0x343eb0`. The profile reports the 66 MiB charge without increasing the application pool.
+The IDs were read from the member's own v0 ExeFS. The SPIR-V bank in `main`'s decompressed memory image (`guest_spirv`):
 
-## Inputs and rendering
+| Offset | Size (with padding) | SHA-256 |
+|---|---|---|
+| `0x41b79c` | `0x31e14` | `cf241a21f5a3f005976ac4ad6f08e65bac776adca22d0905802109b4bd7c5677` |
 
-Keep both the application's own ExeFS/RomFS and program 3's separate ExeFS/RomFS. The KH2 v0 RomFS has 26 files totaling 11,020,290,317 bytes, including six `kh2_*.hed`/`.pkg` pairs and `Switch/juefigs/KH2ReSource/`. A NUP that only contains the collection menu cannot supply the missing files. `pack_android.py <dump> --program 3` selects the KH2 build rather than the menu's.
+The pack needs a dump folder with program 0 (`base/exefs`, `base/romfs`) and program 3 (`base/program/3/{exefs,romfs}`). The member's RomFS holds 26 files (11,020,290,317 bytes), `kh2_first.pkg` among them. A `.nup` of program 0 alone holds neither the member's code nor its RomFS. On the phone, the runs above used one folder per member holding program 0's ExeFS and RomFS (without its movies), the member's ExeFS and RomFS and the pack; the library lists it under program 0's title ID, so it is added with `add_game` (see Status). There is no `shader_files.tsv`: the shaders are in `main`, not in RomFS files, so there is no file for a targeted split.
 
-The corrected heap profile reached New Game, the opening movie and Roxas's bedroom on Odin 2. The next draw read a null vertex-buffer virtual table at `main+0x1d82c`. Its object lay `0x13a60` bytes below the current stack pointer. This draw runs on a `0x12000`-byte `nn::os` fiber and can call `vkCreateGraphicsPipelines` at `main+0x1f420`. After moving driver compilation to the host stack, the device reached controllable Roxas in the Armor Shop field.
+`mem_used` is the rounded image charge of `main`, `subsdk1` and `sdk` (66 MiB). The other memory rows were not measured on a device.
 
-The program imports Vulkan directly. Its `main` contains 48 SPIR-V modules (46 distinct), not an NVN shader library. [`embedded-spirv.tsv`](embedded-spirv.tsv) records their offsets, stages, lengths and SHA-256 hashes. All distinct modules validated as Vulkan 1.0. The profile pins the hash of the bank in the rewritten main. The Android guest Vulkan bridge maps the game's VI surface to the launcher's actual window. Shader validation alone proves neither drawing nor correct presentation.
+## Open
 
-The field run on Turnip Gen8 V39 had mixed physical and scripted input, including a recorded 2.5-second forward walk. As the game changed its VI crop from `0,0 1920x1080` down to `480,270 960x540`, the old direct presenter showed stale borders and duplicate HUDs. The presenter now queues the VI source rectangle on the Android window, leaving the guest swapchain and drawing resolution unchanged. Retest that the scene fills the window with one HUD both during a crop and after it returns to full size.
-
-## Controls and promotion criteria
-
-On Odin 2 with Turnip Gen8 V39, a fresh Standard run reached the first movement tutorial after the opening movies without physical assistance. The recorded Armor Shop field segment shows Roxas crossing the square and approaching the NPC/door with one HUD (2,039 frames, 33.98 seconds). The compositor used the full buffer in that walk: it establishes player control, not a dynamic-crop verdict or certification for later gameplay.
-
-### Guarded opening route
-
-Use a separate test save. The [route runner](../../../peanuts/scripts/kh2-opening-route.py) takes a trusted local evidence directory containing `step.py` and the operator's own `odin2/*.png` references, plus a **new** output directory per phase. No game images are distributed. The helper must check the isolated package, active member `010090C022978003`, foreground game process, fresh status, and reference region **before** each input; a mismatch must not send input.
-
-1. At the title menu, run `python peanuts/scripts/kh2-opening-route.py title <evidence> <new-title-output>`. It confirms New Game, Standard, rumble and Yes, matching each selected option. Leave the controller idle during the movies; do not advance by a fixed timer.
-2. At Roxas's **first movement help**, run `python peanuts/scripts/kh2-opening-route.py field <evidence> <new-field-output>`. It dismisses movement help, the objective, and the reminder with three individually guarded A presses. From the matching camera it holds the left stick up for 2.50 seconds, checks the door view, holds up for 1.30 seconds, and dismisses the new ledge tutorial. A different camera is not a valid start. The earlier mixed-input market walk is not a substitute reference.
-3. Inspect the end capture and native present log. To evaluate the crop change separately, capture a **non-full** source rectangle while moving and its return to full size. Confirm the picture fills the display with a single scene and HUD throughout both transitions.
+- The campaign past day 1 on `dev`: the shops' errand, the Struggle weapon choice and the Sandlot fight were reached only on the earlier tree.
+- Game speed on Qualcomm's driver (measured on Turnip only), and a stored cap at the start (only a cap changed while the game ran was tried).
+- The library: a member folder is listed under program 0's title ID until it is added by hand (`LibraryScanner` reads program 0's title ID).
+- Prepare in the app: `dev` now Prepares a guest Vulkan game on the phone (it skips the split and the shaders, #1388); not yet tried with this game. Only the desktop folder pack above was used.
+- A manual save and its reload.
+- No `smoke.tsv` yet: a `reach` needs the log's `[nvn] frame <n>` lines, and the guest Vulkan path logs none (checked in the 2026-11-30 and 2026-12-01 logs).

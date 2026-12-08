@@ -47,7 +47,7 @@ reaches them as the next version, a hotfix `vX.Y.Z.W` (published as a pre-releas
 
 What the app does, from 0.1.11 on:
 
-- It offers a pre-release only with Settings › App › **Beta updates** on (off by default). Drafts are never offered, and neither is the `kits` release.
+- It offers a pre-release only with Settings › App › **Beta updates** on (off by default). Drafts are never offered, and neither are the kits releases (`kits`, `kits-0.2`, ...: their tags are no version tags).
 - The update page marks a pre-release as a beta: "(beta)" after the version, and a note on what a beta is. Home's and Settings' update lines say
   "(beta)" too.
 - It knows when the version that runs is a pre-release (the release of its own version is one) and says "a beta" on the update page. With the switch off it
@@ -67,5 +67,5 @@ hotfix counts as one of them.
 
 ## Without a new APK
 
-Game profiles, shader maps and build kits keep coming through the `kits` release (`peanuts/scripts/release-kits.sh`, [BUILD-KITS.md](BUILD-KITS.md)).
+Game profiles, shader maps and build kits keep coming through the kits release of the version's line (`peanuts/scripts/release-kits.sh`, [BUILD-KITS.md](BUILD-KITS.md)).
 A change to the app's code, its tools or a profile's `patches.py` needs an app release or a hotfix.

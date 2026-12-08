@@ -77,7 +77,7 @@ A deferred renderer: the scene draws into a G-buffer of two integer targets (R32
 <!-- PEANUTS begin: picture shapes -->
 ## Picture shapes (Android)
 
-**Untested.** Game settings › Display offers **Fill the screen** on 1.4.0 through 1 `aspect_plan` row that nobody has seen on a device (`aspect_plan_untested 1`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
+**Untested.** Game settings › Display offers **Fill the screen** on 1.4.0 through 1 `aspect_plan` row that nobody has seen on a device (the game is not in `peanuts/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
 <!-- PEANUTS end -->
 
@@ -104,3 +104,11 @@ General host changes first needed here; each applies to every game:
 - The limiter's phase lock stays off while `nn::vi::ListFrameHistory` returns no entries.
 
 - <!-- PEANUTS --> The [targeted shader split](../../../android/SHADERS.md#targeted-split) uses [1 observed RomFS files](shader_files.tsv) out of 239 on 1.4.0. A full split took 67.1 s and the targeted one 6.3 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+
+## Engine frame-limit row (`fps_lock`)
+
+`fps_lock 79e5950ffa85acf63e28c9aec051eac2 ms_f32 @0x13c94dc` (1.4.0; until 2026-12 a row of `hle_fpslock.c`'s `k_locks`): Next Level Games' frame limiter. At the end of each
+frame the main thread calls the frame callbacks (`main+0xb7c308`) with the milliseconds since the frame started; the limiter (`main+0x7a3e70`) runs jobs or sleeps until 33.333 ms have passed,
+the float at `main+0x13c94dc` (read only there, at `main+0x7a3ea8` and `main+0x7a3f18`), and the game steps by the time that really passed. The game asks for present interval 2 too, which the
+profile's `present_interval display` ignores; both are needed. The reviewed `fps_memory` row writes the same float at the frame limit when the launcher passes it (`DM_FPSLOCKER`); the host
+then applies those rows, not this one.

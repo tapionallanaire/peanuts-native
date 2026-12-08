@@ -45,7 +45,7 @@ No game-specific rewriter cuts, SDK cuts or host branches are needed for the tes
 <!-- PEANUTS begin: picture shapes -->
 ## Picture shapes (Android)
 
-**Untested.** Game settings › Display offers **Fill the screen** on 1.1.0 through 2 `aspect_plan` rows that nobody has seen on a device (`aspect_plan_untested 1`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
+**Untested.** Game settings › Display offers **Fill the screen** on 1.1.0 through 2 `aspect_plan` rows that nobody has seen on a device (the game is not in `peanuts/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
 <!-- PEANUTS end -->
 
@@ -71,3 +71,18 @@ The development build is `01008CF01BAAC000_build/` beside the NSPs, with runs an
 - **A stale `DM_ROMFS` crashed the game 0.3 s after `nnMain`:** [A stale `DM_ROMFS` path crashes the game soon after `nnMain`](../../../docs/reference/packing.md#a-stale-dm_romfs-path-crashes-the-game-soon-after-nnmain).
 
 - <!-- PEANUTS --> The [targeted shader split](../../../android/SHADERS.md#targeted-split) uses [154 observed RomFS files](shader_files.tsv) out of 10,965 on 1.1.0. A full split took 6.9 s and the targeted one 2.3 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+
+## Engine frame-limit row (`fps_lock`)
+
+`fps_lock 9f221e1afa65ba5443e955158ab97da8 extra_vsyncs_u8 @0x34bd894` (1.1.0, v196608; until 2026-12 a row of `hle_fpslock.c`'s `k_locks`): Grezzo's frame governor, rewritten
+since Link's Awakening (no least / most bytes: the clamp pattern is not in this main). The game manager is a static object at `main+0x34bd4b0` (bss; made at `main+0x33b1e4`, handed to its
+per-frame task object {vtable `main+0x3085020`, manager} at `main+0x3432d4`); its frame task `main+0x345da0` (vtable +0x78; the governor from `+0x346b8c`) takes this frame's cost as the
+larger of the CPU time since the last frame less the acquire wait (manager `+0x3a8`, `main+0x3472d0`) and the GPU time (`[gfx+0xbd88]` ns, gfx = `[[main+0x34cadd0]+8]`), and runs a
+two-state machine: mode `+0x3b0` (0 = 60, 1 = 30), one frame at or over 1/60 s (`+0x3e5`, the "last frame slow" byte, or the `+0x3e0` count reaching 1) enters mode 1 for a hold of 12
+frames (`+0x3d8`), renewed while any held frame ran slow (`+0x3dc`, never cleared here), and the present interval request `[gfx+0xbcc8]` gets (int)(60 / rate + 0.5): 2 at the entry
+(`main+0x346d38`), 1 on the way back (`main+0x346e00`), applied by the presenter `main+0x3610c4` (nvnWindowSetPresentInterval through `main+0x32ca34`). The byte before all that, `+0x3e4`,
+is the governor's enable: the scene code sets it 1 entering play (`main+0x1685dc8`) and 0 leaving (`main+0x167bc0c`, `main+0x168a760`); with it 0 the task's other branch (`main+0x346d50`)
+writes interval 1 and clears the mode and counts. So the row's two bytes are `+0x3e4` enable and `+0x3e5` last-frame-slow: cap 60 writes 0, 0 (governor off: the game itself asks for
+interval 1 every frame, as in menus), 30 writes 1, 1 (governor on and "slow": mode 1, interval 2, held). Re-asserted at every present because the scene code sets the enable again. On the
+Thor the game saw 1.3 ms of CPU and 4.4 ms of GPU yet sat at 30: a frame once over 1/60 s puts it there, and at interval 2 every frame measures over 1/60 s, so the hold renews itself for
+good. Found 2026-11-12 from main 9f221e1a.

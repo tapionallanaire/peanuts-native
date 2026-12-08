@@ -199,7 +199,7 @@ public final class LocalStart {
         if (run == null) return false;
         File game = new File(a.getIntent().getStringExtra("game")), pack = new File(a.getIntent().getStringExtra("pack"));
         note.setText(a.getIntent().getStringExtra("name") + ": checking its mods…");
-        Runnable slow = () -> Toast.makeText(a, "Checking this game's mods for the room…", Toast.LENGTH_LONG).show();   // the start screen covers the note
+        Runnable slow = () -> dev.peanuts.ui.Toasts.makeText(a, "Checking this game's mods for the room…", Toast.LENGTH_LONG).show();   // the start screen covers the note
         android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
         ui.postDelayed(slow, 1500);
         new Thread(() -> {

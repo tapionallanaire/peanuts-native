@@ -2323,4 +2323,244 @@ void vka_spv_cbuf_extents(const uint32_t *w, size_t nw, uint32_t base_binding, u
 done:
     free(bind_of); free(set_of); free(cval); free(arr_stride); free(struct_m0); free(ptr_ptee); free(is_i32); free(is_const); free(is_arr16); free(m0_nz); free(var_slot);
 }
+// Compute shaders whose bindless storage image handles come from constant byte offsets of a UBO_PTR buffer (c0[33 + reg]):
+// Ryujinx cannot trace through UBO_PTR global loads, so it emits a 32-element storage image array (cp_i*_cb0_40000000_) with UMin(tid, 31)
+// that the build marks BF_NOSLOT (bound as null). Each resolved access chain is replaced by a scalar storage image variable at a Set 0 binding
+// that the replay binds via DMSH_VK_KIND_IMG_UBO(reg, off).
+uint32_t *vka_spv_cs_img_ubo(const uint32_t *w, size_t nw,
+                             const uint32_t *ubo_ptr_binds, const int16_t *ubo_ptr_regs, int n_uboptr,
+                             uint32_t c0_binding,
+                             const uint32_t *noslot_binds, int n_noslot,
+                             uint64_t used_bind_mask,
+                             vka_csimg_site *sites, int max_sites, int *nsites,
+                             size_t *out_nw, char *err, size_t errn) {
+    enum { CI_OpConstant = 43, CI_OpImageTexelPointer = 98, CI_OpImageWrite = 99, CI_OpIAdd = 128, CI_OpISub = 130,
+           CI_OpShiftRightLogical = 194, CI_OpBitwiseAnd = 199,
+           CI_DecBinding = 33, CI_DecDescriptorSet = 34, CI_DecNonUniform = 5300,
+           CI_SCUniformConstant = 0, CI_GLSL_UMin = 38, CI_GLSL_SMin = 39 };
+    if (err && errn) err[0] = 0;
+    if (nsites) *nsites = 0;
+    if (out_nw) *out_nw = 0;
+    if (nw < 5 || w[0] != 0x07230203 || !w[3] || w[3] > 0x3fffff || n_uboptr <= 0 || n_noslot <= 0 || !sites || max_sites <= 0) return NULL;
+    uint32_t bound = w[3], ver = w[1];
+    uint32_t *dset = calloc(bound, 4), *dbind = calloc(bound, 4), *cval = calloc(bound, 4), *def_at = calloc(bound, 4);
+    uint8_t *has_set = calloc(bound, 1), *has_bind = calloc(bound, 1), *is_i32_ty = calloc(bound, 1), *is_const = calloc(bound, 1);
+    int16_t *uboptr_reg = malloc(bound * sizeof *uboptr_reg);
+    int8_t *noslot_idx = malloc(bound * sizeof *noslot_idx);
+    uint32_t *ac_site = calloc(bound, 4);      // 1 + site index for each rewritten OpAccessChain id
+    uint8_t *drop_nu = calloc(bound, 1);       // 1 for OpLoad ids whose NonUniform decoration should be dropped
+    uint8_t *var_bad = calloc(bound, 1);       // 1 if a noslot array variable has any non-resolvable or non-AccessChain use
+    uint32_t *img_written = calloc(bound, 1);  // reuse as uint8_t below
+    uint8_t *dead_var = calloc(bound, 1);
+    uint8_t *load_site = calloc(bound, 1);     // 1 + site index for OpLoad of a rewritten access chain
+    vec_t o = {0};
+    const char *why = NULL;
+    if (!dset || !dbind || !cval || !def_at || !has_set || !has_bind || !is_i32_ty || !is_const ||
+        !uboptr_reg || !noslot_idx || !ac_site || !drop_nu || !var_bad || !img_written || !dead_var || !load_site) {
+        why = "out of memory"; goto done;
+    }
+    for (uint32_t i = 0; i < bound; i++) { uboptr_reg[i] = -1; noslot_idx[i] = -1; }
+    uint32_t c0_var = 0;
+    size_t first_annot = 0, first_fn = 0;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || len > nw - i) { why = "malformed module"; goto done; }
+        if (!first_annot && (op == OpDecorate || op == OpMemberDecorate || op == OpDecorateId || op == OpDecorateString || op == OpMemberDecorateString)) first_annot = i;
+        if (!first_fn && op == OpFunction) first_fn = i;
+        if (op == OpDecorate && len >= 4 && w[i + 1] < bound) {
+            if (w[i + 2] == CI_DecDescriptorSet) { dset[w[i + 1]] = w[i + 3]; has_set[w[i + 1]] = 1; }
+            else if (w[i + 2] == CI_DecBinding) { dbind[w[i + 1]] = w[i + 3]; has_bind[w[i + 1]] = 1; }
+        } else if (op == OpTypeInt && len >= 4 && w[i + 1] < bound && w[i + 2] == 32) {
+            is_i32_ty[w[i + 1]] = 1;
+        } else if (op == CI_OpConstant && len == 4 && w[i + 1] < bound && w[i + 2] < bound && is_i32_ty[w[i + 1]]) {
+            cval[w[i + 2]] = w[i + 3]; is_const[w[i + 2]] = 1;
+        } else if (op == OpVariable && len >= 4 && w[i + 2] < bound) {
+            uint32_t vid = w[i + 2];
+            if (has_set[vid] && dset[vid] == 0 && has_bind[vid]) {
+                uint32_t b = dbind[vid];
+                if (b == c0_binding) c0_var = vid;
+                for (int k = 0; k < n_uboptr; k++) if (ubo_ptr_binds[k] == b) uboptr_reg[vid] = ubo_ptr_regs[k];
+                if (w[i + 3] == CI_SCUniformConstant)
+                    for (int k = 0; k < n_noslot; k++) if (noslot_binds[k] == b) noslot_idx[vid] = (int8_t)k;
+            }
+        } else if (first_fn && len >= 3 && w[i + 2] < bound &&
+                   (op == OpLoad || op == OpAccessChain || op == OpInBoundsAccessChain || op == OpBitcast ||
+                    op == CI_OpIAdd || op == CI_OpISub || op == CI_OpShiftRightLogical || op == CI_OpBitwiseAnd || op == OpExtInst)) {
+            def_at[w[i + 2]] = (uint32_t)i;
+        }
+        i += len;
+    }
+    if (!first_fn || !first_annot || !c0_var) goto done;
+
+    // Verify all function-body uses of noslot variables are single-index OpAccessChains
+    for (size_t i = first_fn; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len == 5 && w[i + 3] < bound && noslot_idx[w[i + 3]] >= 0) {
+            i += len; continue;
+        }
+        for (uint32_t k = 1; k < len; k++) {
+            if (op == OpExtInst && k == 4) continue;
+            if (w[i + k] < bound && noslot_idx[w[i + k]] >= 0) var_bad[w[i + k]] = 1;
+        }
+        i += len;
+    }
+
+    // Trace each OpAccessChain on a noslot variable to (ubo_reg, ubo_off)
+    uint32_t site_ptr_ty[32] = {0};
+    uint32_t site_orig_var[32] = {0};
+    int nst = 0;
+    if (max_sites > 32) max_sites = 32;
+    for (size_t i = first_fn; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len == 5 && w[i + 2] < bound && w[i + 3] < bound && noslot_idx[w[i + 3]] >= 0) {
+            uint32_t ac_id = w[i + 2], ptr_ty = w[i + 1], var_id = w[i + 3], cur = w[i + 4];
+            if (var_bad[var_id]) { i += len; continue; }
+            int16_t found_reg = -1; uint32_t found_off = 0; int ok_trace = 0;
+            for (int step = 0; step < 16 && cur < bound && def_at[cur]; step++) {
+                const uint32_t *d = w + def_at[cur]; uint32_t dop = d[0] & 0xffff, dlen = d[0] >> 16;
+                if (dop == OpBitcast && dlen == 4) { cur = d[3]; continue; }
+                if (dop == OpExtInst && dlen == 7 && (d[4] == CI_GLSL_UMin || d[4] == CI_GLSL_SMin)) {
+                    cur = (d[5] < bound && is_const[d[5]]) ? d[6] : d[5]; continue;
+                }
+                if (dop == CI_OpBitwiseAnd && dlen == 5) {
+                    if (d[4] < bound && is_const[d[4]]) { cur = d[3]; continue; }
+                    if (d[3] < bound && is_const[d[3]]) { cur = d[4]; continue; }
+                    break;
+                }
+                if (dop == OpLoad && dlen >= 4) { cur = d[3]; continue; }
+                if ((dop == OpAccessChain || dop == OpInBoundsAccessChain) && dlen == 6 && d[3] < bound && uboptr_reg[d[3]] >= 0) {
+                    int16_t ureg = uboptr_reg[d[3]];
+                    uint32_t sc = d[5], byte_off = 0; int saw_shr = 0;
+                    for (int s2 = 0; s2 < 12 && sc < bound && def_at[sc]; s2++) {
+                        const uint32_t *sd = w + def_at[sc]; uint32_t sop = sd[0] & 0xffff, slen = sd[0] >> 16;
+                        if (sop == OpBitcast && slen == 4) { sc = sd[3]; continue; }
+                        if (sop == CI_OpShiftRightLogical && slen == 5 && sd[4] < bound && is_const[sd[4]] && cval[sd[4]] == 2) {
+                            saw_shr = 1; sc = sd[3]; continue;
+                        }
+                        if (sop == CI_OpISub && slen == 5) { sc = sd[3]; continue; }
+                        if (sop == CI_OpIAdd && slen == 5) {
+                            if (sd[4] < bound && is_const[sd[4]]) { byte_off += cval[sd[4]]; sc = sd[3]; continue; }
+                            if (sd[3] < bound && is_const[sd[3]]) { byte_off += cval[sd[3]]; sc = sd[4]; continue; }
+                            break;
+                        }
+                        if (sop == OpLoad && slen >= 4) { sc = sd[3]; continue; }
+                        if ((sop == OpAccessChain || sop == OpInBoundsAccessChain) && slen == 7 && sd[3] == c0_var &&
+                            sd[4] < bound && is_const[sd[4]] && cval[sd[4]] == 0 &&
+                            sd[5] < bound && is_const[sd[5]] && cval[sd[5]] == (uint32_t)(33 + ureg) &&
+                            sd[6] < bound && is_const[sd[6]] && cval[sd[6]] == 0) {
+                            if (saw_shr && byte_off <= 0xFFFFu) { found_reg = ureg; found_off = byte_off; ok_trace = 1; }
+                            break;
+                        }
+                        break;
+                    }
+                    break;
+                }
+                break;
+            }
+            if (!ok_trace) { var_bad[var_id] = 1; i += len; continue; }
+            int si = -1;
+            for (int k = 0; k < nst; k++)
+                if (site_orig_var[k] == var_id && sites[k].ubo_reg == found_reg && sites[k].ubo_off == (uint16_t)found_off) { si = k; break; }
+            if (si < 0) {
+                if (nst >= max_sites) { var_bad[var_id] = 1; i += len; continue; }
+                uint32_t ob = dbind[var_id], nb_bind = ob;
+                int reused = 0;
+                for (int k = 0; k < nst; k++) if (sites[k].orig_bind == ob) reused = 1;
+                if (reused) {
+                    nb_bind = UINT32_MAX;
+                    for (uint32_t b = 0; b < 64; b++) if (!(used_bind_mask >> b & 1)) { nb_bind = b; used_bind_mask |= 1ull << b; break; }
+                    if (nb_bind == UINT32_MAX) { var_bad[var_id] = 1; i += len; continue; }
+                }
+                si = nst++;
+                sites[si] = (vka_csimg_site){nb_bind, ob, found_reg, (uint16_t)found_off, 0};
+                site_ptr_ty[si] = ptr_ty;
+                site_orig_var[si] = var_id;
+            }
+            ac_site[ac_id] = (uint32_t)(si + 1);
+        }
+        i += len;
+    }
+
+    // Discard any sites belonging to variables that had any unresolvable access chain
+    int clean_n = 0; int remap[32];
+    for (int k = 0; k < nst; k++) {
+        if (var_bad[site_orig_var[k]]) { remap[k] = -1; continue; }
+        remap[k] = clean_n;
+        dead_var[site_orig_var[k]] = 1;
+        if (clean_n != k) { sites[clean_n] = sites[k]; site_ptr_ty[clean_n] = site_ptr_ty[k]; site_orig_var[clean_n] = site_orig_var[k]; }
+        clean_n++;
+    }
+    if (!clean_n) goto done;
+    for (uint32_t id = 0; id < bound; id++) {
+        if (ac_site[id]) {
+            int r = remap[ac_site[id] - 1];
+            ac_site[id] = r >= 0 ? (uint32_t)(r + 1) : 0;
+        }
+    }
+
+    // Track OpLoads of rewritten access chains and whether those loaded images are written
+    for (size_t i = first_fn; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (op == OpLoad && len >= 4 && w[i + 2] < bound && w[i + 3] < bound && ac_site[w[i + 3]]) {
+            drop_nu[w[i + 2]] = 1;
+            load_site[w[i + 2]] = (uint8_t)ac_site[w[i + 3]];
+        } else if (op == CI_OpImageTexelPointer && len >= 4 && w[i + 3] < bound && ac_site[w[i + 3]]) {
+            sites[ac_site[w[i + 3]] - 1].writes = 1;
+        } else if (op == CI_OpImageWrite && len >= 4 && w[i + 1] < bound && load_site[w[i + 1]]) {
+            sites[load_site[w[i + 1]] - 1].writes = 1;
+        }
+        i += len;
+    }
+
+    uint32_t nb = bound, new_var[32];
+    for (int k = 0; k < clean_n; k++) new_var[k] = nb++;
+
+    if (!put_n(&o, w, 5)) { why = "out of memory"; goto done; }
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16; const uint32_t *in = w + i;
+        if (op == OpEntryPoint && ver >= 0x10400) {
+            uint32_t tmp[64]; uint32_t tn = 0;
+            for (uint32_t k = 1; k < len && tn < 64; k++) if (in[k] >= bound || !dead_var[in[k]]) tmp[tn++] = in[k];
+            for (int k = 0; k < clean_n && tn < 64; k++) tmp[tn++] = new_var[k];
+            if (!put(&o, ((tn + 1) << 16) | OpEntryPoint) || !put_n(&o, tmp, tn)) { why = "out of memory"; goto done; }
+            i += len; continue;
+        }
+        if (i == first_annot) {
+            for (int k = 0; k < clean_n; k++) {
+                uint32_t x[8] = {4u << 16 | OpDecorate, new_var[k], CI_DecDescriptorSet, 0,
+                                 4u << 16 | OpDecorate, new_var[k], CI_DecBinding, sites[k].binding};
+                if (!put_n(&o, x, 8)) { why = "out of memory"; goto done; }
+            }
+        }
+        if (i == first_fn) {
+            for (int k = 0; k < clean_n; k++) {
+                uint32_t x[4] = {4u << 16 | OpVariable, site_ptr_ty[k], new_var[k], CI_SCUniformConstant};
+                if (!put_n(&o, x, 4)) { why = "out of memory"; goto done; }
+            }
+        }
+        if (op == OpName && len >= 2 && in[1] < bound && (dead_var[in[1]] || ac_site[in[1]])) { i += len; continue; }
+        if (op == OpDecorate && len >= 3 && in[1] < bound) {
+            if (dead_var[in[1]] || ac_site[in[1]]) { i += len; continue; }
+            if (in[2] == CI_DecNonUniform && drop_nu[in[1]]) { i += len; continue; }
+        }
+        if (op == OpVariable && len >= 4 && in[2] < bound && dead_var[in[2]]) { i += len; continue; }
+        if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len == 5 && in[2] < bound && ac_site[in[2]]) { i += len; continue; }
+        if ((op == OpLoad || op == CI_OpImageTexelPointer) && len >= 4 && in[3] < bound && ac_site[in[3]]) {
+            if (!put_n(&o, in, len)) { why = "out of memory"; goto done; }
+            o.w[o.n - len + 3] = new_var[ac_site[in[3]] - 1];
+            i += len; continue;
+        }
+        if (!put_n(&o, in, len)) { why = "out of memory"; goto done; }
+        i += len;
+    }
+    o.w[3] = nb;
+    *nsites = clean_n;
+    *out_nw = o.n;
+done:
+    free(dset); free(dbind); free(cval); free(def_at); free(has_set); free(has_bind); free(is_i32_ty); free(is_const);
+    free(uboptr_reg); free(noslot_idx); free(ac_site); free(drop_nu); free(var_bad); free(img_written); free(dead_var); free(load_site);
+    if (why) { if (err && errn) snprintf(err, errn, "%s", why); free(o.w); return NULL; }
+    if (!nsites || !*nsites) { free(o.w); return NULL; }
+    return o.w;
+}
 // PEANUTS end

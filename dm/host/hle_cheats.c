@@ -603,7 +603,8 @@ static void addr_name(uint64_t addr, char *out, size_t n) {
     where_t w;
     uint64_t ab = region_base(2);
     if (where_get(addr, 1, &w) || w.kind == WH_GUEST) {
-        if (ab && addr >= ab && addr - ab < (uint64_t)DM_GAME_MEM_ALIAS) snprintf(out, n, "alias+0x%llX", (unsigned long long)(addr - ab));
+        size_t acap; dm_guest_alias_range(NULL, &acap);
+        if (ab && addr >= ab && addr - ab < (uint64_t)acap) snprintf(out, n, "alias+0x%llX", (unsigned long long)(addr - ab));
         else snprintf(out, n, "0x%llX", (unsigned long long)addr);
     } else snprintf(out, n, "%s+0x%llX", w.kind == WH_MAIN ? "main" : w.kind == WH_HEAP ? "heap" : w.mod->name, (unsigned long long)(addr - w.base));
 }
@@ -696,16 +697,16 @@ static uint64_t g_static[256];              // the reference's static registers 
 // Region base for the memory-type nybble m, the reference's GetCheatProcessAddress table (docs/reference/cheats.md,
 // Memory regions): 0 main NSO, 1 heap, 2 alias, 3 aslr, 4 non-relative (the offset is an absolute address), 5..F main
 // (the reference's default case). The bases come from the host's own layout: main from the loader, the heap and the
-// block from hle_svc.c (dm_guest_heap_range, svc_guest_range), and the alias region from that file's fixed partition
-// (mem_init_once: alias, then the profile's stack region, then the heap, so alias = heap - stack - alias sizes); the
-// aslr base check in region_ready keeps a changed partition from silently misplacing region 2. The caller checks
+// block from hle_svc.c (dm_guest_heap_range, svc_guest_range), and the alias region from the same file
+// (dm_guest_alias_range: the run's own region, whose size can differ from the profile's mem_alias); the aslr base
+// check in region_ready keeps a changed partition from silently misplacing region 2. The caller checks
 // region_ready(m) first: with no span open the base is 0, and a cheat resolved against 0 could by luck fall inside
 // main's mapped span, which a failed-access line then does not explain
 static uint64_t region_base(int m) {
     uint64_t hb; size_t hopen;
     switch (m) {
         case 1: dm_guest_heap_range(&hb, &hopen); return hb && hopen ? hb : 0;
-        case 2: dm_guest_heap_range(&hb, &hopen); return hb ? hb - (uint64_t)DM_GAME_MEM_STACK - (uint64_t)DM_GAME_MEM_ALIAS : 0;
+        case 2: dm_guest_alias_range(&hb, NULL); return hb;
         case 3: { uint8_t *as = NULL; size_t n = 0; svc_guest_range(&as, &n); return (uint64_t)(uintptr_t)as; }
         case 4: return 0;
         default: return g_main_mod ? (uint64_t)(uintptr_t)g_main_mod->base : 0;

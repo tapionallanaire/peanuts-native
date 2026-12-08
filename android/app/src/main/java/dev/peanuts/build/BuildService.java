@@ -584,6 +584,7 @@ public final class BuildService extends Service {
         File b = destination(r);
         log("build folder: " + (b == null ? "not set" : b + ", " + freeLine(b)));
         log("companion: " + (r.companionPackage == null || r.companionPackage.isEmpty() ? "none chosen" : r.companionPackage));
+        if (Kits.isUnsigned(this, r.titleId)) log(Kits.UNSIGNED_LOG + "this build uses an unsigned build kit the player accepted (Settings › App › Build kits)");
         String m = BuildMemory.readMeminfo();
         log("memory: " + BuildMemory.meminfoMb(m, "MemAvailable") + " of " + BuildMemory.meminfoMb(m, "MemTotal") + " MB free, swap " + BuildMemory.meminfoMb(m, "SwapFree")
                 + " of " + BuildMemory.meminfoMb(m, "SwapTotal") + " MB free");

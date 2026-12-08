@@ -80,3 +80,23 @@ General changes first needed here; each applies to every game on the same path:
 - **iPhone:** not built or tested. The 7 GB block is more than the 5 GB proven on a phone without the extended-virtual-addressing entitlement, so the game's arenas likely need less address space there (open: whether its command line or `MemoryInit.ini` can size them).
 - **Gameplay:** a whole match, its result screens, other modes (Career, Ultimate Team offline parts, Tournaments), other stadiums and weather, local multiplayer and other languages are untested.
 - Online play needs EA's servers: offline only.
+
+<!-- PEANUTS begin: picture shapes -->
+## Picture shapes (Android)
+
+**Untested.** Game settings › Display offers **Fill the screen** on 1.8d.6523 through 1 `aspect_plan` row that nobody has seen on a device (the game is not in `peanuts/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
+
+<!-- PEANUTS end -->
+
+## Engine frame-limit row (`fps_lock`)
+
+One `fps_f64` row per main (until 2026-12 rows of `hle_fpslock.c`'s `k_locks`): the game's frame regulator, an object behind a global whose `+0x8` double is the rate its tick
+waits for (1 / `[+0x8]` seconds since the last frame) and `+0x10` the rate it reports (two copies). Its constructor sets 60.0; a setter sets both to 30.0 whenever GameRenderSettings.Enable
+is 1 (`fmov v1.2d, #30.0; stur q1, [x9, #8]`), a constant of the Switch build. The simulation's own rate is Frostbite's SimulationTimeSettings, which the host sets by name: on a build
+without a row the game keeps 30 fps at the right speed (the simulation at 60 and the regulator at 30: match clock as at 30). The game asks for present interval 2
+(BaseDisplaySettings.PresentInterval), which the profile's `present_interval display` ignores.
+
+- 1.8d.310c, main `a48c0de3bc353efa0e4d359bde05ef24` (no `build` row): the regulator at `[main+0xda20e38]`, its constructor `main+0x99e80c8`, its tick `main+0x99ea580`, the setter `main+0x5d501c0`.
+- 1.8d.6523, main `570dc9f1750fa7ea9df20b95b482d039`: `main+0x5d66b50` loads the regulator at `[main+0xda450d8]` and writes both doubles at `+0x8`; `main+0x9a09100` reads its rate from `+0x8`.
+- 1.8d.f570 (v524288), main `464512b32a94dd3b6517a5b5d711d0d0`: the same regulator behind `[main+0xda5d0f8]`. Found 2026-11-19 by disassembly of this main: the setter `main+0x5d75d90` is
+  1.8d.310c's and 1.8d.6523's (GameRenderSettings.Enable at `+0x1f5`, the same store at `main+0x5d75db8`), and the tick `main+0x9a1ddc0` reads the rate as `ldr d0, [x8, #8]` from the same global.

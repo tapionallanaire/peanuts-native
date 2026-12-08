@@ -5,7 +5,7 @@ Base game 1.0.0 (`v0`), SDK 7.4.0. **Unity 2018.3.12f1** (IL2CPP) with FMOD, ren
 
 ## Status
 
-**Provisional.** The profile is the survey's: `scripts/build_ipa_from_nsp.py` with `dm/games/profile_guess.py` wrote `game.tsv` and `shader_split.py` wrote the shader tables beside it. Nothing in it was checked by hand. It runs on an AYN Thor (Snapdragon 8 Gen 2, Turnip 27.0.0-R2) at 30 FPS, through the start hang that patches.py addresses (see [Found on this game](#found-on-this-game)) into play. It is on the 0.1.8 list of supported games.
+**Provisional.** The profile is the survey's: `scripts/build_ipa_from_nsp.py` with `dm/games/profile_guess.py` wrote `game.tsv` and `shader_split.py` wrote the shader tables beside it. Nothing in it was checked by hand. It runs on an AYN Thor (Snapdragon 8 Gen 2, Turnip 27.0.0-R2) at 30 FPS, through the start hang that patches.tsv addresses (see [Found on this game](#found-on-this-game)) into play. It is on the 0.1.8 list of supported games.
 
 **Build it from the base game 1.0.0.** The hang fix is for 1.0.0's code only: update 1.0.2 (`v131072`) has no build row and no fix, and its starts can hang. Leave the update out of the build until a 1.0.2 row is added.
 
@@ -54,7 +54,7 @@ The keys are the survey's, as generated; the heap check that would correct them 
 
 - Another project's closed, unmerged pull request (`seedds/nxnative` #1868) made a provisional profile of this title for update 1.0.2: `v131072`, `main` build ID `3ab632dee82d59448599b2291f30994a`, with the same `subsdk0` and `sdk` build IDs and the same 9,817 shaders. It reports the game playing on an iPad Pro at 30 fps. That profile sets `depth_mode zero`, which only the offline Metal pipeline bases read, so it is not set here.
 - The importer refuses the `.nsz` of this dump with `does not match its checksum`, although `nsz -V` passes the same file: the dump's NCAs do not hash to their names, the game was altered before it was compressed. Build from the `.nsp`.
-- About 4 of 6 starts (3 of 3 with `DM_WATCH=30` in `env.txt`) hung without a crash: black screen, no FPS, no sound, at random points from just after `audio #0 Start` to after the first frame. Four thread dumps are alike: the main thread (priority 29, core 0) waits on a per-job condition variable after posting a command to `UnityGfxDeviceWorker` (priority 44, core 2), which sleeps on its own condition variable one wait later. It is Unity 2018's ThreadedStreamBuffer handshake losing a wake-up ([threads.md](../../../docs/reference/threads.md#unitys-stream-buffer-handshake-loses-a-wake-up-on-apple-cores)); [patches.py](patches.py) turns its 131 plain loads into load-acquires. `DM_HITCH_DUMP` never fires before a first present; `DM_WATCH=30` does.
+- About 4 of 6 starts (3 of 3 with `DM_WATCH=30` in `env.txt`) hung without a crash: black screen, no FPS, no sound, at random points from just after `audio #0 Start` to after the first frame. Four thread dumps are alike: the main thread (priority 29, core 0) waits on a per-job condition variable after posting a command to `UnityGfxDeviceWorker` (priority 44, core 2), which sleeps on its own condition variable one wait later. It is Unity 2018's ThreadedStreamBuffer handshake losing a wake-up ([threads.md](../../../docs/reference/threads.md#unitys-stream-buffer-handshake-loses-a-wake-up-on-apple-cores)); [patches.tsv](patches.tsv) turns its 131 plain loads into load-acquires. `DM_HITCH_DUMP` never fires before a first present; `DM_WATCH=30` does.
 
 ## Open
 

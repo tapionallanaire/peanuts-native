@@ -46,6 +46,13 @@ final class KitsUi {
     static View sheetRow(Activity a, String titleId, String name, java.io.File pack) {
         if (!Kits.remote()) return null;
         String now = Kits.version(a, titleId);
+        String mark = Kits.mark(a, titleId, pack);
+        if (mark != null) {   // an unsigned kit: no release names it, so no version and no What's new
+            PUi.Setting r = new PUi.Setting(a, "", "Build kit", null).value(mark.equals(Kits.MARK)
+                    ? "Unsigned kit, not checked by the project" : "Built with an unsigned kit. Allow unsigned build kits is off: rebuild with a signed kit");
+            Icons.tile((TextView) r.view.getChildAt(0), "kit");
+            return r.view;
+        }
         if (now.isEmpty()) return null;
         String built = Kits.keptVersion(pack);
         java.util.List<KitNotes.Version> h = Kits.history(a, titleId);
@@ -279,8 +286,56 @@ final class KitsUi {
             stop.view.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> { Kits.removeUnchecked(a); stop.view.setVisibility(View.GONE); show.run(); }));
             PUi.add(wrap, stop.view, 4);
         }
+        unsignedRows(a, wrap, changed);
         PUi.sheet(a, "Build kits", wrap).setPositiveButton("Done", null).show();
         if (KitsAhead.running()) progress(a, after[0]);   // a download goes on: its dialog again, as it is now
+    }
+
+    /** Allow unsigned build kits' words: what it means, under the switch and in the question before it turns on */
+    static final String UNSIGNED_WARNING = "An unsigned build kit is a kit file no Peanuts Native release names, from someone else or made by you. The project has not checked it. "
+            + "It can make that game build or play wrongly. It cannot change other games or the app: it holds data only, never code. Each kit file asks before it is used, "
+            + "and games that use one say Unsigned kit on their card, their page and in their logs.";
+
+    /**
+     * Allow unsigned build kits (BUILD-KITS.md, "Unsigned kits"): off by default; on asks once more with the warning. Off again deletes nothing: the kits stay,
+     * unused. Remove unsigned kits when there are any. Only here and in Use a kit file…'s question: the control interface has no way to either
+     */
+    private static void unsignedRows(Activity a, LinearLayout wrap, Runnable changed) {
+        android.widget.Switch sw = new android.widget.Switch(a);
+        sw.setText(PUi.joined("Allow unsigned build kits", "Off: only kits a release names. " + UNSIGNED_WARNING));
+        sw.setChecked(Kits.unsignedAllowed(a));
+        sw.setMinHeight(PUi.dp(a, 48));
+        PUi.add(wrap, sw, 12);
+        java.util.List<String> games = Kits.unsignedGames(a);
+        PUi.Setting remove = new PUi.Setting(a, "", "Remove unsigned kits", null).chevron(a)
+                .value(games.size() == 1 ? "1 game has one" : games.size() + " games have one");
+        Icons.tile((TextView) remove.view.getChildAt(0), "close");
+        remove.view.setVisibility(games.isEmpty() ? View.GONE : View.VISIBLE);
+        remove.view.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> new android.app.AlertDialog.Builder(a).setTitle("Remove unsigned kits?")
+                .setMessage("Games that build with one take their signed kit again. A game only an unsigned kit adds is no longer listed from the next start. Builds stay.")
+                .setPositiveButton("Remove", (d, w) -> { Kits.removeUnsigned(a); remove.view.setVisibility(View.GONE); changed.run(); Library.kitsChanged(); })
+                .setNegativeButton("Cancel", null).show()));
+        PUi.add(wrap, remove.view, 4);
+        boolean[] quiet = {false};
+        sw.setOnCheckedChangeListener((x, on) -> {
+            if (quiet[0]) return;
+            Haptics.play(x, Haptics.Word.CLICK);
+            if (!on) {
+                Kits.allowUnsigned(a, false);
+                if (!Kits.unsignedGames(a).isEmpty())
+                    new android.app.AlertDialog.Builder(a).setTitle("Unsigned build kits off")
+                            .setMessage("The unsigned kits stay on this phone, unused. Games that built with one need a signed kit: rebuild them. A game only an unsigned kit "
+                                    + "adds is not supported from the next start of the app.").setPositiveButton("OK", null).show();
+                changed.run();
+                Library.kitsChanged();
+                return;
+            }
+            new android.app.AlertDialog.Builder(a).setTitle("Allow unsigned build kits?").setMessage(UNSIGNED_WARNING)
+                    .setPositiveButton("Allow", (d, w) -> { Kits.allowUnsigned(a, true); changed.run(); Library.kitsChanged(); })
+                    .setNegativeButton("Cancel", null)
+                    .setOnDismissListener(d -> { quiet[0] = true; sw.setChecked(Kits.unsignedAllowed(a)); quiet[0] = false; })
+                    .show();
+        });
     }
 
     /** The player's download (KitsAhead.start; the run going on when there is one), in its dialog; after (or null): when the dialog closes. Every tap that starts

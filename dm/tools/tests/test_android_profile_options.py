@@ -9,6 +9,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/Profile.java'
+SETTINGS = REPO / 'android/app/src/main/java/dev/nxnative/android/GameSettings.java'   # PEANUTS
 TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/ProfileOptionsJvmTest.java'
 GRADLE = REPO / 'android/app/build.gradle'
 # PEANUTS: Ocarina of Time (0400486024DEC000, four option rows with implies= / needs=) is a Switch 2 profile Peanuts Native does not carry: its rows are a
@@ -67,7 +68,7 @@ class OptionTsv(unittest.TestCase):
         self.assertIn("needs=", gradle)
         # PEANUTS: group= is written as a <key>=<value> token only when set, so an option without a group keeps the 7-field encoding
         self.assertIn("(group ? ['group=' + group] : [])", gradle)
-        self.assertIn("tsvRows(g, 'thermal_cap').isEmpty() ? '' : '1', optionGroupsOf(g), localPlayOf(g), androidThreadTuningOf(g), tsvRows(g, 'guest_vulkan_version').collect { it[1] }.join(',')].join", gradle)   # PEANUTS: local_play after option groups, fork's guest_vulkan_version last
+        self.assertIn("tsvRows(g, 'thermal_cap').isEmpty() ? '' : '1', optionGroupsOf(g), localPlayOf(g), androidThreadTuningOf(g), opModeOf(g), codeOf(g), ueMallocOf(g), screenModeFreeOf(g)", gradle)   # PEANUTS: local_play after option groups, op_mode and code (47, 48), ue_malloc (49); later columns follow: test_android_screen_mode_facts, guest_vulkan_version (56)
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -81,6 +82,17 @@ class ProfileOptionsJvm(unittest.TestCase):
             r = subprocess.run(['java', '-cp', d, 'dev.nxnative.android.ProfileOptionsJvmTest'], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(r.stdout.strip(), 'ok')
+
+
+class FillOpenedCard(unittest.TestCase):   # PEANUTS: #701 review: the Display dialog and its row follow the opened card's build, not the card played last
+    def test_dialog_and_row_take_the_opened_card(self):
+        s = SETTINGS.read_text(encoding='utf-8')
+        dialog = s[s.index('private static void display(MainActivity a, Game g, Runnable done) {'):]
+        dialog = dialog[:dialog.index('\n    }\n')]
+        self.assertIn('filling(a, g) ? 2', dialog, "the checked item: the opened card's Fill")
+        self.assertIn('setDisplay(a, g, w)', dialog, "the choice stored and a stored Fill cleared as the opened card has it")
+        self.assertNotIn('g.titleId) ? 2', dialog)
+        self.assertIn('.value(displayLabel(a, g))', s, "the Display row's value: the opened card's")
 
 
 if __name__ == '__main__':
