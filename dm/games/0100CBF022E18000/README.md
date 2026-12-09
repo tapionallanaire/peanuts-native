@@ -30,6 +30,7 @@ AYN Odin 2 (Snapdragon 8 Gen 2, Adreno 740, 14.9 GiB RAM, Android 13 / SDK 33):
 
 ## Open
 
+- **Adreno 840 court line flicker (Turnip):** on a Galaxy Z Fold 8 (Adreno 840, Turnip Gen8 V39) the court lines and floor decals vanish for a single frame and return, many times a minute in Quick Play. `DM_VK_UB_DEFER=0` (no deferred inline uniform updates) stops it but costs 13-17 ms of GPU time (38-45 fps); `TU_DEBUG=flushall` stops it too (gameplay recordings of 1,877 and 2,144 frames: no one-frame dropout, the only flagged frames a camera pan) at 52-60 fps with 14-18 ms GPU. The profile recommends the **Court line flicker fix** option (`DM_VK_TU_FLUSHALL`) on Turnip on the Adreno 840 only. The barrier behind it is not found yet.
 - **Qualcomm 676.0 system Vulkan driver**: Renders a blocky corrupted strip on the bottom-right broadcast scoreboard bar and runs ~7-10 ms heavier on GPU (~24-27 ms vs ~17 ms on Turnip). Turnip is recommended automatically via `recommend driver.id=8 driver=18`.
 - **Docked 60 fps GPU headroom**: Mildly GPU-bound on Adreno 740 at 1080p Docked (~54.6 fps median); Handheld 60 fps holds ~58.5-60 fps.
 - **Online modes**: Require Nintendo / 2K servers; offline Play Now / Quick Play modes were validated.
