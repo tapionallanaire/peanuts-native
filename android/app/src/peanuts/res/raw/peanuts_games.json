@@ -154,7 +154,8 @@
     "010089701567A000",
     "0100F8D01A06E000",
     "0100A00019DE0000",
-    "010008301AA96000"
+    "010008301AA96000",
+    "0100D560102C8000"
   ],
   "games": [
     {
@@ -418,6 +419,26 @@
       "aka": [],
       "profile": "dm/games/01004A4010FEA000/game.tsv",
       "note": "dm/games/01004A4010FEA000/README.md"
+    },
+    {
+      "title_id": "0100D560102C8000",
+      "name": "BioShock Infinite: The Complete Edition",
+      "profile_name": "BioShock Infinite: The Complete Edition",
+      "builds": [
+        {
+          "version": "v65536",
+          "number": 65536,
+          "display": "1.0.1"
+        }
+      ],
+      "readme_update": "1.0.1",
+      "package": "v65536",
+      "companion": false,
+      "since": "0.1.11",
+      "contributors": [],
+      "aka": [],
+      "profile": "dm/games/0100D560102C8000/game.tsv",
+      "note": "dm/games/0100D560102C8000/README.md"
     },
     {
       "title_id": "01008C2019598000",
