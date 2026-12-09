@@ -1003,17 +1003,17 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 - **`build` → `engine`**, frame rate, blocked: one Visual Concepts title and build on hand, checked: main e7d2cd194bd65809 (1.03), verified at 30 fps and 60 fps on AYN Odin 2: Visual Concepts' VCScreen present interval behind a fixed global pointer chain (NBA 2K26). Visual Concepts engine display object present-interval field set by VCScreen_SetFrameLock
 
 - **1.03 `main`** `e7d2cd19…`
-  - profile [game.tsv:48](../../dm/games/0100CBF022E18000/game.tsv#L48): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 0
-  - profile [game.tsv:49](../../dm/games/0100CBF022E18000/game.tsv#L49): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 1
-  - profile [game.tsv:50](../../dm/games/0100CBF022E18000/game.tsv#L50): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 2
-  - profile [game.tsv:51](../../dm/games/0100CBF022E18000/game.tsv#L51): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 3
-  - profile [game.tsv:52](../../dm/games/0100CBF022E18000/game.tsv#L52): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 4
-  - profile [game.tsv:53](../../dm/games/0100CBF022E18000/game.tsv#L53): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 5
-  - profile [game.tsv:54](../../dm/games/0100CBF022E18000/game.tsv#L54): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 6
-  - profile [game.tsv:55](../../dm/games/0100CBF022E18000/game.tsv#L55): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 7
-  - profile [game.tsv:56](../../dm/games/0100CBF022E18000/game.tsv#L56): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 8
-  - profile [game.tsv:57](../../dm/games/0100CBF022E18000/game.tsv#L57): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock value
-  - profile [game.tsv:58](../../dm/games/0100CBF022E18000/game.tsv#L58): engine frame limit set to fps_target (profile fps_lock row): VCScreen present interval
+  - profile [game.tsv:51](../../dm/games/0100CBF022E18000/game.tsv#L51): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 0
+  - profile [game.tsv:52](../../dm/games/0100CBF022E18000/game.tsv#L52): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 1
+  - profile [game.tsv:53](../../dm/games/0100CBF022E18000/game.tsv#L53): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 2
+  - profile [game.tsv:54](../../dm/games/0100CBF022E18000/game.tsv#L54): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 3
+  - profile [game.tsv:55](../../dm/games/0100CBF022E18000/game.tsv#L55): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 4
+  - profile [game.tsv:56](../../dm/games/0100CBF022E18000/game.tsv#L56): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 5
+  - profile [game.tsv:57](../../dm/games/0100CBF022E18000/game.tsv#L57): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 6
+  - profile [game.tsv:58](../../dm/games/0100CBF022E18000/game.tsv#L58): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 7
+  - profile [game.tsv:59](../../dm/games/0100CBF022E18000/game.tsv#L59): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock channel 8
+  - profile [game.tsv:60](../../dm/games/0100CBF022E18000/game.tsv#L60): engine frame limit set to fps_target (profile fps_lock row): VC FrameLock value
+  - profile [game.tsv:61](../../dm/games/0100CBF022E18000/game.tsv#L61): engine frame limit set to fps_target (profile fps_lock row): VCScreen present interval
 
 ### Need For Speed™ Hot Pursuit Remastered
 
@@ -1471,7 +1471,7 @@ Profile keys (`game.tsv`) whose value changes what the host does, set away from 
 
 Each profile row that sets a host switch for its game, and each patch of a profile's code, is the player's choice or an enhancement, or a **repair**: it works around a problem of the host, the graphics replay, the translator or the rewriter, and is debt until the core work in its last column lands (peanuts/docs/ARCHITECTURE.md, P2 and P3). A patch may also be **compat**: it works around the game's own defect, which no host work retires; its evidence does not depend on the host, and it is listed apart. From `OPTION_LEDGER` and `PATCH_LEDGER` in `docs_patches.py`; `peanuts/scripts/game_levels.py` counts them.
 
-### Option rows: 5 choice, 7 repair
+### Option rows: 5 choice, 9 repair
 
 `option` rows of a `DM_` switch, and `recommend` rows of a setting that is one (`pso_async`).
 
@@ -1487,7 +1487,9 @@ Each profile row that sets a host switch for its game, and each patch of a profi
 | [Batman: Arkham Knight](../../dm/games/0100ACD0163D0000/README.md) | `DM_VK_NO_OCCLUSION` | repair | occlusion queries off: every samples-passed report writes 1 (vka_exec.c oq_on, DM_VK_OCCLUSION=0) | on Turnip most samples-passed reports read 0 and the game hides a decal whose report reads 0: road markings blink | replay: samples-passed counts that are right on Turnip (the queries' placement in its tiled render passes), for every game |
 | [Europa](../../dm/games/0100C8E01DD16000/README.md) | `pso_async=off` | choice | Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame | Background pipelines trade first-run stalls for draws skipped while their pipelines are made (vka_draw.c g_skip_warm); this game keeps what such draws would have made, so with them on its first run draws wrong until the pipeline cache is warm: the whole first level lit green and white; off it stalls up to 3.4 s on the first run instead | — |
 | [NBA 2K26](../../dm/games/0100CBF022E18000/README.md) | `DM_VK_EAGER_TEX` | repair | a texture pool slot makes and uploads its texture when the slot is written (vka_tex.c write_tex), offered as an option and recommended on every driver | the arena's one-time light-probe bake samples bindless texture pool slots on their first frame; without the uploads they read empty black and the players and crowd stay unlit | replay: an image made and uploaded for a pool slot before the first draw or dispatch that samples it, for every game, so no profile needs every registered texture made |
+| [NBA 2K26](../../dm/games/0100CBF022E18000/README.md) | `DM_VK_TU_FLUSHALL` | repair | TU_DEBUG=flushall for Turnip: its caches flushed after every draw (GameActivity.settingsEnv; vka_dev logs it) | on the Adreno 840 with Turnip the court lines and floor decals drop out for single frames after deferred inline uniform updates (DM_VK_UB_DEFER=0 stops it too, at twice the GPU time); recommended on that GPU only | replay: the barrier the deferred inline uniform updates need on the Adreno 840, for every game |
 | [TRIANGLE STRATEGY](../../dm/games/0100CC80140F8000/README.md) | `pso_async=off` | choice | Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame | Background pipelines trade first-run stalls for draws skipped while their pipelines are made (vka_draw.c g_skip_warm); this game keeps what such draws would have made, so with them on its first run draws wrong until the pipeline cache is warm: the opening map drawn white; the player may still turn them on | — |
+| [BioShock Infinite: The Complete Edition](../../dm/games/0100D560102C8000/README.md) | `DM_VK_TU_FLUSHALL` | repair | TU_DEBUG=flushall for Turnip: its caches flushed after every draw (GameActivity.settingsEnv; vka_dev logs it) | on the Adreno 840 with Turnip the haze, clouds and sun glare drop out for single frames (14.8 per 1,000 still frames without it, 0 in 2,672 with it); recommended on that GPU only | replay: the missing barrier or cache flush behind the dropouts on the Adreno 840, for every game |
 | [Luigi's Mansion 3](../../dm/games/0100DCA0064A6000/README.md) | `DM_LM3_FIXED_RES` | repair | option_patch words that pin the game's render scale and its docked cap to 1.0 (theboy181's Disable Dynamic Resolution, and the live scale pinned, #398) | the option itself is a real trade-off (more GPU time, a steady size), but the profile turns it on for every player (recommend any) because without it the Vulkan replay's images grew to 8,094 MiB at the opening bus cutscene on Turnip and a lift or room change can show the doubled picture: the replay keeps a separate image for each live render size | replay: live resolution variants sharing one physical image, as the Metal host's image_texture does (docs/reference/rendering.md, 'Live resolution variants share physical image storage'); then the recommend row goes and the option stays a choice |
 
 ### Profile code: 18 enhance, 9 repair

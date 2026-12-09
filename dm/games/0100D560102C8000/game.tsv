@@ -31,3 +31,8 @@ mem_used	0x8000000
 # ---- Shader split ----
 shader_groups	/XGame/CookedNX_FR/GlobalShaderCache=global /XGame/CookedNX_FR/=xgame /DLC/DLCA/=dlca /DLC/DLCB/=dlcb /DLC/DLCC/=dlcc
 shader_note	Unreal Engine 3 DNBC shader caches (GlobalShaderCache-NX.bin and CookedNX_FR .xxx packages)
+
+# ---- Rendering ----
+# README.md, Open (Adreno 840 sky and haze flicker): on the Adreno 840 with Turnip the haze, clouds and sun glare drop out for single frames; with the caches flushed after every draw a street recording showed none
+option	DM_VK_TU_FLUSHALL	Sky and haze flicker fix	Flushes the GPU's caches after every draw, so the haze, clouds and sun glare stop vanishing for a frame. Turnip only. Costs GPU time. Restart the game to apply.	restart
+recommend	driver.id=18,gpu.vendor=0x5143,gpu.device&0xffffff00=0x44050a00	option.DM_VK_TU_FLUSHALL=on
