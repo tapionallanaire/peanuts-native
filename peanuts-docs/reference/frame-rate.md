@@ -477,6 +477,16 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** they try the last hit, then a binary search over pools sorted by start address (`pool_find`, rebuilt when pools are added or removed).
 - **Found on:** [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md): about 1,760 memory pools alive; a CPU sample of the submit thread had about 1,000 of its samples under those scans. Host submit time in the shrine went from 21 ms to 7 ms per frame (p50), the median frame from 38 ms to 21 ms.
 
+<!-- PEANUTS begin -->
+### Pending GPU writes looked up by scanning the whole list (Android)
+
+- **Symptom:** in a CPU profile of the replay thread of a game that rewrites its constants with inline updates, most samples are in `vka_tex_gw_overlay` (under `vka_tex_gw_read`, uniform buffer shadows) and `vka_tex_gw_tbuf_pending`, and their share grows with the updates in a frame.
+- **Cause:** every inline update, copy, fill and store stays in `g_gw` (`vka_tex.c`) until its submission's fence is done, thousands a frame for such a game, and each lookup of a range (`vka_tex_gw_overlay`, `vka_tex_gw_since`, `vka_tex_gw_tbuf_pending`, `gw_content`, `gw_src_overwritten`) walked the whole list under `g_tmu`; the chunk filter (`gwf_may_hit`) only skips ranges no write is near. So a frame cost about the square of its writes.
+- **Fix:** an address index (`vka_spanix.h`: 4 KiB cells holding the list positions that touch them, spans over 256 KiB in a list every lookup returns) over every entry, over the opaque writes and copies, and over a storage texel buffer's stores, kept in step with `g_gw` under `g_tmu` (appends, the two coalescing paths of `gw_add`, the compaction in `vka_tex_prepare`). A lookup marks its candidates in a bitset over the list (all of it when they are a quarter of it or more), and the walks keep their order and their tests. The overlay takes its answer from the opaque writes and copies alone, and applies bytes from the newest write whose range, with the newer ones', covers the read. Answers, bytes and upload caps are those of the scans. Every game on the Vulkan replay.
+- **Found on:** [DOOM Eternal](../../dm/games/0100B1A00D8CE000/README.md), about 6,500 inline updates pending a frame. No game frame has been measured with this change yet. On a PC (x86-64, `clang -O2`), the model in `t_android_spanix.c` with 6,534 pending writes (6,500 inline updates of 256 bytes over a 2 MiB ring, 34 opaque) took 131 ms for 6,500 reads (each an overlay, a `vka_tex_gw_since` and a `vka_tex_gw_tbuf_pending`) by the scans and 3.6 ms through the index.
+- **Check:** `make -C dm/host/tests android-spanix` replays random runs of the list's changes and compares every lookup both ways (answers, bytes, caps), then sparse indexes asked for all of memory, then the covered ranges against a byte map.
+<!-- PEANUTS end -->
+
 ### Main guest thread keeps inherited default QoS
 
 - **Symptom:** gameplay has low CPU clocks, large render submission wall time compared with thread CPU time, and default QoS (`0x15`) on the main guest thread while workers report user-interactive (`0x21`).
