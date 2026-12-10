@@ -1085,8 +1085,17 @@ uint64_t vka_gpu_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSi
     uint64_t physical = 0;
     uint64_t mapped = vrun_lookup(addr, len, &physical);
     if (!mapped) return 0;
+    // PEANUTS: placement only when a piece is not placed yet: a range over several placed buffers otherwise
+    // takes pool_need's locked scan on every lookup (DOOM Eternal's job threads, ~36k a second)
     run = vka_addr_run(physical, mapped, buf, off);
-    if (run < mapped) {
+    uint64_t cov = run;
+    for (VkBuffer cb; cov && cov < mapped;) {
+        VkDeviceSize co;
+        uint64_t r = vka_addr_run(physical + cov, mapped - cov, &cb, &co);
+        if (!r) break;
+        cov += r;
+    }
+    if (cov < mapped) {
         mtl_pool_need((const void *)(uintptr_t)physical, mapped, "a buffer in an NVN virtual pool");
         run = vka_addr_run(physical, mapped, buf, off);
     }
