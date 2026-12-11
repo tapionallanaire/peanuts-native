@@ -1186,6 +1186,7 @@ static int ubo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi) {
         uint64_t sz = run && run < size ? run : size;
         // PEANUTS: a shadow made earlier in this pass is reused while no update since touched its range and no other write was recorded (vka_ub_defer.h memo)
         uint64_t oth = vka_tex_gw_other();
+        UB.q.m_hash = VKA_ENV("DM_VK_UBM_HASH", 1);   // (live: a slot made either way is checked whole by its key)
         int mi = vka_ub_memo_find(&UB.q, addr, sz, oth);
         if (mi >= 0) { *bi = (VkDescriptorBufferInfo){UB.m_span[mi].buf, UB.m_span[mi].off, sz}; return 1; }
         vka_span s; if (!vka_scratch(sz, V.ub_align, &s)) return 0;

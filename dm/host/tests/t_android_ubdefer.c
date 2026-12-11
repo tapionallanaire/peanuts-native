@@ -188,8 +188,22 @@ int main(void) {
     vka_ub_reset(&q);
     assert(vka_ub_memo_find(&q, BASE + 0, 8, 7) < 0 && q.seq == seq0);
     // slots are reused oldest first
-    for (int i = 0; i < VKA_UBM_N + 1; i++) vka_ub_memo_put(&q, BASE + (uint64_t)i * 16, 16, 7);
+    for (int i = 0; i < VKA_UBM_SCAN + 1; i++) vka_ub_memo_put(&q, BASE + (uint64_t)i * 16, 16, 7);
     assert(vka_ub_memo_find(&q, BASE, 16, 7) < 0 && vka_ub_memo_find(&q, BASE + 16, 16, 7) >= 0);
+    // hashed slots (DM_VK_UBM_HASH): one probe at the key's slot, the same rules for staleness and flushes
+    q.m_hash = 1;
+    int mh = vka_ub_memo_put(&q, BASE + 4096, 64, 7);
+    assert(mh == vka_ub_memo_slot(BASE + 4096, 64, 7) && mh >= 0 && mh < VKA_UBM_N);
+    assert(vka_ub_memo_find(&q, BASE + 4096, 64, 7) == mh && vka_ub_memo_find(&q, BASE + 4096, 64, 8) < 0);
+    w4[0] = 3;
+    assert(vka_ub_defer(&q, BASE + 4100, 4, w4, &ch) == 1 && ch == 1);
+    assert(vka_ub_memo_find(&q, BASE + 4096, 64, 7) < 0);
+    vka_ub_memo_put(&q, BASE + 4096, 64, 7);
+    vka_ub_reset(&q);
+    assert(vka_ub_memo_find(&q, BASE + 4096, 64, 7) < 0);
+    int seen[VKA_UBM_N] = {0}, used = 0;
+    for (uint64_t i = 0; i < 4 * VKA_UBM_N; i++) { int k = vka_ub_memo_slot(BASE + i * 256, 256, 7); if (!seen[k]++) used++; }
+    assert(used > VKA_UBM_N / 2);   // 256-byte aligned ranges spread over the slots
 
     vka_ub_free(&q);
     puts("t_android_ubdefer: ok");
