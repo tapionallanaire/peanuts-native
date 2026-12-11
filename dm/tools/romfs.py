@@ -3,7 +3,7 @@
 Readers opt into Path/open/os/mmap here; the real filesystem is untouched. A path
 like /game/RomFS.img/Data/archive is a bounded view of that image entry, and one like
 /games/game.nup:update/458752/romfs/Data/archive a file of that NUP package (nup.py,
-android/NUP.md). Ordinary paths retain their normal behavior, including writes to
+peanuts-docs/development/android/NUP.md). Ordinary paths retain their normal behavior, including writes to
 generated outputs.
 """
 import builtins

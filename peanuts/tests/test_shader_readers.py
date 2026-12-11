@@ -38,7 +38,7 @@ def overlap(a, b):
 def samples(r):
     """(what, path, head, args) of each claim of r: a magic at its offset with zeros around it (a tail magic in a head whose flag byte its takes reads), an
     archive job of its tag"""
-    path, rel = '/sample/file.bin', 'file.bin'
+    path, rel = ('/sample/file.pkdswitch', 'file.pkdswitch') if r.name == 'pkd' else ('/sample/file.bin', 'file.bin')   # pkd: a .pkdswitch only (its takes)
     job = None if r.job is None else (path, rel, (('sample',) if r.job == sr.ANY_JOB else (r.job, 0, 0)))
     out = []
     for o, b in r.magics:
@@ -46,6 +46,7 @@ def samples(r):
         if o >= 0: h[o:o + len(b)] = b
         else: h[8] = 1
         if r.name == 'ue3' and b == bytes.fromhex('c1832a9e'): h[4] = 1   # a package: the tag, then a positive file version (UE3)
+        if r.name == 'bnd2_v2': h[0:4] = b'bnd2'   # a version 2 bundle: the tag, then the version
         out.append((f'magic {b!r} at {o}', path, bytes(h), job or (path, rel)))
     if not r.magics: out.append(('its job', path, bytes(sr.HEAD), job))
     if r.name == 'kt': out.append(('a chunked zlib .gz', '/sample/file.gz', b'\0\0\1\0' + bytes(12), (path, rel)))
@@ -55,8 +56,19 @@ def samples(r):
 class Registry(unittest.TestCase):
     def test_every_reader_file_is_registered(self):
         files = sorted(p.stem for p in TOOLS.glob('ssr_*.py'))
-        self.assertEqual(sorted(m.__name__ for m in sr.ORDER), files, 'an ssr_<name>.py beside shader_readers.py that is not in its ORDER (or the other way)')
-        self.assertEqual(len(set(sr.ORDER)), len(sr.ORDER))
+        self.assertEqual(sorted(m.__name__ for m in sr.ORDER + sr.MAIN), files,
+                         'an ssr_<name>.py beside shader_readers.py that is not in its ORDER or MAIN (or the other way)')
+        self.assertEqual(len(set(sr.ORDER + sr.MAIN)), len(sr.ORDER) + len(sr.MAIN))
+
+    def test_main_contract(self):
+        tags = [m.TAG for m in sr.MAIN]
+        self.assertEqual(len(set(tags)), len(tags), 'two main readers with one tag')
+        for m in sr.MAIN:
+            with self.subTest(m.__name__):
+                self.assertTrue(callable(m.scan_main)); self.assertFalse(hasattr(m, 'scan'), 'a main reader is not a file reader')
+                self.assertRegex(m.TAG, r'^#[A-Z0-9_]+@$')
+                self.assertTrue(set(getattr(m, 'SINGLE_STAGE', ())) <= {m.TAG})
+                self.assertEqual(m.scan_main(None, bytes(4096), 'main'), [], 'a main that is not one gives nothing, and asks nothing of the split')
 
     def test_contract(self):
         for r in sr.READERS:
@@ -97,7 +109,7 @@ class Registry(unittest.TestCase):
             with self.subTest(r.name):
                 if r.name in SAME: self.assertLessEqual({getattr(ss, n) for n in SAME[r.name]}, {b for _, b in r.magics})
                 if r.name in TAGS: self.assertEqual(r.job, getattr(ss, TAGS[r.name]))
-        self.assertEqual(set(SAME) | set(TAGS) | {'arh', 'linkdata', 'bdt', 'p3a', 'heaps', 'snowdrop', 'vbf', 'ycd', 'hvp', 'eabig'}, {r.name for r in sr.READERS},
+        self.assertEqual(set(SAME) | set(TAGS) | {'arh', 'linkdata', 'bdt', 'bl', 'p3a', 'heaps', 'snowdrop', 'vbf', 'ycd', 'hvp', 'eabig', 'bnd2_v2', 'nmpl', 'rpf6', 'pkd', 'vc2k'}, {r.name for r in sr.READERS},
                          'a new reader: add its claim\'s shader_split constant to SAME / TAGS, or its name to the readers without one')
 
     def test_names_asked_of_shader_split_exist(self):

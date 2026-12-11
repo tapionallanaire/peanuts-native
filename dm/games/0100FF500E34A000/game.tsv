@@ -11,18 +11,16 @@ ipa	XenobladeChroniclesDefinitiveEdition.ipa
 app_category	public.app-category.role-playing-games
 pad_layout	full
 # PEANUTS: Android: the game times its own 30 fps (33.23 ms) while presenting at interval 1, which beats against the panel (AYN Thor 117.84 Hz: 4 refreshes = 33.94 ms): 1 frame in ~7 stayed 5 refreshes (SurfaceFlinger, 2026-11-25). The limiter ticks in whole panel refreshes: 10,809 of 10,809 frames at 4 over six minutes (README)
-# PEANUTS begin: reviewed FPSLocker Warehouse 1.1.2 (92C78BB3DCBBC3F7) 60 fps support
-present_interval	display
 fps_limit	30
+# Reviewed FPSLocker Warehouse 1.1.2 (92C78BB3DCBBC3F7) 60 fps support: 30 fps by default, 60 selectable; the vsync interval (vsync_u32) and the frame time step (inverse_f32) follow the cap
+present_interval	display
 fps_limit_min	30
-fps_limit_max	60
 fps_modes	30,60
 fpslocker	92c78bb3dcbbc3f7a3caf601d7b85f7a	vsync_u32	@0x13bfda0	1	0
 fpslocker	92c78bb3dcbbc3f7a3caf601d7b85f7a	inverse_f32	0x14016d8/0x70	1	1:1
-# Observed at boot: nvnDeviceSetDepthMode near=-w.
+# The game sets NVN depth mode near = -w (gl): stated so the first launch prepares its shader parts for it (#1537; 10,681 of 10,681 built, 0 discarded, on the Odin 2)
 depth_mode	gl
-# PEANUTS end
-# PEANUTS: Android: about one boot in four corrupted the heap 1-4 s into nnMain (README); the game takes two threads of one core never running at the same moment: 0 of 60 boots crashed with this (the first 20 s)
+# PEANUTS: Android: about one boot in four corrupted the heap 1-4 s into nnMain (README): the game's own race between CPU(3) on core 2 and core 0's threads; this lock slows core 0 at boot, a timing guard: 0 of 60 boots crashed with it (the first 20 s)
 core_preempt	lock
 
 # ---- Versions ----

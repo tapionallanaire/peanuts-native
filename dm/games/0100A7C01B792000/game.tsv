@@ -24,6 +24,18 @@ modules	main subsdk0 sdk
 romfs_marker	Dungeons/Content/Paks/Dungeons-Switch.ucas
 zip_store	.cache:.headers:.mp4:.pak:.ttf:.txt:.ucas:.utoc:.metallib
 
+# ---- Frame rate ----
+# Unreal Engine: where no reviewed rows apply, the shared Unreal rule writes t.MaxFPS and rhi.SyncInterval for this target; DM_FPS_TARGET=30 keeps the Switch rate.
+fps_target	60
+# Reviewed FPSLocker Warehouse memory writes for this exact main. Use the Unreal limiter with display pacing.
+# FPSLocker Warehouse, 0100A7C01B792000/C6B32F4D3D4243FF.yaml, update 1.1.3.0 only.
+present_interval	display
+fps_limit	60
+fps_modes	20,30,40,45,60
+fpslocker	c6b32f4d3d4243ff190b082b4f6aea18	frame_ms2_f32	0xadd65c8	2	0
+fpslocker	c6b32f4d3d4243ff190b082b4f6aea18	target_f32	0xae27510	2	0
+fpslocker	c6b32f4d3d4243ff190b082b4f6aea18	zero_i32	0x9dcb310	2	0
+
 # ---- Memory ----
 # Unreal: nninitStartup reserves a 62 GB address region and its FMallocBinned3 takes 37 GB of it, so a 64 GB alias region for the bring-up on the Mac. The rewriter cuts the allocator in any Unreal 4 / 5 main (dm/tools/ue_malloc.py) and gives the region what the alias region has room for (dm/tools/ue_region.py), so an iPhone takes a smaller guest block, as Octopath Traveler 0's profile (docs/reference/memory.md)
 mem_reserve	0x1028000000

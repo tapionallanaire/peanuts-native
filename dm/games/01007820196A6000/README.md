@@ -24,7 +24,7 @@ same shot of the opening (Armadillo station, the platform clock), about 3 minute
 and is not a heap pointer, so that state was overwritten inside the driver. It does not depend on the host's recording: it crashed the same way with
 `DM_VK_PUSH_DELTA=0` (whole pushes only), `DM_VK_ENC=0` (no encoder thread), `DM_VK_CHUNK=0 DM_VK_CHUNK_PASS=0` (one command buffer per submission), and under the
 Khronos validation layer, which reported no lifetime, in-use or threading error. With `DM_VK_PUSH_DESC=0` or the profile key it plays past the shot and on.
-Turnip runs the same shot with push descriptors. The key changes nothing on Turnip or on Qualcomm 512.800 and later (docs/reference/rendering.md).
+Turnip runs the same shot with push descriptors. The key changes nothing on Turnip or on Qualcomm 512.800 and later (peanuts-docs/reference/rendering.md).
 
 ## Builds
 
@@ -51,3 +51,5 @@ Turnip runs the same shot with push descriptors. The key changes nothing on Turn
 - The runs in Tested on predate conditional rendering becoming the default (`render_cond`, #1933): the host drew those draws anyway then, with nothing wrong seen. Not yet played with it on.
 - Memory keys are the survey's guess (`mem_reserve 0xb0000000`, `app_pool 0xCD500000`, `sys_resource 0x0`): `main` has 1,207 MB of bss. They held for the 11 minutes played on each driver.
 - The display version string is not in the dump (no control data); 1.0.7 in `game.tsv` is the one the app shows.
+
+On the release list from 0.2.0 (`peanuts/release-titles.txt`, so in the default APK); device runs by the author, owner decision 2026-12-10. <!-- PEANUTS: on the 0.2.0 release list -->

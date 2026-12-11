@@ -1,4 +1,4 @@
-// Platform layer, Android side (Bionic, arm64, API 33+): the services plat.h names, on Linux system calls. android/PORTING.md maps each Apple call to what replaces it here.
+// Platform layer, Android side (Bionic, arm64, API 33+): the services plat.h names, on Linux system calls. peanuts-docs/development/android/PORTING.md maps each Apple call to what replaces it here.
 // What Android cannot do yet logs a [RED] line once and fails as the Apple call fails, so the caller's fallback runs.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE   // process_vm_readv, pipe2 (the Android build defines it for every file)
@@ -108,14 +108,14 @@ static void *shared_view(void *at, void *addr, size_t len) {
 void *plat_mem_alias(void *addr, size_t len) {
     void *p = shared_view(NULL, addr, len);
     if (p != MAP_FAILED) return p;
-    RED_ONCE("no writable alias of %p+%#zx: only a run with a hook module has memfd-backed modules (android/PORTING.md)", addr, len);
+    RED_ONCE("no writable alias of %p+%#zx: only a run with a hook module has memfd-backed modules (peanuts-docs/development/android/PORTING.md)", addr, len);
     return NULL;
 }
 int plat_mem_alias_at(void *at, void *addr, size_t len) { return at && shared_view(at, addr, len) == at ? 0 : -1; }
 void plat_icache_invalidate(void *p, size_t len) { __builtin___clear_cache((char *)p, (char *)p + len); }
 size_t plat_page_size(void) { return (size_t)getpagesize(); }
 // The guest block goes where the Vulkan probe found free space and placed its maps (0x4000000000, 256 GiB into the 39-bit user space), so later placed Vulkan memory
-// (android/PORTING.md, next steps) lands at known addresses, and never above 1 << 39: a kernel with 48-bit user addresses would otherwise hand out 0x7f.. addresses the
+// (peanuts-docs/development/android/PORTING.md, next steps) lands at known addresses, and never above 1 << 39: a kernel with 48-bit user addresses would otherwise hand out 0x7f.. addresses the
 // probed phone cannot have. DM_GUEST_BASE=<hex> picks another start. MAP_NORESERVE: the block is address space only, nothing is charged until it is mapped.
 // Every start is a multiple of GUEST_ALIGN, so the heap and alias regions begin where placed Vulkan memory can be mapped (dm/gfx/vk_android: minPlacedMemoryMapAlignment)
 #define GUEST_VA_END (1ull << 39)
@@ -147,7 +147,7 @@ void *plat_mem_reserve(size_t size) {
 }
 // Its name in /proc/self/maps (fails quietly where the kernel has no anonymous VMA names). The kernel merges two neighbouring anonymous mappings only when their names are
 // the same, so a fixed map inside the block (guest_release, the Vulkan replay's give-back) is named again: unnamed, every such map stayed a mapping of its own beside the
-// named rest, and the alias region's map and unmap churn left thousands of them (vm.max_map_count, docs/reference/memory.md). The flags must match as well (plat_guestmap.h)
+// named rest, and the alias region's map and unmap churn left thousands of them (vm.max_map_count, peanuts-docs/reference/memory.md). The flags must match as well (plat_guestmap.h)
 void plat_mem_name_guest(void *p, size_t n) { prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, p, n, "nxnative guest"); }
 // Lines of /proc/self/maps, counted in a stack buffer (no allocation: at the limit malloc may need a new mapping itself); vm.max_map_count read once
 int plat_maps_count(int *max) {

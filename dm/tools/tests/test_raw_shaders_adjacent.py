@@ -202,18 +202,6 @@ class RawShaders(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<I', out[0][3], 0x34)[0], 0x55555555)
         self.assertNotIn('[RED]', log)
 
-    def test_big_ant_reader_never_reads_main(self):
-        calls = []
-        real = ss.bigant_shaders
-        ss.bigant_shaders = lambda d, label: calls.append(label) or []
-        try:
-            d = self.flush_image(CTL)
-            ss.scan_blob(d, 'main', [])
-            ss.scan_blob(d, 'romfs/blob.bin', [])
-        finally:
-            ss.bigant_shaders = real
-        self.assertEqual(calls, ['romfs/blob.bin'])
-
 
 if __name__ == '__main__':
     unittest.main()

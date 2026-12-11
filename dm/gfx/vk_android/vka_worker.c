@@ -15,7 +15,7 @@
 // - mtl_finish / mtl_drain wait for the last fence reserved, so for the worker too.
 // - GPU waits (nvnCommandBufferWaitEvent / WaitSync, nvnQueueWaitSync): a wait that does not hold parks only its own NVN queue until its producer on another queue has been
 //   replayed (vka_qsched.h); the other queues' submissions go on. DM_VK_EVENT_WAIT=0 passes every wait, as before 2026-11-09 (submission order only). A wait for an event the
-//   CPU sets is a gate instead: replayed at once, the GPU waits (vka_qsched.h "Waits for the CPU"; DM_VK_EVENT_GATE=0 parks it as in v0.2.8).
+//   CPU sets is a gate instead: replayed at once, the GPU waits (vka_qsched.h "Waits for the CPU"; DM_VK_EVENT_WAIT=2 parks it as in v0.2.8).
 // The game runs at most DM_VK_WORKER_FRAMES (default 1) presents ahead of the worker. DM_VK_WORKER=0 replays inline on the submitting thread, as before (waits pass).
 #if defined(__ANDROID__)
 #include "vka.h"
@@ -42,7 +42,7 @@ typedef struct {
     const uint8_t **h; int nh;                   // J_SUB: the command handles, in order
     union { qs_wsnap *ws; cap_submit_patch *patch; }; int nws;   // J_SUB: WAIT_SYNC snapshots; PEANUTS: J_CAP_PATCH returns the queue's state
     int w0done, w0kind; volatile uint32_t *w0word; uint32_t w0mode, w0value; uint64_t w0fence;   // J_SUB: its first wait, when no event signal comes before it (qs_sub.w0kind)
-    uint64_t ticket; tex_t t; double period; int has_crop, crop[4];   // J_PRESENT
+    uint64_t ticket; tex_t t; double period; int has_crop, crop[4]; vka_img *pin;   // J_PRESENT (pin: PEANUTS(upstream-candidate), vka_present_fill)
 } job_t;
 enum { NJOB = 256 };
 static job_t g_q[NJOB]; static uint64_t g_qin, g_qout, g_pres_in, g_pres_out;   // jobs queued / done; presents queued / done
@@ -213,12 +213,13 @@ static int qs_gate_cb(void *c, qs_sub *s, volatile uint32_t *w, uint32_t mode, u
 static int qs_on(void) {
     if (g_qs_on < 0) {
         const char *e = getenv("DM_VK_EVENT_WAIT"); g_qs_on = e ? atoi(e) != 0 : 1;   // on unless DM_VK_EVENT_WAIT=0
-        e = getenv("DM_VK_EVENT_PARK_MS"); double ms = e ? atof(e) : 200; if (!(ms >= 0)) ms = 200;
-        g_qs.run = qs_run_cb; g_qs.done = qs_done_cb; g_qs.now = qs_now_cb; g_qs.timeout = qs_timeout_cb; g_qs.park_ns = (uint64_t)(ms * 1e6);
+        g_qs.run = qs_run_cb; g_qs.done = qs_done_cb; g_qs.now = qs_now_cb; g_qs.timeout = qs_timeout_cb; g_qs.park_ns = 200ull * 1000000ull;
         e = getenv("DM_VK_EVENT_LOG"); g_evlog = e ? atoi(e) : 0; if (g_evlog > 0 || vka_qtrace_on()) g_qs.note = qs_note_cb;
-        e = getenv("DM_VK_EVENT_GATE"); g_gate_on = !e || atoi(e); if (g_gate_on) g_qs.gate = qs_gate_cb;
+        e = getenv("DM_VK_EVENT_GATE"); { const char *w = getenv("DM_VK_EVENT_WAIT"); g_gate_on = (!e || atoi(e)) && !(w && atoi(w) == 2); }
+        // DM_VK_EVENT_GATE=0: the old name of DM_VK_EVENT_WAIT=2
+        if (g_gate_on) g_qs.gate = qs_gate_cb;
         VLOG("GPU waits across NVN queues: %s%s", g_qs_on ? "a wait parks its queue until its producer is replayed (DM_VK_EVENT_WAIT=0: every wait passes)" : "every wait passes (DM_VK_EVENT_WAIT=0)",
-             !g_qs_on ? "" : g_gate_on ? "; a wait for an event the CPU sets is replayed at once and the GPU waits (DM_VK_EVENT_GATE=0: parked)" : "; waits for the CPU park too (DM_VK_EVENT_GATE=0)");
+             !g_qs_on ? "" : g_gate_on ? "; a wait for an event the CPU sets is replayed at once and the GPU waits (DM_VK_EVENT_WAIT=2: parked)" : "; waits for the CPU park too (DM_VK_EVENT_WAIT=2)");
     }
     return g_qs_on;
 }
@@ -328,7 +329,7 @@ static void *worker_main(void *arg) {
             // is released first, so the frame holds the work the game submitted before the present
             if (qon) { qs_force_all(&g_qs, QS_WHY_PRESENT); qs_publish(); }
             vka_qtrace(QT_PRESENT, 0, 0, j.ticket, 0, 0, 0, 0, NULL);
-            vka_present_fill(j.ticket, &j.t, j.period, j.has_crop ? j.crop : NULL);
+            vka_present_fill(j.ticket, &j.t, j.period, j.has_crop ? j.crop : NULL, j.pin);   // PEANUTS(upstream-candidate): j.pin
         } else if (j.kind == J_CAP_PATCH) {   // PEANUTS: after earlier queue switches and finalizations; do not switch the active queue.
             j.patch->points = vka_rp_patch_points(j.serial);
         } else if (j.kind == J_FORGET) {
@@ -443,6 +444,7 @@ void mtl_event_cpu_signal(void) { if (g_up <= 0) return; vka_gate_poll(); pthrea
 uint64_t mtl_present(const tex_t *t, double period_s, const int crop[4]) {
     if (!up()) { uint64_t f = vka_fp_host(NULL), r = vka_present_inline(t, period_s, crop); vka_fp_back(f); return r; }
     job_t j = {J_PRESENT}; j.ticket = vka_present_reserve(); j.t = *t; j.period = period_s; j.has_crop = crop != NULL; if (crop) memcpy(j.crop, crop, sizeof j.crop);
+    j.pin = VKA_ENV("DM_VK_PRESENT_BY_STORAGE", 1) ? vka_tex_acquire_tex(t) : NULL;   // PEANUTS(upstream-candidate): the window texture held from the game's present to its copy (a game that finalizes it right after presenting: AO Tennis 2)
     push(&j);
     return j.ticket;
 }

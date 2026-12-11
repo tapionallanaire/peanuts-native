@@ -715,9 +715,10 @@ public final class GamePage {
         int cols = right >= 700 ? 3 : 2;
         boolean upright = !wide;   // a phone: icon over name over two lines
         List<View> tiles = new ArrayList<>();
-        for (String key : shown) if (!key.equals(GameAreas.ADVANCED)) tiles.add(tile(a, GameAreas.area(key), got.line(key), false, upright));
+        for (String key : shown) if (!key.equals(GameAreas.ADVANCED) && !key.equals(GameAreas.ONLINE)) tiles.add(tile(a, GameAreas.area(key), got.line(key), false, upright));
         View local = localTile(a, f, upright);   // Peanuts Local: after the areas, for a game with local wireless
         if (local != null) tiles.add(local);
+        if (shown.contains(GameAreas.ONLINE)) tiles.add(tile(a, GameAreas.area(GameAreas.ONLINE), got.line(GameAreas.ONLINE), false, upright));   // Peanuts Online beside it (SPEC 3.4)
         LinearLayout row = null;
         int n = 0;
         for (View t : tiles) {
@@ -789,7 +790,7 @@ public final class GamePage {
 
     // ---- Peanuts Local: the tile that opens Play together (dev.peanuts.local.PlayTogether) ----
 
-    private static final GameAreas.Area LOCAL = new GameAreas.Area("local", dev.peanuts.local.LocalText.TILE, "users", dev.peanuts.local.LocalText.TILE_TEXT);
+    private static final GameAreas.Area LOCAL = new GameAreas.Area("local", dev.peanuts.local.LocalText.TILE, "peanuts_local", dev.peanuts.local.LocalText.TILE_TEXT);
     private static View localTile;   // on the page now, null: none
 
     /**
@@ -870,6 +871,9 @@ public final class GamePage {
                 return;
             case GameAreas.AMIIBO:
                 dev.peanuts.amiibo.AmiiboPage.area(a, body, f.titleId, f.name, wide);
+                return;
+            case GameAreas.ONLINE:
+                dev.peanuts.online.OnlineArea.area(a, body, f.titleId, f.name, wide, f.again, GamePage::open);
                 return;
             case GameAreas.COMPANION:
                 if (got.companion != null) {   // in a card, as it sat in the Game tab's
@@ -984,6 +988,7 @@ public final class GamePage {
                 case GameAreas.SAVES: case GameAreas.FILES: case GameAreas.HELP: return true;
                 case GameAreas.COMPANION: return companion != null;
                 case GameAreas.AMIIBO: return dev.peanuts.amiibo.AmiiboStand.usesAmiibo(a, f.titleId);   // AmiiboAPI lists the game, or it looked for one
+                case GameAreas.ONLINE: return dev.peanuts.online.OnlineArea.offered(f.titleId);   // Nextendo knows the game
                 case GameAreas.GRAPHICS: return recommend != null || rows.containsKey(key);
                 default: return rows.containsKey(key);
             }
@@ -1158,6 +1163,8 @@ public final class GamePage {
                     return dev.peanuts.mods.CheatsPage.tileLine(a, f.titleId, f.name, f.gameDir, f.packDir);
                 case GameAreas.AMIIBO:
                     return dev.peanuts.amiibo.AmiiboPage.tileLine(a, f.titleId);
+                case GameAreas.ONLINE:
+                    return dev.peanuts.online.OnlineArea.tileLine(a, f.titleId, f.again);
                 case GameAreas.SAVES:
                     return f.savesLine != null ? f.savesLine : "Back up, restore and import";
                 case GameAreas.OPTIONS: {

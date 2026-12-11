@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * docs/advanced_settings.tsv as the launcher reads it (the APK's assets/advanced/; build.gradle copies it; dm/tools/advanced_switches.py writes and checks it, the columns are
- * described there; pure Java: dm/tools/tests/test_android_advanced.py runs it on the JVM). One row for each switch of docs/env_switches.tsv: the tier decides whether and where the
+ * peanuts-docs/reference/advanced_settings.tsv as the launcher reads it (the APK's assets/advanced/; build.gradle copies it; dm/tools/advanced_switches.py writes and checks it, the columns are
+ * described there; pure Java: dm/tools/tests/test_android_advanced.py runs it on the JVM). One row for each switch of peanuts-docs/reference/env_switches.tsv: the tier decides whether and where the
  * Advanced pages show it, the type and choices say what a player may set, and "Auto" (nothing written) is always the first choice.
  */
 final class AdvancedTable {
@@ -116,7 +116,7 @@ final class AdvancedTable {
     private static int indexOf(String[] a, String s) { for (int i = 0; i < a.length; i++) if (a[i].equals(s)) return i; return -1; }
     private static String col(String[] head, String[] f, String name) { int i = indexOf(head, name); return i >= 0 && i < f.length ? f[i] : ""; }
 
-    /** name -> meaning from docs/env_switches.tsv's text (the developer rows show it) */
+    /** name -> meaning from peanuts-docs/reference/env_switches.tsv's text (the developer rows show it) */
     static java.util.Map<String, String> meanings(String text) {
         java.util.Map<String, String> out = new java.util.HashMap<>();
         for (String line : text.split("\n")) {

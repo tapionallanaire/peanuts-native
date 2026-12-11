@@ -711,6 +711,16 @@ static const char *leaf_name(const char *path) {
     return s ? s + 1 : path;
 }
 
+// PEANUTS: the size bytes at off of fd hash to an SHA-256 that starts as name says (a console's NCA is named by the first half of its SHA-256) → 1
+static int named_by_sha(int fd, uint64_t off, uint64_t size, const char *name) {
+    uint8_t id[16], sha[32], *b; NxSha256 h;
+    if (nx_hex_prefix(name, id) || !(b = malloc(NX_CHUNK))) return 0;
+    nx_sha256_init(&h);
+    for (uint64_t o = 0; o < size; ) { size_t k = size - o < NX_CHUNK ? (size_t)(size - o) : NX_CHUNK; if (nx_pread_all(fd, b, k, off + o)) { free(b); return 0; } nx_sha256_update(&h, b, k); o += k; }
+    free(b); nx_sha256_final(&h, sha);
+    return !memcmp(sha, id, 16);
+}
+
 int nx_nca_open(NxNca *n, const NxContainer *c, const NxEntry *e) { return nx_nca_open_store(n, c, e, NULL); }
 int nx_nca_open_store(NxNca *n, const NxContainer *c, const NxEntry *e, NxStore *store) {
     memset(n, 0, sizeof *n); n->fd = c->fd; n->base_off = e->off; n->size = store ? store->size : e->size; n->store = store;
@@ -718,15 +728,22 @@ int nx_nca_open_store(NxNca *n, const NxContainer *c, const NxEntry *e, NxStore 
     if (!nx_keys.loaded) { nx_err("keys not loaded (nximport_keys)"); return -1; }
     if (n->size < 0xC00) { nx_err("%s: too small for an NCA", n->id); return -1; }
     // A container shorter than the NCAs its table lists was cut off when it was copied (issues #488, #674): the message starts with the container's file name,
-    // which the app's card names to the player (dev.peanuts.build.Compressed.failure)
-    if (!store) { struct stat st; if (!fstat(n->fd, &st) && ((uint64_t)st.st_size < e->off || e->size > (uint64_t)st.st_size - e->off)) {
-        nx_err("%s: %s lies outside its file (%llu + %llu > %llu bytes): the file is cut off", leaf_name(c->path), n->id, (unsigned long long)e->off, (unsigned long long)e->size, (unsigned long long)st.st_size); return -1; } }
+    // which the app's card names to the player (dev.peanuts.build.Compressed.failure). PEANUTS (#1408): an entry can also run past the file's end while the
+    // NCA in it is whole, its table's size larger than the NCA (NARUTO X BORUTO's US DLC Pack 5: its meta NCA's entry 19968 bytes, 10816 past the end; Eden
+    // reads it). The NCA's own header gives its size: when that fits in the file and the bytes hash to the NCA's name, the NCA is taken at that size, else cut off
+    uint64_t file_size = 0, avail = UINT64_MAX; int past = 0;
+    if (!store) { struct stat st; if (!fstat(n->fd, &st)) { file_size = (uint64_t)st.st_size; avail = file_size < e->off ? 0 : file_size - e->off; past = e->size > avail; } }
+#define NCA_CUT_OFF() do { nx_err("%s: %s lies outside its file (%llu + %llu > %llu bytes): the file is cut off", leaf_name(c->path), n->id, (unsigned long long)e->off, (unsigned long long)e->size, (unsigned long long)file_size); return -1; } while (0)
+    if (past && avail < 0xC00) NCA_CUT_OFF();
     if (nca_read(n, n->hdr, 0xC00, 0)) return -1;
     NxAes a1, a2; nx_aes_init(&a1, nx_keys.header_key); nx_aes_init(&a2, nx_keys.header_key + 16);
     nx_aes_xts_decrypt(&a1, &a2, 0, 0x200, n->hdr, n->hdr, 0x400);
     if (!memcmp(n->hdr + 0x200, "NCA3", 4)) nx_aes_xts_decrypt(&a1, &a2, 2, 0x200, n->hdr + 0x400, n->hdr + 0x400, 0x800);
     else if (!memcmp(n->hdr + 0x200, "NCA2", 4)) { for (int i = 0; i < 4; i++) nx_aes_xts_decrypt(&a1, &a2, 0, 0x200, n->hdr + 0x400 + 0x200 * i, n->hdr + 0x400 + 0x200 * i, 0x200); }
+    else if (past) NCA_CUT_OFF();
     else { nx_err("%s: not an NCA (wrong header key?)", n->id); return -1; }
+    if (past) { uint64_t hs = u64(n->hdr + 0x208); if (hs < 0xC00 || hs > avail || !named_by_sha(n->fd, e->off, hs, e->name)) NCA_CUT_OFF(); n->size = hs; }
+#undef NCA_CUT_OFF
     n->content_type = n->hdr[0x205]; n->title_id = u64(n->hdr + 0x210);
     int kg = n->hdr[0x206]; if (n->hdr[0x220] > kg) kg = n->hdr[0x220]; if (kg) kg--; n->key_gen = kg;
     int kaek = n->hdr[0x207];
@@ -945,6 +962,7 @@ static void meta_not_nca(const NxContainer *c, const NxEntry *e) {
            others == 0 ? "is there another NCA in the file to try" : others == 1 ? "does the file's other NCA" : "do any of the file's other NCAs");
 }
 
+int nx_program, nx_program_max;   // nximport_set_program; PEANUTS: nx_program_max, the highest program index 1-15 the CNMTs read name (nx_internal.h)
 int nx_container_titles(NxContainer *c, NxTitle **out, int *count) {
     NxTitle *ts = NULL; int n = 0;
     for (int i = 0; i < c->n; i++) {
@@ -956,31 +974,26 @@ int nx_container_titles(NxContainer *c, NxTitle **out, int *count) {
         int s = nx_nca_find_section(&m, NX_FS_PFS0); NxNode *root = s >= 0 ? nx_pfs0_tree(&m, s) : NULL; if (s < 0) nx_err("%s: the meta NCA %s has no PFS0 section", c->path, e->name);
         if (!root && s >= 0 && !m.key_ok) nx_err("%s: %s: %s", leaf_name(c->path), e->name, m.key_why);   // names the file, as a cut-off one is (#1427)
         if (!root) { nx_nca_close(&m); goto fail; }
-        NxNode *cf = NULL; int cnmts = 0;
-        for (int k = 0; k < root->nkids; k++) {
-            size_t kl = strlen(root->kids[k]->name);
-            if (kl > 5 && !strcmp(root->kids[k]->name + kl - 5, ".cnmt") && !cnmts++) cf = root->kids[k];
-        }
+        NxNode *cf = NULL; for (int k = 0; k < root->nkids; k++) { size_t kl = strlen(root->kids[k]->name); if (kl > 5 && !strcmp(root->kids[k]->name + kl - 5, ".cnmt")) { cf = root->kids[k]; break; } }
         uint8_t *b = NULL;
         if (!cf || cf->size < 0x20 || nx_node_read_whole(cf, &b, 1u << 20)) { nx_node_free(root); nx_nca_close(&m); if (!cf) nx_err("%s: no .cnmt in %s", c->path, e->name); goto fail; }
         NxTitle t; memset(&t, 0, sizeof t); t.c = c; t.meta = e;
         t.title_id = u64(b); t.version = u32(b + 8); int type = b[0xC]; uint16_t ext = u16(b + 0xE), cc = u16(b + 0x10);
         t.kind = type == 0x80 ? 0 : type == 0x81 ? 1 : type == 0x82 ? 2 : -1;
         t.app_id = t.kind == 0 ? t.title_id : (ext >= 8 && cf->size >= 0x28 ? u64(b + 0x20) : 0);
-        // PEANUTS: Program and Control rows are indexed; their order is not the program index.
-        int menus = 0, members = 0;
         for (uint32_t k = 0; k < cc; k++) {
             size_t ro = 0x20 + ext + 0x38 * k; if (ro + 0x38 > cf->size) break;
             const uint8_t *r = b + ro; int ct = r[0x36];
             // a record: the content's SHA-256 (0x20), its NCA id (0x10), its size (6 bytes), its type
             uint64_t sz = 0; for (int q = 5; q >= 0; q--) sz = sz << 8 | r[0x30 + q];
-            if (ct == 1 && !r[0x37] && !menus++) { hexid(t.program, r + 0x20); memcpy(t.program_sha, r, 32); t.program_size = sz; }
-            else if (ct == 1 && r[0x37] == 3 && !members++) { hexid(t.member3, r + 0x20); t.member3_size = sz; }
-            else if (ct == 3 && !r[0x37] && !t.control[0]) { hexid(t.control, r + 0x20); memcpy(t.control_sha, r, 32); t.control_size = sz; }
+            // a multi-program application (Hotline Miami Collection: a picker and two games) has one Program and one Control record per program index (0x37);
+            // a base's and an update's are read for one index (nx_program), an add-on's are its own
+            if (t.kind != 2) { if (ct == 1 && r[0x37] < 32) t.programs |= 1u << r[0x37]; if (r[0x37] > nx_program_max && r[0x37] < 16) nx_program_max = r[0x37];   // PEANUTS: nx_program_max
+                               if (r[0x37] != nx_program) continue; }
+            if (ct == 1 && !t.program[0]) { hexid(t.program, r + 0x20); memcpy(t.program_sha, r, 32); t.program_size = sz; }
+            else if (ct == 3 && !t.control[0]) { hexid(t.control, r + 0x20); memcpy(t.control_sha, r, 32); t.control_size = sz; }
             else if (ct == 2 && !t.data[0]) { hexid(t.data, r + 0x20); memcpy(t.data_sha, r, 32); t.data_size = sz; }
         }
-        if (t.kind || t.version || t.title_id != NX_COLLECTION_APP || m.title_id != t.title_id ||
-            cnmts != 1 || menus != 1 || members != 1 || 0x20u + ext + 0x38u * cc > cf->size) t.member3[0] = 0;
         free(b); nx_node_free(root); nx_nca_close(&m);
         if (t.kind < 0) continue;   // system/delta metas are not titles of the library
         { NxNca ctl; if (!nx_title_control(&t, &ctl)) { nacp_strings(&ctl, t.name, t.publisher); nx_nca_close(&ctl); } }

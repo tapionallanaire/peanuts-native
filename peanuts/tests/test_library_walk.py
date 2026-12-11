@@ -79,10 +79,15 @@ TREE = [
     'One Version/exefs/main.npdm',
     'One Version/exefs/sdk',
     'One Version/romfs/data.bin',
+    # one version's folder for a title that ships no separate sdk module (carries rtld instead)
+    'One Version No Sdk/exefs/main',
+    'One Version No Sdk/exefs/main.npdm',
+    'One Version No Sdk/exefs/rtld',
+    'One Version No Sdk/romfs/data.bin',
     'Program Dump/base/program/0/exefs/main',
     'Program Dump/updates/update.nsp',
     'Program Patch/base/program/0/exefs/main.npdm',
-    # mods loose in the game folder that bring a whole main of their own (igawa6's review of #249): no sdk, so no dump
+    # mods loose in the game folder that bring a whole main of their own (igawa6's review of #249): no sdk and no rtld, so no dump
     'Loose Code Mod/exefs/main',
     'Loose Code Mod/exefs/main.npdm',
     'Loose Code Mod/exefs/subsdk9',
@@ -109,12 +114,12 @@ TREE = [
     'Update Only/updates/196608/romfs/data.bin',
 ]
 
-DUMPS = ['Kart', 'One Version', 'Ounce', 'Ounce Data', 'Program Dump', 'Update Only']
+DUMPS = ['Kart', 'One Version', 'One Version No Sdk', 'Ounce', 'Ounce Data', 'Program Dump', 'Update Only']
 
 # The mains with an NSO header (the others are empty files): the issue's layout, one version's folder updated to 1.9.0 on a PC; an OunceCake base of the
 # base game; a base of a build the game's profile does not list
 MAINS = {'One Version/exefs/main': V190, 'Ounce/base/program/0/exefs/main': V0, 'Ounce Data/base/program/0/program/exefs/main': OTHER}
-VERSIONS = {'One Version': 1114112, 'Ounce': 0, 'Ounce Data': -1, 'Kart': -1, 'Program Dump': -1, 'Update Only': -1}
+VERSIONS = {'One Version': 1114112, 'One Version No Sdk': -1, 'Ounce': 0, 'Ounce Data': -1, 'Kart': -1, 'Program Dump': -1, 'Update Only': -1}
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -165,18 +170,18 @@ class Walk(unittest.TestCase):
 
 
 class Source(unittest.TestCase):
-    def test_every_game_has_sdk(self):
-        """One version's folder counts as a dump only with sdk beside main (LibraryWalk.wholeCode), because every profile's build checks the SDK's module:
-        a folder without it never plays. If a profile without sdk comes, the rule has to change with it"""
+    def test_whole_code_requires_sdk_or_rtld(self):
+        """One version's folder counts as a dump only with sdk or rtld beside main (LibraryWalk.wholeCode): every title ships rtld even when it has no
+        separate sdk module, while a loose code mod brings at most main, main.npdm and subsdk9."""
         tsvs = sorted((REPO / 'dm/games').glob('*/game.tsv'))
         self.assertTrue(tsvs)
         for tsv in tsvs:
             mods = [l.split('\t')[1].split() for l in tsv.read_text(encoding='utf-8').splitlines() if l.startswith('modules\t')]
             self.assertEqual(len(mods), 1, tsv.parent.name)
             self.assertIn('main', mods[0], tsv.parent.name)
-            self.assertIn('sdk', mods[0], tsv.parent.name)
-        self.assertIn('return new File(exefs, "main").isFile() && new File(exefs, "main.npdm").isFile() && new File(exefs, "sdk").isFile();',
-                      (UI / 'LibraryWalk.java').read_text(encoding='utf-8'))
+        walk = (UI / 'LibraryWalk.java').read_text(encoding='utf-8')
+        self.assertIn('new File(exefs, "main").isFile() && new File(exefs, "main.npdm").isFile()', walk)
+        self.assertIn('(new File(exefs, "sdk").isFile() || new File(exefs, "rtld").isFile())', walk)
 
     def test_the_layouts_are_upstreams(self):
         """The walk finds a version's package where upstream's DumpLayout does (root, versions): the same three places, the same version folders"""

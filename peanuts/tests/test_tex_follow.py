@@ -32,12 +32,12 @@ def header(rows):
 
 
 class Default(unittest.TestCase):
-    def test_replay_default_is_on(self):   # one reader, default 1 (no default gate: a proven core fix, docs/development.md "Default gates")
+    def test_replay_default_is_on(self):   # one reader, default 1 (no default gate: a proven core fix, peanuts-docs/development/development.md "Default gates")
         src = (ROOT / 'dm/gfx/vk_android/vka_tex.c').read_text(encoding='utf-8')
         self.assertEqual(re.findall(r'VKA_ENV\("DM_VK_TEX_FOLLOW", (\d+)\)', src), ['1'])
 
     def test_docs_row(self):
-        rows = [ln for ln in (ROOT / 'docs/env_switches.tsv').read_text(encoding='utf-8').splitlines() if ln.startswith('DM_VK_TEX_FOLLOW\t')]
+        rows = [ln for ln in (ROOT / 'peanuts-docs/reference/env_switches.tsv').read_text(encoding='utf-8').splitlines() if ln.startswith('DM_VK_TEX_FOLLOW\t')]
         self.assertEqual(len(rows), 1)
         self.assertIn('default 1', rows[0])
         self.assertEqual(len(rows[0].split('\t')), 3, 'no default gate columns: the new default reaches every game at once')

@@ -571,7 +571,7 @@ public final class BuildsPage {
         labels.add("Game page");
         acts.add(() -> GameSheet.open(a, i.titleId()));
         focusOn = i.titleId().toUpperCase(Locale.ROOT);
-        AlertDialog d = new AlertDialog.Builder(a).setTitle(i.name()).setItems(labels.toArray(new String[0]), (x, k) -> {
+        AlertDialog d = new Sheet(a).setTitle(i.name()).setItems(labels.toArray(new String[0]), (x, k) -> {
             Haptics.play(a.getWindow().getDecorView(), Haptics.Word.TICK);
             acts.get(k).run();
         }).setNegativeButton("Close", null).create();

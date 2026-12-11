@@ -232,7 +232,7 @@ class Formula(Tree):
 class Folder(unittest.TestCase):
     def test_files(self):
         d = REPO / 'dm/tools/rewriter_equiv'
-        for p in d.iterdir():
+        for p in d.iterdir() if d.is_dir() else []:   # none kept is fine (the Unity 2018 rule's patch_nso.py change emptied it)
             m = re.fullmatch(r'(.+)\.([0-9a-f]{7,40})', p.name)
             assert m is not None, f'{p.name}: not <REWRITER file>.<commit>'   # PEANUTS(upstream-candidate): require filename parts.
             if m.group(1) == pack_android.SDK_DATA: continue   # the rows of that commit's sdk_patches.py (test_sdk_rows_copies)
@@ -249,8 +249,8 @@ class Folder(unittest.TestCase):
         sys.path.insert(0, str(REPO / 'dm/tools'))
         import importlib.util
         spec = importlib.util.spec_from_file_location('sdk_now', REPO / 'dm/tools/sdk_patches.py'); now = importlib.util.module_from_spec(spec); spec.loader.exec_module(now)
-        copies = sorted(d.glob(pack_android.SDK_DATA + '.*'))
-        self.assertTrue(copies)
+        copies = sorted(d.glob(pack_android.SDK_DATA + '.*')) if d.is_dir() else []
+        if not copies: return   # none kept since the Unity 2018 rule changed patch_nso.py: every with row named a copy of it from before (test_rewriter_equiv.py Cap)
         for p in copies:
             c = p.name.rsplit('.', 1)[1]
             code = d / f'{pack_android.SDK_CODE}.{c}'

@@ -48,6 +48,7 @@ static struct { int (*vkGetSemaphoreCounterValue)(int, int, uint64_t *); } vk = 
 #define VKA_ENV(k, fallback) (fallback)
 #define pthread_setname_np(...) ((void)0)
 static void vka_fp_host(const char *name) { (void)name; }
+static void vka_exec_stall_parts(void) {}
 void vka_perf_thread(int nice) { (void)nice; }
 static int vka_worker_cpu_wait(uint64_t f) { (void)f; atomic_fetch_add(&worker_waits, 1); return 1; }
 static void vka_worker_cpu_wait_end(int w) { atomic_fetch_sub(&worker_waits, w); }

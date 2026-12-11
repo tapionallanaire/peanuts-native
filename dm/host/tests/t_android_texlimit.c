@@ -167,7 +167,7 @@ int main(void) {
     // the ease condition is the reserve in force plus 256 MiB: with a pinned reserve, that one (800 + 256 = 1,056 MiB here), not the 32nd's 768
     st.pressed = 1; CHECK(vktl_psi_update(&st, &pin, 2.0, 11 * GIB, 1000 * MIB) == 1 && vktl_psi_update(&st, &pin, 2.0, 11 * GIB, 1056 * MIB) == 0, "a pinned reserve is the ease mark's reserve");
     st.pressed = 0;
-    vktl_cfg flap = vktl_cfg_default(); flap.hold = 2.0;   // DM_VK_IMG_PSI_HOLD=2 with the default ease: press and ease on every reading
+    vktl_cfg flap = vktl_cfg_default(); flap.hold = 2.0;   // DM_VK_IMG_PSI=1,hold=2 with the default ease: press and ease on every reading
     vktl_cfg ok = vktl_cfg_default(); ok.ease = 2.0; CHECK(vktl_cfg_check(ok).ease == 2.0, "an ease mark under the hold mark is kept");
     vktl_cfg safe = vktl_cfg_check(flap);
     CHECK(safe.hold == VKTL_PSI_HOLD && safe.ease == VKTL_PSI_EASE, "a hold mark at or under the ease mark falls back to the defaults (%.1f, %.1f)", safe.hold, safe.ease);

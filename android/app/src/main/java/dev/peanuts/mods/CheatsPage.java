@@ -30,6 +30,7 @@ import dev.peanuts.ui.BottomScreen;
 import dev.peanuts.ui.Feel;
 import dev.peanuts.ui.Icons;
 import dev.peanuts.ui.PUi;
+import dev.peanuts.ui.Sheet;
 
 /**
  * A game's Mods &amp; Cheats (SPEC-mod-menu.md, Package B 6; David's canvas, page "Mod-Menü"): a page in place of the game's page (GameSettings.build's PEANUTS
@@ -614,21 +615,20 @@ public final class CheatsPage {
      * one that runs at its new place is kept to its own version with "Only for &lt;version&gt;", and one kept so is used here again with "Use here too"
      */
     private static void details(Activity a, Model m, CheatSources.Block b, CheatFile.Cheat c, String source, String from) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
+        Sheet.Body box = new Sheet.Body(a);
         LinearLayout chips = PUi.row(a);
         chips(a, chips, b, c);
-        box.addView(chips);
-        PUi.add(box, PUi.body(a, CheatFile.describe(c)), 12);
-        PUi.add(box, PUi.small(a, "From " + source + (from.startsWith("From ") ? ", " + from.substring(5) : "") + "." + (c.group.isEmpty() ? "" : " In " + c.group + ".")), 8);
+        box.group(chips);
+        box.text(CheatFile.describe(c));
+        box.note("From " + source + (from.startsWith("From ") ? ", " + from.substring(5) : "") + "." + (c.group.isEmpty() ? "" : " In " + c.group + "."));
         boolean moved = b != null && b.movedFrom != null, own = MncfWords.OWN_ONLY.equals(c.reason);
         String made = moved ? m.versionOf(b.movedFrom) : null;
-        if (moved && c.reason == null) PUi.add(box, PUi.small(a, "Made for " + made + ". Its place was found again in " + m.versionWords() + " by the code around it, and the code there is the code it was made for."), 8);
+        if (moved && c.reason == null) box.note("Made for " + made + ". Its place was found again in " + m.versionWords() + " by the code around it, and the code there is the code it was made for.");
         if (!c.lines.isEmpty()) {
             TextView code = PUi.text(a, String.join("\n", c.lines), 13, R.color.bn_text_2, 400);
             code.setTypeface(Typeface.MONOSPACE);
             code.setTextIsSelectable(true);
-            PUi.add(box, code, 12);
+            box.group(code);
         }
         AlertDialog.Builder db = PUi.sheet(a, c.name, box).setPositiveButton("Close", null);
         if (moved && !c.master && (c.reason == null || own) && !b.id.startsWith("mod:") && !b.id.equals(CheatSources.APP)) {
@@ -653,29 +653,28 @@ public final class CheatsPage {
         boolean app = s == null && b != null && b.id.equals(CheatSources.APP);
         if (s == null && !app) { tab = MODS; rebuild(); return; }   // a mod's cheats: the mod is switched on the Mods tab
         boolean on = s != null ? s.enabled : m.appOn;
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
+        Sheet.Body box = new Sheet.Body(a);
         CheatFile.Parsed p = b == null || b.pending ? null : b.parsed;
         String what = p == null ? "No cheats for " + m.versionWords() + "." : count(p.switchable(), "cheat") + " for " + m.versionWords() + ", build " + shortBuild(m.build) + ".";
-        PUi.add(box, PUi.body(a, what + (app ? " They come with the app for this game." : " " + fromWords(s.from) + ".")), 0);
-        if (p != null && !p.credits.isEmpty()) PUi.add(box, PUi.small(a, "Credit: " + CheatFile.credit(p)), 8);
-        if (s != null && !s.checks().isEmpty()) PUi.add(box, PUi.small(a, "Ready for game updates: Peanuts keeps the code around each cheat's place. After an update, each cheat runs at its new place only where the code there is the code it was made for."), 8);
+        box.text(what + (app ? " They come with the app for this game." : " " + fromWords(s.from) + "."));
+        if (p != null && !p.credits.isEmpty()) box.note("Credit: " + CheatFile.credit(p));
+        if (s != null && !s.checks().isEmpty()) box.note("Ready for game updates: Peanuts keeps the code around each cheat's place. After an update, each cheat runs at its new place only where the code there is the code it was made for.");
         if (!otherBuilds.isEmpty()) {
-            PUi.add(box, PUi.section(a, "For another version"), 16);
+            box.group(PUi.section(a, "For another version"));
             for (String bid : otherBuilds) {
                 String v = CheatsBridge.version(m.g.titleId, bid);
                 int n = 0;
                 try { String text = s.text(bid); if (text != null) n = CheatFile.parse(text, -1).switchable(); } catch (IOException ignored) { }
-                PUi.add(box, PUi.small(a, PUi.joined(count(n, "cheat"), v != null ? v : null, "build " + bid)), 6);
+                box.note(PUi.joined(count(n, "cheat"), v != null ? v : null, "build " + bid));
             }
-            PUi.add(box, PUi.small(a, "They start to work when the game is that version."), 6);
+            box.note("They start to work when the game is that version.");
         }
         AlertDialog[] shown = new AlertDialog[1];
         if (s != null && !s.files().isEmpty()) {
             PUi.Setting save = new PUi.Setting(a, "", "Save as a ZIP", Feel.row(v -> { shown[0].dismiss(); CheatImportUi.saveZip(a, s); }))
                     .value("Its files as you added them, in Atmosphère's folders").chevron(a);
             Icons.tile((TextView) save.view.getChildAt(0), "folder");
-            PUi.add(box, save.view, 12);
+            box.row(save.view);
         }
         AlertDialog.Builder d = PUi.sheet(a, name, box).setNegativeButton("Close", null);
         d.setPositiveButton(on ? "Turn off" : "Turn on", Feel.confirm((x, w) -> {

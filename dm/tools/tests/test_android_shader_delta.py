@@ -1,4 +1,4 @@
-"""The Android shader library's delta update (android/SHADERS.md#delta-updates): vk_android_delta.py's entry hash, manifest and ABI digest, the profiles' committed
+"""The Android shader library's delta update (peanuts-docs/development/android/SHADERS.md#delta-updates): vk_android_delta.py's entry hash, manifest and ABI digest, the profiles' committed
 manifests (hashes only: the leak check), and the launcher's side of it on the JVM (ShaderLibs.java with android/app/src/jvmtest's ShaderLibsJvmTest: which older library
 plays while the update runs, how many shaders an update translates). The libraries here are small ones written with the header layout of dmsh_abi_vk.h. No game files;
 the JVM part is skipped without a JDK. The whole delta (a version A library upgraded to B, byte-identical to a full B build) is the Mac simulation in SHADERS.md."""
@@ -45,9 +45,28 @@ def bind(n): return struct.pack('<BBHBBHhHBBhHHI', 1, 6, 4 * 64 + n, 0, 0, 1, n,
 def borrowed(*names):
     """Functions of dmsh_build.py by name (vk_android_build.py takes them the same way: borrow)"""
     src = (REPO / 'dm/gfx/tools/dmsh_build.py').read_text()
-    ns: dict[str, Any] = {'os': os, 'collections': collections}   # PEANUTS(upstream-candidate): extracted functions join these modules.
+    ns: dict[str, Any] = {'os': os, 'collections': collections, 'struct': struct, 'sys': sys}   # PEANUTS(upstream-candidate): extracted functions join these modules.
     exec(compile(ast.Module(body=[n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in names], type_ignores=[]), 'dmsh_build.py', 'exec'), ns)
     return [ns[n] for n in names]
+
+
+class VertexAB(unittest.TestCase):
+    def test_keeps_vertex_a_constants_before_aligned_vertex_b(self):
+        (vertex_ab,) = borrowed('vertex_ab')
+        code, control = bytearray(0x300), bytearray(0x880)
+        struct.pack_into('<I', code, 0, 0x12345678)
+        struct.pack_into('<I', code, 0x30, 1)
+        struct.pack_into('<I', code, 0x230, 1 | (1 << 10))
+        code[0x100:0x104] = b'abcd'
+        struct.pack_into('<2I', control, 0x700, 0x100, 0x300)
+        struct.pack_into('<6I', control, 0x748, 0x30, 0x70, 0, 0x230, 0x70, 0)
+        joined, constants = vertex_ab('example', bytes(code), bytes(control))
+        self.assertEqual(len(joined), 0xc0)
+        self.assertEqual(constants, b'abcd' + bytes(0xfc))
+
+        code[-1] = 1  # not alignment padding: the recognized layout has no VertexB constants
+        with self.assertRaisesRegex(SystemExit, 'without a VertexB part in the expected place'):
+            vertex_ab('example', bytes(code), bytes(control))
 
 
 def profile_keys(prof):
@@ -376,6 +395,27 @@ class Abi(unittest.TestCase):
             self.assertNotEqual(delta.abi_digest((str(a), str(b))), base, 'dmsh_abi.h is part of it')
         finally: shutil.rmtree(d, ignore_errors=True)
 
+    def test_compat_table_is_for_this_abi(self):
+        """dm/gfx/vk_android/vka_abi_compat.h: the older ABIs the replay and the launcher also play were checked against this tree's ABI (VKA_ABI_COMPAT_FOR), none of
+        them is this ABI, and the file is not one the digest reads (a row moves no version)"""
+        h = (REPO / 'dm/gfx/vk_android/vka_abi_compat.h').read_text()
+        # PEANUTS(upstream-candidate): required ABI definitions must match before their values are read.
+        def define(n):
+            match = re.search(rf'#define\s+{n}\s+"([^"]*)"', h)
+            assert match is not None
+            return match.group(1)
+        self.assertEqual(define('VKA_ABI_COMPAT_FOR'), delta.abi_digest(),
+                         'DMSH_VK_ABI moved: check vka_abi_compat.h\'s rows against the ABI headers\' diff, then raise VKA_ABI_COMPAT_FOR (peanuts-docs/reference/shaders.md)')
+        rows = re.findall(r'\{"([0-9a-f]{12})",', h)
+        self.assertEqual(define('DMSH_VK_ABI_COMPAT').split(), rows, 'DMSH_VK_ABI_COMPAT (the launcher\'s list) is the table\'s ABIs in order')
+        self.assertNotIn(delta.abi_digest(), rows)
+        self.assertNotIn('vka_abi_compat', ' '.join(map(os.path.basename, (delta.ABI_VK, delta.ABI))))
+        self.assertIn('674db0a4ff79', rows, 'the ABI before a319e773 (the write log of pages): libraries of it play while their update runs')
+
+    def test_build_uses_these(self):
+        src = (REPO / 'dm/gfx/tools/vk_android_build.py').read_text()
+        self.assertIn("'tools/vk_android_delta.py'", src, 'vk_android_delta.py decides what a build reuses: it is one of DMSH_VK_CHAIN\'s files')
+        self.assertIn('delta.HEAD.pack(', src)
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

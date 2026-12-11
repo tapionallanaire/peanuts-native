@@ -181,6 +181,153 @@ step_word	c3cf52bf2b05d7310884971b50bcccb8	bd004210	str s16,[x16,#0x40]
 step_word	c3cf52bf2b05d7310884971b50bcccb8	0b110108	add w8,w8,w17          the original's add w8,w8,#2 at 1/30 s
 step_b	c3cf52bf2b05d7310884971b50bcccb8	0xf87898	back
 step_put	c3cf52bf2b05d7310884971b50bcccb8	0xf87894	b:at_f87894	interface frame counter: the update's 1/60 s frames, not 2 a call (state +0x40 the fraction)
+# 1.4.1 (v458752): the same stubs on its main, only the sites and globals moved (carried from 1.3.0 with nso_fnmap.py, 2026-12-03: the KIDS task's sites +0x2670,
+# the device config +0x630, the interface counter +0x2670, the timeline sites unchanged; the frame-rate block main+0x26a2280, the device pointer main+0x2bb0798,
+# 59.94 main+0x1ef8ddc by hand: its one reference is the device init's ldr before fdiv). The words that address a global carry its low 12 bits
+step_site	e5f275b5d0889899e55de1a164eef060	0x1670124	68734339
+step_site	e5f275b5d0889899e55de1a164eef060	0x16702d0	e83640b9
+step_site	e5f275b5d0889899e55de1a164eef060	0x8d9ae0	4900c0f2
+step_label	e5f275b5d0889899e55de1a164eef060	at_8d9ae0
+step_adrp	e5f275b5d0889899e55de1a164eef060	x16	state	the frame step state page
+step_word	e5f275b5d0889899e55de1a164eef060	b9400210	ldr w16,[x16]          target fps (float bits)
+step_word	e5f275b5d0889899e55de1a164eef060	52a83e11	mov w17,#0x41f00000    30.0
+step_word	e5f275b5d0889899e55de1a164eef060	6b11021f	cmp w16,w17
+step_word	e5f275b5d0889899e55de1a164eef060	5400006d	b.le two (+3)
+step_word	e5f275b5d0889899e55de1a164eef060	f2c00029	movk x9,#0x1,lsl #32   interval 1
+step_b	e5f275b5d0889899e55de1a164eef060	0x8d9ae4	back
+step_word	e5f275b5d0889899e55de1a164eef060	f2c00049	two: movk x9,#0x2,lsl #32 (the original)
+step_b	e5f275b5d0889899e55de1a164eef060	0x8d9ae4	back
+step_put	e5f275b5d0889899e55de1a164eef060	0x8d9ae0	b:at_8d9ae0	KTGL device config present interval: 1 above a 30 fps cap, else the game's 2 (state page target fps)
+step_label	e5f275b5d0889899e55de1a164eef060	at_1670124
+step_adrp	e5f275b5d0889899e55de1a164eef060	x16	state	the frame step state page
+step_word	e5f275b5d0889899e55de1a164eef060	bd400210	ldr s16,[x16]          target fps (0 = off)
+step_word	e5f275b5d0889899e55de1a164eef060	1e202208	fcmp s16,#0.0
+step_word	e5f275b5d0889899e55de1a164eef060	5400026d	b.le off (+19)
+step_word	e5f275b5d0889899e55de1a164eef060	1e380208	fcvtzs w8,s16          the cap
+step_word	e5f275b5d0889899e55de1a164eef060	b9003268	str w8,[x19,#0x30]     the task's fps
+step_word	e5f275b5d0889899e55de1a164eef060	52800791	mov w17,#60
+step_word	e5f275b5d0889899e55de1a164eef060	1ac80a31	udiv w17,w17,w8        vsyncs per update at the cap
+step_word	e5f275b5d0889899e55de1a164eef060	b9002a11	str w17,[x16,#0x28]    this update's vsyncs (on)
+step_word	e5f275b5d0889899e55de1a164eef060	bd400a12	ldr s18,[x16,#8]       the last update's measured vsyncs (0 = none yet)
+step_word	e5f275b5d0889899e55de1a164eef060	1e230231	ucvtf s17,w17
+step_word	e5f275b5d0889899e55de1a164eef060	1e202248	fcmp s18,#0.0
+step_word	e5f275b5d0889899e55de1a164eef060	1e31ce51	fcsel s17,s18,s17,gt   else the cap's
+step_adrp	e5f275b5d0889899e55de1a164eef060	x16	0x26a2280	the frame-rate block's page (main+0x26a2280)
+step_word	e5f275b5d0889899e55de1a164eef060	b9028208	str w8,[x16,#0x280]    the game's frame-rate block: fps
+step_word	e5f275b5d0889899e55de1a164eef060	b9028611	str w17,[x16,#0x284]   interval
+step_word	e5f275b5d0889899e55de1a164eef060	b9028a08	str w8,[x16,#0x288]    fps
+step_word	e5f275b5d0889899e55de1a164eef060	52800788	mov w8,#60
+step_word	e5f275b5d0889899e55de1a164eef060	1e230112	ucvtf s18,w8
+step_word	e5f275b5d0889899e55de1a164eef060	1e311a52	fdiv s18,s18,s17
+step_word	e5f275b5d0889899e55de1a164eef060	bd028e12	str s18,[x16,#0x28c]   float fps (the battle's step is 1 / it)
+step_word	e5f275b5d0889899e55de1a164eef060	14000008	b dev (+8)
+step_word	e5f275b5d0889899e55de1a164eef060	b9002a1f	off: str wzr,[x16,#0x28]
+step_word	e5f275b5d0889899e55de1a164eef060	b9403268	ldr w8,[x19,#0x30]     the game's fps
+step_word	e5f275b5d0889899e55de1a164eef060	34000188	cbz w8,step (+12)
+step_word	e5f275b5d0889899e55de1a164eef060	52800791	mov w17,#60
+step_word	e5f275b5d0889899e55de1a164eef060	1ac80a31	udiv w17,w17,w8        vsyncs per update at that fps
+step_word	e5f275b5d0889899e55de1a164eef060	34000131	cbz w17,step (+9)
+step_word	e5f275b5d0889899e55de1a164eef060	1e230231	ucvtf s17,w17
+step_adrp	e5f275b5d0889899e55de1a164eef060	x16	0x2bb0798	the KTGL device pointer's page (main+0x2bb0798)
+step_word	e5f275b5d0889899e55de1a164eef060	f943ce10	ldr x16,[x16,#0x798]   the KTGL device
+step_word	e5f275b5d0889899e55de1a164eef060	b40000b0	cbz x16,step (+5)
+step_adrp	e5f275b5d0889899e55de1a164eef060	x8	0x1ef8ddc	59.94's page (main+0x1ef8ddc)
+step_word	e5f275b5d0889899e55de1a164eef060	bd4ddd10	ldr s16,[x8,#0xddc]    59.94
+step_word	e5f275b5d0889899e55de1a164eef060	1e311a10	fdiv s16,s16,s17
+step_word	e5f275b5d0889899e55de1a164eef060	bd32d210	str s16,[x16,#0x32d0]  the device frame rate
+step_adrp	e5f275b5d0889899e55de1a164eef060	x16	state	the frame step state page
+step_word	e5f275b5d0889899e55de1a164eef060	b9402a11	ldr w17,[x16,#0x28]    on?
+step_word	e5f275b5d0889899e55de1a164eef060	52800028	mov w8,#1
+step_word	e5f275b5d0889899e55de1a164eef060	340000f1	cbz w17,flag (+7)      off: the scripts step every update
+step_word	e5f275b5d0889899e55de1a164eef060	b9401a11	ldr w17,[x16,#0x18]    this 1/30 s tick of game time
+step_word	e5f275b5d0889899e55de1a164eef060	39405608	ldrb w8,[x16,#0x15]    the tick the scripts last stepped in (low byte)
+step_word	e5f275b5d0889899e55de1a164eef060	12001e31	and w17,w17,#0xff
+step_word	e5f275b5d0889899e55de1a164eef060	6b11011f	cmp w8,w17
+step_word	e5f275b5d0889899e55de1a164eef060	1a9f07e8	cset w8,ne             a new tick: they step
+step_word	e5f275b5d0889899e55de1a164eef060	39005611	strb w17,[x16,#0x15]
+step_word	e5f275b5d0889899e55de1a164eef060	39005208	flag: strb w8,[x16,#0x14]  the scripts step this update
+step_word	e5f275b5d0889899e55de1a164eef060	39437368	ldrb w8,[x27,#0xdc]    (the original)
+step_b	e5f275b5d0889899e55de1a164eef060	0x1670128	back
+step_put	e5f275b5d0889899e55de1a164eef060	0x1670124	b:at_1670124	KIDS frame task: fps and the frame-rate block's ints = the cap, vsyncs per update marked; the block's float fps and the device frame rate follow the last update's measured vsyncs; the mud scripts step this update when a new 1/30 s tick began (state page target fps; 0 = the game's 30)
+step_label	e5f275b5d0889899e55de1a164eef060	at_16702d0
+step_word	e5f275b5d0889899e55de1a164eef060	bd4036f0	ldr s16,[x23,#0x34]    the frame-rate object's step
+step_adrp	e5f275b5d0889899e55de1a164eef060	x16	state	the frame step state page
+step_word	e5f275b5d0889899e55de1a164eef060	b9402a11	ldr w17,[x16,#0x28]    vsyncs per update (0 = off)
+step_word	e5f275b5d0889899e55de1a164eef060	34000551	cbz w17,off (+42)
+step_word	e5f275b5d0889899e55de1a164eef060	b9404ae8	ldr w8,[x23,#0x48]     the object's fps
+step_word	e5f275b5d0889899e55de1a164eef060	34000508	cbz w8,off (+40)
+step_word	e5f275b5d0889899e55de1a164eef060	cb150011	sub x17,x0,x21         ticks the update took
+step_word	e5f275b5d0889899e55de1a164eef060	9e630231	ucvtf d17,x17
+step_word	e5f275b5d0889899e55de1a164eef060	1e601a31	fdiv d17,d17,d0        seconds
+step_word	e5f275b5d0889899e55de1a164eef060	1e624231	fcvt s17,d17
+step_word	e5f275b5d0889899e55de1a164eef060	52800791	mov w17,#60
+step_word	e5f275b5d0889899e55de1a164eef060	1e230232	ucvtf s18,w17
+step_word	e5f275b5d0889899e55de1a164eef060	1e320a31	fmul s17,s17,s18       vsyncs it took
+step_word	e5f275b5d0889899e55de1a164eef060	1e201012	fmov s18,#2.0
+step_word	e5f275b5d0889899e55de1a164eef060	1e327a31	fminnm s17,s17,s18     at most 2
+step_word	e5f275b5d0889899e55de1a164eef060	bd000a11	str s17,[x16,#8]       for the next update's battle and events
+step_word	e5f275b5d0889899e55de1a164eef060	bd400e12	ldr s18,[x16,#0xc]     the fraction of a vsync carried
+step_word	e5f275b5d0889899e55de1a164eef060	1e312a52	fadd s18,s18,s17
+step_word	e5f275b5d0889899e55de1a164eef060	1e390251	fcvtzu w17,s18
+step_word	e5f275b5d0889899e55de1a164eef060	1e230220	ucvtf s0,w17
+step_word	e5f275b5d0889899e55de1a164eef060	1e203a52	fsub s18,s18,s0
+step_word	e5f275b5d0889899e55de1a164eef060	bd000e12	str s18,[x16,#0xc]
+step_word	e5f275b5d0889899e55de1a164eef060	f9401a08	ldr x8,[x16,#0x30]
+step_word	e5f275b5d0889899e55de1a164eef060	8b314108	add x8,x8,w17,uxtw
+step_word	e5f275b5d0889899e55de1a164eef060	f9001a08	str x8,[x16,#0x30]     vsyncs stepped
+step_word	e5f275b5d0889899e55de1a164eef060	bd401e12	ldr s18,[x16,#0x1c]    the fraction of a 1/30 s tick carried
+step_word	e5f275b5d0889899e55de1a164eef060	1e2c1000	fmov s0,#0.5
+step_word	e5f275b5d0889899e55de1a164eef060	1f004a32	fmadd s18,s17,s0,s18   + the update's vsyncs / 2
+step_word	e5f275b5d0889899e55de1a164eef060	1e390251	fcvtzu w17,s18
+step_word	e5f275b5d0889899e55de1a164eef060	1e230220	ucvtf s0,w17
+step_word	e5f275b5d0889899e55de1a164eef060	1e203a52	fsub s18,s18,s0
+step_word	e5f275b5d0889899e55de1a164eef060	bd001e12	str s18,[x16,#0x1c]
+step_word	e5f275b5d0889899e55de1a164eef060	b9401a08	ldr w8,[x16,#0x18]
+step_word	e5f275b5d0889899e55de1a164eef060	0b110108	add w8,w8,w17
+step_word	e5f275b5d0889899e55de1a164eef060	b9001a08	str w8,[x16,#0x18]     1/30 s ticks of game time (the mud interpreter's resumes, below)
+step_word	e5f275b5d0889899e55de1a164eef060	b9404ae8	ldr w8,[x23,#0x48]
+step_word	e5f275b5d0889899e55de1a164eef060	1e230112	ucvtf s18,w8
+step_word	e5f275b5d0889899e55de1a164eef060	1e320a31	fmul s17,s17,s18
+step_word	e5f275b5d0889899e55de1a164eef060	52800788	mov w8,#60
+step_word	e5f275b5d0889899e55de1a164eef060	1e230112	ucvtf s18,w8
+step_word	e5f275b5d0889899e55de1a164eef060	1e321a31	fdiv s17,s17,s18       its fps x vsyncs / 60
+step_word	e5f275b5d0889899e55de1a164eef060	bd4046e0	ldr s0,[x23,#0x44]
+step_word	e5f275b5d0889899e55de1a164eef060	1e310a10	fmul s16,s16,s17
+step_word	e5f275b5d0889899e55de1a164eef060	1e310800	fmul s0,s0,s17
+step_word	e5f275b5d0889899e55de1a164eef060	14000002	b out (+2)
+step_word	e5f275b5d0889899e55de1a164eef060	bd4046e0	off: ldr s0,[x23,#0x44]
+step_word	e5f275b5d0889899e55de1a164eef060	1e260208	out: fmov w8,s16
+step_word	e5f275b5d0889899e55de1a164eef060	b9001a68	str w8,[x19,#0x18]     the update's step
+step_b	e5f275b5d0889899e55de1a164eef060	0x16702dc	back
+step_put	e5f275b5d0889899e55de1a164eef060	0x16702d0	b:at_16702d0	KIDS frame task: the frame-rate object's steps × its fps × the vsyncs the update took (measured, at most 2) / 60 (state page target fps; 0 = as the game sets them)
+step_site	e5f275b5d0889899e55de1a164eef060	0x857d7c	4a050011
+step_label	e5f275b5d0889899e55de1a164eef060	at_857d7c
+step_adrp	e5f275b5d0889899e55de1a164eef060	x16	state	the frame step state page
+step_word	e5f275b5d0889899e55de1a164eef060	39405211	ldrb w17,[x16,#0x14]   the frame steps this update? (1 or 0)
+step_word	e5f275b5d0889899e55de1a164eef060	0b11014a	add w10,w10,w17        the next frame, as the original's add w10,w10,#1 on those updates
+step_b	e5f275b5d0889899e55de1a164eef060	0x857d80	back
+step_put	e5f275b5d0889899e55de1a164eef060	0x857d7c	b:at_857d7c	scene timeline frame advance: once a 1/30 s tick of game time (state +0x14; target 0 = every update)
+step_site	e5f275b5d0889899e55de1a164eef060	0x857da0	4a050051
+step_label	e5f275b5d0889899e55de1a164eef060	at_857da0
+step_adrp	e5f275b5d0889899e55de1a164eef060	x16	state	the frame step state page
+step_word	e5f275b5d0889899e55de1a164eef060	39405211	ldrb w17,[x16,#0x14]   the frame steps this update? (1 or 0)
+step_word	e5f275b5d0889899e55de1a164eef060	4b11014a	sub w10,w10,w17        the frames left, as the original's sub w10,w10,#1 on those updates
+step_b	e5f275b5d0889899e55de1a164eef060	0x857da4	back
+step_put	e5f275b5d0889899e55de1a164eef060	0x857da0	b:at_857da0	scene timeline frames left: counted once a 1/30 s tick of game time (state +0x14; target 0 = every update)
+step_site	e5f275b5d0889899e55de1a164eef060	0xf89f04	08090011
+step_label	e5f275b5d0889899e55de1a164eef060	at_f89f04
+step_adrp	e5f275b5d0889899e55de1a164eef060	x16	state	the frame step state page
+step_word	e5f275b5d0889899e55de1a164eef060	bd404210	ldr s16,[x16,#0x40]    the fraction of a frame carried
+step_word	e5f275b5d0889899e55de1a164eef060	52a84e11	mov w17,#0x42700000    60.0
+step_word	e5f275b5d0889899e55de1a164eef060	1e270231	fmov s17,w17
+step_word	e5f275b5d0889899e55de1a164eef060	1f114110	fmadd s16,s8,s17,s16   the update's 1/60 s frames and the carry
+step_word	e5f275b5d0889899e55de1a164eef060	1e390211	fcvtzu w17,s16         whole frames
+step_word	e5f275b5d0889899e55de1a164eef060	1e230231	ucvtf s17,w17
+step_word	e5f275b5d0889899e55de1a164eef060	1e313a10	fsub s16,s16,s17
+step_word	e5f275b5d0889899e55de1a164eef060	bd004210	str s16,[x16,#0x40]
+step_word	e5f275b5d0889899e55de1a164eef060	0b110108	add w8,w8,w17          the original's add w8,w8,#2 at 1/30 s
+step_b	e5f275b5d0889899e55de1a164eef060	0xf89f08	back
+step_put	e5f275b5d0889899e55de1a164eef060	0xf89f04	b:at_f89f04	interface frame counter: the update's 1/60 s frames, not 2 a call (state +0x40 the fraction)
 # How general each patch is and could be (dm/tools/docs_patches.py "Binding", listed in docs/agents/game-patches.md): what, its binding now, the loosest it could have (goal),
 # purpose, why; blocked or kept: why the gap stays open (cannot close yet, or left open on purpose); checked: what was checked on game files (else a judgement)
 binding	what=60 fps frame step: the KIDS frame task and frame-rate block	now=build	goal=game	purpose=frame rate	why=the game's own frame code; only the host's frame-step state page is shared. Fire Emblem: Three Houses and Taiko Risshiden V DX run on KTGL too, with other frame code	blocked=frame-step stubs have no function-matched form yet

@@ -3,6 +3,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <sched.h>
+#include <sys/mman.h>   // PEANUTS(upstream-candidate): guard-page test for short ControllerSupportArg in t_join
 static int hid_clock_gettime(clockid_t clock, struct timespec *ts);
 static int hid_usleep(useconds_t usec);
 #define clock_gettime hid_clock_gettime
@@ -37,16 +38,12 @@ void dm_gfx_shot_at(long frame, const char *path) { (void)frame; (void)path; }
 void hle_bind_system_event(void *g, int autoclear) { (void)g; (void)autoclear; }
 void hle_signal_system_event(void *g) { g_signalled = g; g_signals++; }
 int hle_signal_bound_system_event(void *g) { g_signalled = g; g_signals++; return 1; }
-void dm_gfx_texlist(int target) { (void)target; }
-void dm_gfx_texraw(uint64_t serial, const char *path) { (void)serial; (void)path; }
 void dm_ctl_peek(uint64_t a, int n) { (void)a; (void)n; }
 void crash_dump_now(const char *why) { (void)why; }
 void dm_ctl_memdump(uint64_t a, uint64_t n, const char *path) { (void)a; (void)n; (void)path; }
 void dm_ctl_cvar_i32(uint64_t off, int32_t v) { (void)off; (void)v; }
 void dm_fps_target_set(int t, const char *src) { (void)t; (void)src; }
 void dm_ctl_cvar_f32(uint64_t off, float v) { (void)off; (void)v; }
-void dm_gfx_texdump_next(const char *path) { (void)path; }
-void dm_gfx_passdump_next(long n) { (void)n; }
 static int applet_depth, applet_opens, applet_closes_at_depth0;   // hle_oe.c: the applet stand-ins open and close their applet around the answer
 void dm_applet_enter(const char *name) { (void)name; applet_depth++; applet_opens++; }
 void dm_applet_leave(void) { applet_closes_at_depth0 += --applet_depth == 0; }
@@ -311,6 +308,48 @@ static void t_join(void) {
     pad_join_key(&j, &odin, DM_BTN_B, 1);
     CHECK(j.done == -1, "B from player 1 cancels");
 
+    // Player 1 just used stays (pad_join_keep): the handheld's own controls in someone's hands, a friend's controller joins after it
+    b[1] = 4; ctrl_arg_parse(&a, b);   // 2 to 4, take over
+    pad_join_start(&j, &a, two, 0xf); pad_join_keep(&j, &odin);
+    CHECK(j.keep == &odin, "kept: the taken-over player 1");
+    pad_join_key(&j, &xbox, DM_BTN_L, 1);
+    CHECK(pad_join_key(&j, &xbox, DM_BTN_R, 1) == 1 && j.player[0] == &odin && j.player[1] == &xbox && !j.player[2] && !j.provisional,
+          "a friend's first L + R: player 2 at once, player 1 stays");
+    pad_join_key(&j, &pro, DM_BTN_L, 1);
+    CHECK(pad_join_key(&j, &pro, DM_BTN_R, 1) == 2 && pad_join_key(&j, &xbox, DM_BTN_A, 1) == -1 && j.done == 1 && pad_join_count(&j) == 3, "the next is player 3; A ends it");
+    const void *three[DM_PLAYERS] = {&odin, &xbox, &pro};
+    pad_join_start(&j, &a, three, 0xf); pad_join_keep(&j, &odin);
+    pad_join_key(&j, &pro, DM_BTN_R, 1);
+    CHECK(pad_join_key(&j, &pro, DM_BTN_L, 1) == 1 && j.player[0] == &odin && j.player[1] == &pro && !j.player[2], "the other taken-over ones are cleared: they press L + R again");
+    pad_join_start(&j, &a, two, 0xf); pad_join_keep(&j, &odin);
+    pad_join_key(&j, &odin, DM_BTN_L, 1);
+    CHECK(pad_join_key(&j, &odin, DM_BTN_R, 1) == 0 && j.player[0] == &odin && !j.player[1] && !j.provisional, "the kept player 1's own L + R: player 1, once");
+    pad_join_key(&j, &odin, DM_BTN_L, 0); pad_join_key(&j, &odin, DM_BTN_L, 1);
+    CHECK(pad_join_key(&j, &odin, DM_BTN_R, 1) == -1 && pad_join_count(&j) == 1, "and again: nothing, no second place");
+    pad_join_start(&j, &a, two, 0xf); pad_join_keep(&j, &xbox);
+    CHECK(!j.keep, "only player 1 is kept");
+    pad_join_start(&j, &a, two, 0xf); pad_join_keep(&j, &odin); pad_join_gone(&j, &odin);
+    CHECK(!j.keep && j.player[0] == &xbox, "the kept one goes: nothing is kept, player 2 moves up");
+    pad_join_key(&j, &pro, DM_BTN_L, 1); pad_join_key(&j, &pro, DM_BTN_R, 1);
+    CHECK(j.player[0] == &pro && !j.player[1], "then the first L + R starts again as on the console");
+    b[1] = 1; ctrl_arg_parse(&a, b);   // one player
+    pad_join_start(&j, &a, two, 0xf); pad_join_keep(&j, &odin);
+    pad_join_key(&j, &xbox, DM_BTN_L, 1); pad_join_key(&j, &xbox, DM_BTN_R, 1);
+    CHECK(j.player[0] == &xbox && !j.keep, "one player: nothing kept, the one that presses L + R plays");
+
+    // The on-screen controls by the screen's button (pad_join_first): player 1 when it is open or over the taken-over players
+    static char touch;
+    b[1] = 4; ctrl_arg_parse(&a, b);
+    pad_join_start(&j, &a, NULL, 0xf);
+    CHECK(pad_join_first_free(&j, &touch) && pad_join_first(&j, &touch) == 0 && j.player[0] == &touch, "player 1 open: the on-screen controls take it");
+    CHECK(!pad_join_first_free(&j, &touch) && pad_join_first(&j, &touch) == -1, "not twice");
+    pad_join_key(&j, &xbox, DM_BTN_L, 1);
+    CHECK(pad_join_key(&j, &xbox, DM_BTN_R, 1) == 1 && j.player[0] == &touch, "a friend's controller joins as player 2");
+    pad_join_start(&j, &a, two, 0xf); pad_join_keep(&j, &odin);
+    CHECK(pad_join_first(&j, &touch) == 0 && j.player[0] == &touch && !j.player[1] && !j.provisional && !j.keep, "over the taken-over players: they are cleared");
+    pad_join_key(&j, &odin, DM_BTN_L, 1); pad_join_key(&j, &odin, DM_BTN_R, 1);
+    CHECK(j.player[1] == &odin && !pad_join_first_free(&j, &pro), "the controller joins after it; player 1 is taken for good");
+
     b[2] = 0; b[1] = 4; b[0] = 1; ctrl_arg_parse(&a, b);   // no take over: everyone joins again
     pad_join_start(&j, &a, held, 0xff);
     CHECK(pad_join_count(&j) == 0, "no take over: nobody starts joined");
@@ -334,6 +373,21 @@ static void t_join(void) {
     b[5] = 1; ctrl_arg_parse(&a, b);   // single mode: one player
     pad_join_start(&j, &a, held, 0xff);
     CHECK(j.max == 1 && j.player[0] == &odin && !j.player[1], "single mode: one player");
+
+    // PEANUTS(upstream-candidate) begin: short ControllerSupportArg (color_on=0, text_on=0) before a guard page must not read past 0x28 bytes
+    long ps = sysconf(_SC_PAGESIZE);
+    uint8_t *gp = mmap(NULL, (size_t)ps * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    CHECK(gp != MAP_FAILED, "mmap guard page buffer");
+    if (gp != MAP_FAILED) {
+        CHECK(mprotect(gp + ps, (size_t)ps, PROT_NONE) == 0, "mprotect guard page");
+        uint8_t *short_b = gp + ps - 0x28;
+        memset(short_b, 0, 0x28);
+        short_b[0] = 1; short_b[1] = 2; short_b[2] = 1; short_b[3] = 1;
+        ctrl_arg_parse(&a, short_b);
+        CHECK(a.min == 1 && a.max == 2 && !a.color_on && !a.text_on, "short ControllerSupportArg with color_on=0, text_on=0 stays within 0x28 bytes");
+        munmap(gp, (size_t)ps * 2);
+    }
+    // PEANUTS(upstream-candidate) end
 }
 
 static dm_haptic_state vibration[DM_PLAYERS];

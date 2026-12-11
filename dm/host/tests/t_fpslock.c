@@ -109,6 +109,7 @@ static void check(int which) {
         sync = (int32_t *)object; sync[0] = sync[1] = which == 10 ? 1 : 2;
     }
     if (which == 17) setenv("DM_FPS_TARGET", "30", 1);
+    if (which == 15) { dm_mods_ready = 0; assert(dm_fps_lock_rates() == 0 && !dm_fps_lock_engine()); dm_mods_ready = 1; }   // asked before the loader relocated the modules (the launcher's panel): not latched
     if (which == 18) setenv("DM_FPS_TARGET", "0", 1);
     if (which == 20 || which == 21) { setenv("DM_FPS_TARGET", "0", 1); setenv("DM_FPS_DECOUPLE", "0", 1); setenv("DM_PRESENT_INTERVAL", "display", 1); setenv("DM_FPS_LIMIT", which == 20 ? "60" : "30", 1); g_gate_present = 0; }   // #207's start: Full game speed off, the host's tick, a pack without the gate   // PEANUTS: 20 and 21 only (22 is FC 27)
     if (which == 19) setenv("DM_FPS_TARGET", "15", 1);   // a saved cap the controller cannot hold (4 vsyncs, its maximum 3)
@@ -118,6 +119,7 @@ static void check(int which) {
     if (which & 1) assert(dm_fps_lock_engine() == engine);   // the graphics layer's present cap may ask before the first present (the acquire)
     dm_fps_lock_tick();
     assert(dm_fps_lock_engine() == engine);
+    assert(dm_fps_lock_unreal() == (which >= 8 && which <= 13 && which != 12));   // Unreal's variables found by name (8: the frame limit; 9 to 13: the present interval alone)
     if (which == 0) {
         assert(*unity == 60 && writes == 1);
         dm_fps_lock_tick(); assert(writes == 1);
@@ -288,6 +290,24 @@ static void thermal_check(void) {
     dm_fps_state = NULL;
 }
 
+static void limit_state_check(void) {
+    uint32_t selected = 0;
+    dm_fps_limit_state = &selected;
+    setenv("DM_FPS_LIMIT", "30", 1);
+    dm_fps_step_fold();
+    assert(selected == 30 && !dm_fps_limit_step() && nxhost_fps_limit_get() == 30);
+    nxhost_fps_limit_set(60);
+    assert(selected == 60 && !dm_fps_limit_step() && nxhost_fps_limit_get() == 60);
+    g_hot = 1;
+    assert(selected == 60 && nxhost_fps_limit_get() == 30);   // not a user-selected 30
+    g_hot = 0;
+    nxhost_fps_limit_set(30);
+    assert(selected == 30 && !dm_fps_limit_step() && nxhost_fps_limit_get() == 30);
+    nxhost_fps_limit_set(0);
+    assert(selected == 0 && !dm_fps_limit_step() && nxhost_fps_limit_get() == 0);
+    dm_fps_limit_state = NULL;
+}
+
 // A framework's fixed steps per frame (steps_tick): the cap is the steps a frame through its mode, the game's own mode comes back, the frame limit folds in, presentation follows the game
 static void steps_check(int which) {
     size_t len = 0x200000; uint8_t *base = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0); assert(base != MAP_FAILED);
@@ -345,6 +365,7 @@ int main(void) {
     sead_rate_check();
     { pid_t p = fork(); assert(p >= 0); if (!p) { thermal_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }   // PEANUTS: thermal_check
     { pid_t p = fork(); assert(p >= 0); if (!p) { step_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
+    { pid_t p = fork(); assert(p >= 0); if (!p) { limit_state_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     // Each process starts the production one-time initialization with a fresh build and target.
     for (int i = 0; i < 25; i++) {   // PEANUTS: 25 (case 22, FC 27 1.8d.f570; 23, a malformed fps_lock row; 24, FPSLocker rows first)
         pid_t p = fork(); assert(p >= 0);

@@ -1,4 +1,4 @@
-"""The frozen API of a profile's own code (dm/games/<title ID>/patches.py, peanuts/docs/ARCHITECTURE.md "Profile code"): it imports only nso_asm and struct,
+"""The frozen API of a profile's own code (dm/games/<title ID>/patches.py, peanuts-docs/project/ARCHITECTURE.md "Profile code"): it imports only nso_asm and struct,
 takes only names nso_asm defines, and reaches the rewriter only through the ctx helpers below. Profile code ships with the app (owner decision D1 a) and
 is to shrink; a new need goes into the rewriter as a helper, not into one game's file."""
 import ast

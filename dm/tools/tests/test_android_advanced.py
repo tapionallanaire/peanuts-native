@@ -1,5 +1,5 @@
-"""The launcher's Advanced pages (AdvancedTable.java with android/app/src/jvmtest's AdvancedTableJvmTest): docs/advanced_settings.tsv parsed by the app's own parser has one row
-for each switch of docs/env_switches.tsv, rows accept what their type says, the search and the developer toggle show the right rows, and the APK takes both tables from docs/ at
+"""The launcher's Advanced pages (AdvancedTable.java with android/app/src/jvmtest's AdvancedTableJvmTest): peanuts-docs/reference/advanced_settings.tsv parsed by the app's own parser has one row
+for each switch of peanuts-docs/reference/env_switches.tsv, rows accept what their type says, the search and the developer toggle show the right rows, and the APK takes both tables from docs/ at
 build time. The JVM part is skipped without a JDK."""
 import shutil
 import subprocess
@@ -29,7 +29,7 @@ class Table(unittest.TestCase):
     def test_table_on_the_jvm(self):
         with tempfile.TemporaryDirectory(prefix='advanced_') as t:
             subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', t, str(JAVA / 'AdvancedTable.java'), str(TEST)], check=True, capture_output=True, text=True)
-            r = subprocess.run(['java', '-cp', t, 'dev.nxnative.android.AdvancedTableJvmTest', str(REPO / 'docs/advanced_settings.tsv'), str(REPO / 'docs/env_switches.tsv')],
+            r = subprocess.run(['java', '-cp', t, 'dev.nxnative.android.AdvancedTableJvmTest', str(REPO / 'peanuts-docs/reference/advanced_settings.tsv'), str(REPO / 'peanuts-docs/reference/env_switches.tsv')],
                                capture_output=True, text=True)
             self.assertEqual(r.stdout.strip(), 'ok', r.stdout + r.stderr)
 

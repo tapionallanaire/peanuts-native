@@ -33,9 +33,6 @@ app_pool	0xCD500000
 sys_resource	0x0
 
 # ---- Graphics ----
-# NVIDIA's occlusion culling in the game's D3D9 layer puts meshes under SetRenderEnableConditional on report pairs no report of the submission writes: evaluated at
-# replay they read 0 / 0 and the vault's furniture vanished (README.md). Drawn unconditionally, as before render_cond became the default; who writes the pairs is open
-render_cond	off
 
 # ---- Shader split ----
 shader_groups	/game.zip/=game

@@ -198,7 +198,7 @@ class Phone(unittest.TestCase):
         g = (REPO / 'android/app/build.gradle').read_text(encoding='utf-8')
         self.assertIn("need += ['lib/libunoodle.so']", g)
         self.assertIn("'libunoodle.so' }", g); self.assertIn('unoodleCheck   //', g)
-        order = "['kraken.cpp', 'stdafx.h', 'unoodle.cpp', 'ooz-port.patch', 'ooz-guards.patch', 'ooz-arm64.patch', 'ooz_neon.h', 'build.sh']"
+        order = "['kraken.cpp', 'stdafx.h', 'unoodle.cpp', 'ooz-port.patch', 'ooz-guards.patch', 'ooz-multiarrays.patch', 'ooz-arm64.patch', 'ooz_neon.h', 'build.sh']"
         self.assertIn(order, g)
         sh = (REPO / 'dm/third_party/ooz/build.sh').read_text(encoding='utf-8')
         self.assertIn('SOURCES="' + ' '.join(eval(order)) + '"', sh, 'build.gradle hashes the sources in build.sh\'s order')

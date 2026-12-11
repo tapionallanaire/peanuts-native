@@ -13,13 +13,13 @@ static const char *g_stub_name[MAX_STUB];
 static uint8_t g_stub_seen[MAX_STUB];
 extern uint64_t unimpl_stubs[MAX_STUB];   // 8 bytes per stub
 
-static uint8_t g_stub_eos[MAX_STUB];       // an EOS_* stub that the offline EOS stand-in answers (DM_EOS_STANDIN=1, hle_eos.c); 0 for every stub without the switch
+static uint8_t g_stub_eos[MAX_STUB];       // an EOS_* stub, which the offline EOS stand-in answers when it is on (hle_eos.c: for a game whose modules include the EOS SDK)
 // The stand-in is hle_eos.c's; units linked without it (host unit tests) take these, with the stand-in off
 __attribute__((weak)) int eos_standin_on(void) { return 0; }
 __attribute__((weak)) uint64_t eos_standin_call(const char *name, const uint64_t *regs, int first) { (void)name; (void)regs; (void)first; return 0; }
 
 uint64_t unimpl_c(unsigned idx, uint64_t *regs) {
-    if (g_stub_eos[idx]) { int first = !g_stub_seen[idx]; g_stub_seen[idx] = 1; return eos_standin_call(g_stub_name[idx], regs, first); }
+    if (g_stub_eos[idx] && eos_standin_on()) { int first = !g_stub_seen[idx]; g_stub_seen[idx] = 1; return eos_standin_call(g_stub_name[idx], regs, first); }
     if (!g_stub_seen[idx]) {   // once per stub (a counter in the byte wrapped every 256 calls: Ace Attorney Investigations Collection calls nnProfilerRecordHeartbeat every frame)
         g_stub_seen[idx] = 1;
         LOG("UNIMPL %s (x0=%#llx x1=%#llx x2=%#llx)", g_stub_name[idx], regs[0], regs[1], regs[2]);
@@ -73,8 +73,11 @@ uint64_t resolve_import(module_t *m, const char *name) {
             if (!strcmp(g_stub_name[stub_idx[j] - 1], name)) return (uint64_t)hlecount_wrap("STUB", name, (void *)&unimpl_stubs[stub_idx[j] - 1]);
     if (g_nstub >= MAX_STUB) die("stub overflow");
     unsigned k = g_nstub++;
-    g_stub_name[k] = name;
-    g_stub_eos[k] = !strncmp(name, "EOS_", 4) && eos_standin_on();
+    // An import's name is in its module's string table, mapped for the whole run. An nn::ro lookup's (nro_import_stub, no module) is the game's own buffer, which it may reuse for the
+    // next name: the stub keeps a copy, so its hash and the EOS stand-in never read another name through it
+    g_stub_name[k] = m ? name : strdup(name);
+    if (!g_stub_name[k]) die("stub name: out of memory");
+    g_stub_eos[k] = !strncmp(name, "EOS_", 4);   // whether the stand-in answers is asked at the call: the modules that decide it are mapped after main's imports bind
     if (!stub_idx || (unsigned)g_nstub * 2 > stub_mask + 1) {   // the first stub, or past half full: (re)build at twice the size
         unsigned cap = stub_idx ? (stub_mask + 1) * 2 : 512;
         free(stub_idx); stub_idx = calloc(cap, sizeof *stub_idx); stub_mask = cap - 1;
@@ -111,6 +114,7 @@ int gate_obs_present(int id) { return id > 0 && id < OBS_MAX && g_obs_have[id]; 
 int gate_obs_attached(int id) { return id > 0 && id < OBS_MAX && g_obs_fn[id]; }   // a callback serves it (hle_mod.c opens a mod library for a gate none serves)
 uint64_t dm_guest_x18(void) { return (uint64_t)(uintptr_t)dm_slot_get(18); }   // the guest's x18 at a gate, for a mod library (dm_mod.h)
 int gate_obs_max(void) { return OBS_MAX; }   // for hle_mod.c, which has no dm.h
+const char *dm_main_build_id(void) { return dm_main_build(); }   // dm.h's inline, for a mod library (dm_mod.h main_build)
 uint8_t *dm_module_base(const char *name, uint64_t *size) {   // a loaded module's base and size, for a mod library (dm_mod.h)
     for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, name)) { if (size) *size = g_mod[i].size; return g_mod[i].base; }
     if (size) *size = 0;

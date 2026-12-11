@@ -90,7 +90,8 @@ static inline int fpw_parse(const char *spec, const char *build,
                            "elapsed_fps_f32", "flag_cap_u32_gt", "step_ticks_u32", // PEANUTS: integer fixed step
                            "target_offset_f32", "frame_offset_ms_f32", // PEANUTS: (fps + a) * b and b * 1000 / (fps + a)
                            "vsync_index_u32", // PEANUTS: 60 / fps - 1, a vsync count's index (Kirby Star Allies: 0 for 60, 1 for 30, 3 for 15)
-                           "vsync_floor_u32"}; // PEANUTS: Use a 60 Hz integer engine interval of at least one.
+                           "vsync_floor_u32", // PEANUTS: Use a 60 Hz integer engine interval of at least one.
+                           "zero_u8"}; // PEANUTS: one byte cleared, at any alignment (fpw_apply_bytes): INAZUMA ELEVEN: Victory Road's FPS lock flag
     for (unsigned i = 0; i < sizeof kinds / sizeof *kinds; i++)
       if (!strcmp(f[1], kinds[i]))
         r.kind = i + 1;
@@ -105,7 +106,7 @@ static inline int fpw_parse(const char *spec, const char *build,
     if (slash)
       *slash = 0;
     if (!fpw_hex(path, &r.offset) || (!r.aux && !r.offset) ||
-        (r.offset & (r.direct ? 3 : 7)))
+        (r.offset & (r.direct ? (r.kind == 22 ? 0 : 3) : 7)))   // PEANUTS: a zero_u8 field at any byte
       return -1;
     if (r.direct && slash)
       return -1;
@@ -138,7 +139,7 @@ static inline int fpw_parse(const char *spec, const char *build,
         return -1;
       r.ticks = (uint32_t)ticks;
       r.ticks_max = (uint32_t)ceiling;
-    } else if ((r.kind >= 6 && r.kind <= 10) || (r.kind >= 13 && r.kind != 20 && r.kind != 21)) { // PEANUTS: Integer vsync rows take no factors
+    } else if ((r.kind >= 6 && r.kind <= 10) || (r.kind >= 13 && r.kind != 20 && r.kind != 21 && r.kind != 22)) { // PEANUTS: Integer vsync rows take no factors
       if (!fpw_factors(f[4], &r.a, &r.b) ||
           (r.kind != 10 && r.kind != 14 && r.kind != 16 && r.a == 0))
         return -1;
@@ -269,7 +270,7 @@ static inline unsigned fpw_apply_context_storage(const struct fpw_rows *rows,
   unsigned applied = 0;
   for (unsigned i = 0; i < rows->n; i++) {
     const struct fpw_row *r = &rows->row[i];
-    if (r->kind == 10 || r->kind == 16)
+    if (r->kind == 10 || r->kind == 16 || r->kind == 22)   // PEANUTS: zero_u8: fpw_apply_bytes
       continue;
     uint64_t ptr = fpw_address(r, base, aux, read);
     if (r->kind == 13) {
@@ -348,6 +349,27 @@ static inline unsigned fpw_apply_context_storage(const struct fpw_rows *rows,
         write(ptr + c * 4, value);
         applied++;
       }
+  }
+  return applied;
+}
+// PEANUTS: the zero_u8 rows, a byte each cleared through write8 (an atomic byte store: the neighbouring bytes are the game's), at any address; the
+// other kinds are fpw_apply_context_storage's. Returns how many bytes were written
+typedef void (*fpw_write8_fn)(uint64_t, uint8_t);
+static inline unsigned fpw_apply_bytes(const struct fpw_rows *rows, uint64_t base, uint64_t aux, int fps, fpw_read_fn read, fpw_write8_fn write8) {
+  if (!write8 || !fpw_rate_ok(rows, fps))
+    return 0;
+  unsigned applied = 0;
+  for (unsigned i = 0; i < rows->n; i++) {
+    const struct fpw_row *r = &rows->row[i];
+    if (r->kind != 22)
+      continue;
+    uint64_t ptr = fpw_address(r, base, aux, read);
+    if (!ptr || ptr > UINT64_MAX - r->copies)
+      continue;
+    for (unsigned c = 0; c < r->copies; c++) {
+      uint8_t cur;
+      if (read(ptr + c, &cur, 1) && cur) { write8(ptr + c, 0); applied++; }
+    }
   }
   return applied;
 }
