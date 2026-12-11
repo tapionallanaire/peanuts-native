@@ -487,6 +487,14 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Check:** `make -C dm/host/tests android-spanix` replays random runs of the list's changes and compares every lookup both ways (answers, bytes, caps; the overlay's answer against a byte map of the newest write over each byte), then sparse indexes asked for all of memory, then the covered ranges against a byte map.
 <!-- PEANUTS end -->
 
+### CPU-written textures looked up by scanning every registered one on each flush
+
+- **Symptom:** in a CPU profile, the game's job threads spend most of their samples in `ft_flush` (under `nvnMemoryPoolFlushMappedRange`) or waiting on `g_ft_mu`.
+- **Cause:** a flush of a mapped range marks the registered textures it covers (`hle_nvn.c`, the texture follow rule and `tex_flush_upload`), and `ft_flush` tested every registered texture under `g_ft_mu` on each flush. A game with thousands of textures that flushes from several threads serialized them on that scan.
+- **Fix:** an address index over the registered textures (`g_ftix`, `vka_spanix.h`: 64 KiB cells, textures over 16 MiB in a list every lookup returns), kept in step by `ft_add` and `ft_remove` (the swap-remove of `ft_del`, `nvn_ft_written`, `nvn_ft_poll` and `ft_flush`); a flush tests only the candidates, highest position first. The same textures are marked and dropped. Every game that registers textures.
+- **Found on:** [DOOM Eternal](../../dm/games/0100B1A00D8CE000/README.md), about 13,000 registered textures, on an Adreno 840 phone, in a build with the same scan. No frame has been measured with this change yet.
+- **Check:** `make -C dm/host/tests nvn-ftix` runs random adds, deletes, removals and flushes on two copies of the list and compares the linear flush with the indexed one.
+
 ### Main guest thread keeps inherited default QoS
 
 - **Symptom:** gameplay has low CPU clocks, large render submission wall time compared with thread CPU time, and default QoS (`0x15`) on the main guest thread while workers report user-interactive (`0x21`).
