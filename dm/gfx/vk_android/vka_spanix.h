@@ -125,7 +125,7 @@ static inline int vksx_prev(const uint64_t *bits, int i) {   // the last marked 
     return -1;
 }
 
-// The bytes a walk newest first has covered so far: sorted, disjoint, merged ranges
+// The bytes a walk newest first has covered so far: sorted, disjoint, merged ranges (touching ones too)
 typedef struct { uint64_t (*r)[2]; uint32_t n, cap; } vksx_cover;
 static inline int vksx_cover_add(vksx_cover *c, uint64_t lo, uint64_t hi) {   // 0 when out of memory (c unchanged)
     uint32_t s = 0, e;
@@ -143,5 +143,13 @@ static inline int vksx_cover_add(vksx_cover *c, uint64_t lo, uint64_t hi) {   //
 static inline int vksx_covers(const vksx_cover *c, uint64_t lo, uint64_t hi) {   // 1: [lo, hi) lies in one of the ranges
     for (uint32_t i = 0; i < c->n && c->r[i][0] <= lo; i++) if (c->r[i][1] >= hi) return 1;
     return 0;
+}
+// The next piece of [*lo, hi) none of the ranges covers: 1 with it in [*lo, *q), 0 when none is left. Walk with for (p = lo; vksx_uncovered(c, &p, hi, &q); p = q)
+static inline int vksx_uncovered(const vksx_cover *c, uint64_t *lo, uint64_t hi, uint64_t *q) {
+    uint32_t i = 0;
+    for (; i < c->n && c->r[i][0] <= *lo; i++) if (c->r[i][1] > *lo) *lo = c->r[i][1];
+    if (*lo >= hi) return 0;
+    *q = i < c->n && c->r[i][0] < hi ? c->r[i][0] : hi;
+    return 1;
 }
 #endif

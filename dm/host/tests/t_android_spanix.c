@@ -1,7 +1,8 @@
 // PEANUTS: the address index over the pending GPU writes (dm/gfx/vk_android/vka_spanix.h; vka_tex.c g_gw): random runs of the list's changes as vka_tex.c makes them
 // (appends, the coalescing of an opaque write or an inline update into the newest place, commits, parts, the compaction of done writes), with every lookup made both
-// ways after each change: the linear scans vka_tex.c made before and the walks over the index's candidates it makes now. The overlay's answer, its bytes, the upload's
-// content and cap, vka_tex_gw_since and vka_tex_gw_tbuf_pending must be the same; then sparse indexes asked for ranges wider than their cells, and the covered ranges
+// ways after each change: the linear scans vka_tex.c made before and the walks over the index's candidates it makes now. The overlay's bytes, the upload's
+// content and cap, vka_tex_gw_since and vka_tex_gw_tbuf_pending must be the same, and the overlay (newest first) refuses only where a byte map says an opaque
+// write or a hazardous copy still shows; then sparse indexes asked for ranges wider than their cells, and the covered ranges
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -23,11 +24,11 @@ static uint8_t mem[MEM];   // guest memory: what a copy reads at its source
 static gw_t *g_gw; static int g_ngw, g_gwcap; static uint64_t g_gwseq = 1, done;
 
 // The indexes as vka_tex.c keeps them
-enum { GWIX_ALL, GWIX_HAZ, GWIX_TB, GWIX_N };
-static vksx g_gwix[GWIX_N] = {{.shift = 12, .max_cells = 64}, {.shift = 12, .max_cells = 64}, {.shift = 12, .max_cells = 64}};
+enum { GWIX_ALL, GWIX_TB, GWIX_N };
+static vksx g_gwix[GWIX_N] = {{.shift = 12, .max_cells = 64}, {.shift = 12, .max_cells = 64}};
 static uint64_t *g_gwbits[2];
 static vksx_cover g_gwcov;
-static int gwix_in(const gw_t *w, int k) { return k == GWIX_ALL || (k == GWIX_HAZ ? w->kind == GW_OPAQUE || w->kind == GW_COPY : w->kind == GW_OPAQUE && w->value); }
+static int gwix_in(const gw_t *w, int k) { return k == GWIX_ALL || (w->kind == GW_OPAQUE && w->value); }
 static void gwix_unindex_from(int from) { for (int j = from; j < g_ngw; j++) for (int k = 0; k < GWIX_N; k++) if (gwix_in(&g_gw[j], k)) vksx_remove(&g_gwix[k], (uint32_t)j, g_gw[j].lo, g_gw[j].hi); }
 static void gwix_index_from(int from) { for (int j = from; j < g_ngw; j++) for (int k = 0; k < GWIX_N; k++) if (gwix_in(&g_gw[j], k)) vksx_insert(&g_gwix[k], (uint32_t)j, g_gw[j].lo, g_gw[j].hi); }
 static const uint64_t *gwix_query(int k, int depth, uint64_t a, uint64_t b) { vksx_query(&g_gwix[k], a, b, (uint32_t)g_ngw, g_gwbits[depth]); return g_gwbits[depth]; }
@@ -90,6 +91,38 @@ static int overlay_old(uint64_t a, uint64_t n, uint8_t *c) {
     }
     return ok;
 }
+// Every pending write over [a, a + n) applied oldest first, opaque ones skipped and nothing refused: the bytes, wherever the newest write over each is not opaque
+static void overlay_all(uint64_t a, uint64_t n, uint8_t *c) {
+    uint64_t b = a + n;
+    for (int i = 0; i < g_ngw; i++) {
+        const gw_t *w = &g_gw[i];
+        if ((w->fence && w->fence <= done) || w->hi <= a || w->lo >= b) continue;
+        uint64_t lo = w->lo > a ? w->lo : a, hi = w->hi < b ? w->hi : b;
+        if (w->kind == GW_COPY) memcpy(c + (lo - a), mem + w->src + (lo - w->lo), hi - lo);
+        else if (w->kind == GW_FILL) { for (uint64_t k = lo; k < hi; k++) { uint32_t v = w->value; c[k - a] = ((const uint8_t *)&v)[(k - w->lo) & 3]; } }
+        else if (w->kind == GW_UPDATE) memcpy(c + (lo - a), w->data + (lo - w->lo), hi - lo);
+    }
+}
+// The answer from a byte map: refused when the newest pending write over some byte is opaque, or a copy whose source a pending write changes
+static int overlay_ref(uint64_t a, uint64_t n) {
+    static int last[4096]; uint64_t b = a + n;
+    for (uint64_t k = 0; k < n; k++) last[k] = -1;
+    for (int i = 0; i < g_ngw; i++) {
+        const gw_t *w = &g_gw[i];
+        if ((w->fence && w->fence <= done) || w->hi <= a || w->lo >= b) continue;
+        for (uint64_t k = (w->lo > a ? w->lo : a); k < (w->hi < b ? w->hi : b); k++) last[k - a] = i;
+    }
+    for (uint64_t k = 0; k < n; k++) {
+        int i = last[k]; if (i < 0) continue;
+        const gw_t *w = &g_gw[i];
+        if (w->kind == GW_OPAQUE) return 0;
+        if (w->kind != GW_COPY) continue;
+        uint64_t lo = w->lo > a ? w->lo : a, hi = w->hi < b ? w->hi : b;
+        for (int j = 0; j < i; j++) { const gw_t *x = &g_gw[j]; if ((!x->fence || x->fence > done) && x->lo < w->src + (hi - w->lo) && x->hi > w->src + (lo - w->lo)) return 0; }
+        if (src_over_old(i, w->src + (lo - w->lo), hi - lo)) return 0;
+    }
+    return 1;
+}
 static uint8_t *content_old(uint64_t a, uint64_t n, uint64_t *seen) {
     uint64_t b = a + n, cap = g_gwseq - 1; uint8_t *c = NULL;
     for (int i = 0; i < g_ngw; i++) {
@@ -130,41 +163,32 @@ static int gw_src_overwritten(int i, uint64_t s, uint64_t n) {
     }
     return 0;
 }
+static void gw_put(const gw_t *w, uint8_t *c, uint64_t a, uint64_t lo, uint64_t hi) {
+    if (w->kind == GW_COPY) memcpy(c + (lo - a), mem + w->src + (lo - w->lo), hi - lo);
+    else if (w->kind == GW_FILL) { for (uint64_t k = lo; k < hi; k++) { uint32_t v = w->value; c[k - a] = ((const uint8_t *)&v)[(k - w->lo) & 3]; } }
+    else if (w->kind == GW_UPDATE) memcpy(c + (lo - a), w->data + (lo - w->lo), hi - lo);
+}
 static int overlay_new(uint64_t a, uint64_t n, uint8_t *c) {
     uint64_t b = a + n; int ok = 1;
-    const uint64_t *haz = gwix_query(GWIX_HAZ, 0, a, b);
-    for (int i = vksx_next(haz, g_ngw, 0); i >= 0 && ok; i = vksx_next(haz, g_ngw, i + 1)) {
+    const uint64_t *cand = gwix_query(GWIX_ALL, 0, a, b);
+    g_gwcov.n = 0;
+    for (int i = vksx_prev(cand, g_ngw - 1); i >= 0; i = vksx_prev(cand, i - 1)) {
         const gw_t *w = &g_gw[i];
-        if (w->fence && w->fence <= done) continue;
-        if (w->hi <= a || w->lo >= b) continue;
-        if (w->kind == GW_OPAQUE) { ok = 0; break; }
-        if (w->kind != GW_COPY) continue;
+        if ((w->fence && w->fence <= done) || w->hi <= a || w->lo >= b) continue;
         uint64_t lo = w->lo > a ? w->lo : a, hi = w->hi < b ? w->hi : b;
-        const uint64_t *before = gwix_query(GWIX_ALL, 1, w->src + (lo - w->lo), w->src + (hi - w->lo));
-        for (int j = vksx_next(before, i, 0); j >= 0; j = vksx_next(before, i, j + 1)) {
-            const gw_t *x = &g_gw[j];
-            if ((!x->fence || x->fence > done) && x->lo < w->src + (hi - w->lo) && x->hi > w->src + (lo - w->lo)) { ok = 0; break; }
+        if (vksx_covers(&g_gwcov, lo, hi)) continue;
+        if (w->kind == GW_OPAQUE) { ok = 0; break; }
+        if (w->kind == GW_COPY) {
+            const uint64_t *before = gwix_query(GWIX_ALL, 1, w->src + (lo - w->lo), w->src + (hi - w->lo));
+            for (int j = vksx_next(before, i, 0); j >= 0; j = vksx_next(before, i, j + 1)) {
+                const gw_t *x = &g_gw[j];
+                if ((!x->fence || x->fence > done) && x->lo < w->src + (hi - w->lo) && x->hi > w->src + (lo - w->lo)) { ok = 0; break; }
+            }
+            if (!ok || gw_src_overwritten(i, w->src + (lo - w->lo), hi - lo)) { ok = 0; break; }
         }
-        if (!ok || gw_src_overwritten(i, w->src + (lo - w->lo), hi - lo)) { ok = 0; break; }
-    }
-    if (ok && c) {
-        const uint64_t *cand = gwix_query(GWIX_ALL, 0, a, b);
-        int from = 0; g_gwcov.n = 0;
-        for (int i = vksx_prev(cand, g_ngw - 1); i >= 0; i = vksx_prev(cand, i - 1)) {
-            const gw_t *w = &g_gw[i];
-            if ((w->fence && w->fence <= done) || w->hi <= a || w->lo >= b) continue;
-            if (!vksx_cover_add(&g_gwcov, w->lo > a ? w->lo : a, w->hi < b ? w->hi : b)) break;
-            if (vksx_covers(&g_gwcov, a, b)) { from = i; break; }
-        }
-        for (int i = vksx_next(cand, g_ngw, from); i >= 0; i = vksx_next(cand, g_ngw, i + 1)) {
-            const gw_t *w = &g_gw[i];
-            if (w->fence && w->fence <= done) continue;
-            if (w->hi <= a || w->lo >= b) continue;
-            uint64_t lo = w->lo > a ? w->lo : a, hi = w->hi < b ? w->hi : b;
-            if (w->kind == GW_COPY) memcpy(c + (lo - a), mem + w->src + (lo - w->lo), hi - lo);
-            else if (w->kind == GW_FILL) { for (uint64_t k = lo; k < hi; k++) { uint32_t v = w->value; c[k - a] = ((const uint8_t *)&v)[(k - w->lo) & 3]; } }
-            else if (w->kind == GW_UPDATE) memcpy(c + (lo - a), w->data + (lo - w->lo), hi - lo);
-        }
+        if (c) for (uint64_t p = lo, q; vksx_uncovered(&g_gwcov, &p, hi, &q); p = q) gw_put(w, c, a, p, q);
+        if (!vksx_cover_add(&g_gwcov, lo, hi)) { ok = 0; break; }
+        if (vksx_covers(&g_gwcov, a, b)) break;
     }
     return ok;
 }
@@ -212,7 +236,7 @@ static void span(uint64_t *lo, uint64_t *hi, int hot) {
 
 static void gw_runs(void) {
     for (int i = 0; i < MEM; i++) mem[i] = (uint8_t)(i * 31 + 7);
-    long checks = 0, refused = 0, covered_early = 0;
+    long checks = 0, refused = 0, covered_early = 0, accepted_now = 0;
     for (int round = 0; round < 24; round++) {
         uint64_t fence = 0; done = 0;
         for (int step = 0; step < 700; step++) {
@@ -244,11 +268,15 @@ static void gw_runs(void) {
                 for (int i = 0; i < g_ngw; i++) if (g_gw[i].lo < b && a < g_gw[i].hi) CHECK(bits[i >> 6] >> (i & 63) & 1, "index lost entry %d", i);
                 for (int i = vksx_next(bits, g_ngw, 0), p = -1; i >= 0; p = i, i = vksx_next(bits, g_ngw, i + 1)) CHECK(i > p && i < g_ngw, "walk order");
                 uint8_t *o1 = malloc(n), *o2 = malloc(n); memset(o1, 0xAA, n); memset(o2, 0xAA, n);
+                // newest first: refused no more often than the oldest-first scan (only where an opaque write or a hazardous copy still shows), with the same bytes
                 int r1 = overlay_old(a, n, o1), r2 = overlay_new(a, n, o2);
-                CHECK(r1 == r2, "overlay answer %d vs %d", r1, r2);
+                CHECK(!r1 || r2, "overlay refused a read the scan knew");
+                if (n <= 4096) CHECK(r2 == overlay_ref(a, n), "overlay answer %d, byte map %d", r2, !r2);
                 if (r1 && r2) CHECK(!memcmp(o1, o2, n), "overlay bytes differ at %#llx+%#llx", (unsigned long long)a, (unsigned long long)n);
-                CHECK(overlay_old(a, n, NULL) == overlay_new(a, n, NULL), "overlay answer without bytes");
-                refused += !r1; covered_early += r2 && g_gwcov.n == 1 && vksx_covers(&g_gwcov, a, b);
+                if (r2) { memset(o1, 0xAA, n); overlay_all(a, n, o1); CHECK(!memcmp(o1, o2, n), "overlay bytes differ from every write applied at %#llx+%#llx", (unsigned long long)a, (unsigned long long)n); }
+                covered_early += r2 && g_gwcov.n == 1 && vksx_covers(&g_gwcov, a, b);
+                CHECK(overlay_new(a, n, NULL) == r2, "overlay answer without bytes");
+                refused += !r2; accepted_now += r2 && !r1;
                 free(o1); free(o2);
                 uint64_t s1, s2; uint8_t *c1 = content_old(a, n, &s1), *c2 = content_new(a, n, &s2);
                 CHECK(s1 == s2 && !c1 == !c2 && (!c1 || !memcmp(c1, c2, n)), "upload content differs");
@@ -263,8 +291,8 @@ static void gw_runs(void) {
         for (int i = 0; i < g_ngw; i++) free(g_gw[i].data);
         g_ngw = 0; for (int x = 0; x < GWIX_N; x++) vksx_clear(&g_gwix[x]);
     }
-    CHECK(checks > 60000 && refused > 1000 && covered_early > 1000, "too few cases: %ld checks, %ld refused, %ld covered early", checks, refused, covered_early);
-    printf("t_android_spanix: %ld lookups both ways (%ld refused, %ld overlays stopped once covered)\n", checks, refused, covered_early);
+    CHECK(checks > 60000 && refused > 1000 && covered_early > 1000 && accepted_now > 100, "too few cases: %ld checks, %ld refused, %ld covered early, %ld known only newest first", checks, refused, covered_early, accepted_now);
+    printf("t_android_spanix: %ld lookups both ways (%ld refused, %ld overlays stopped once covered, %ld known only newest first)\n", checks, refused, covered_early, accepted_now);
     for (int x = 0; x < GWIX_N; x++) vksx_free(&g_gwix[x]);
     free(g_gw); free(g_gwbits[0]); free(g_gwbits[1]); free(g_gwcov.r);
 }
@@ -300,6 +328,9 @@ static void cover(void) {
             for (int x = 0; x < S; x++) { int in = 0; for (uint32_t i = 0; i < c.n; i++) in |= (uint64_t)x >= c.r[i][0] && (uint64_t)x < c.r[i][1]; CHECK(in == m[x], "byte %d", x); }
             uint64_t a = below(S), b = a + 1 + below(S - a); int all = 1; for (uint64_t x = a; x < b; x++) all &= m[x];
             CHECK(vksx_covers(&c, a, b) == all, "covers [%llu, %llu)", (unsigned long long)a, (unsigned long long)b);
+            uint8_t seen[S] = {0}; int pieces = 0;
+            for (uint64_t p = a, q; vksx_uncovered(&c, &p, b, &q); p = q) { CHECK(a <= p && p < q && q <= b && pieces++ < S, "piece [%llu, %llu)", (unsigned long long)p, (unsigned long long)q); if (pieces > S) break; memset(seen + p, 1, q - p); }
+            for (uint64_t x = a; x < b; x++) CHECK(seen[x] == !m[x], "uncovered byte %llu", (unsigned long long)x);
         }
         free(c.r);
     }

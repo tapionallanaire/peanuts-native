@@ -1057,12 +1057,12 @@ static int gwf_may_hit(const gw_filt *f, uint64_t addr, uint64_t n) {
 // PEANUTS end
 // PEANUTS begin: address indexes over g_gw (vka_spanix.h, 4 KiB cells, spans over 256 KiB in the wide list), kept in step with it under g_tmu, so a lookup visits the
 // writes near its range instead of every pending one (a game that rewrites its constants with inline updates keeps thousands pending a frame, and each uniform buffer
-// read walked them all): every entry (GWIX_ALL); the ones that make an overlay refuse, opaque writes and copies (GWIX_HAZ); a storage texel buffer's stores (GWIX_TB)
-enum { GWIX_ALL, GWIX_HAZ, GWIX_TB, GWIX_N };
-static vksx g_gwix[GWIX_N] = {{.shift = 12, .max_cells = 64}, {.shift = 12, .max_cells = 64}, {.shift = 12, .max_cells = 64}};
+// read walked them all): every entry (GWIX_ALL); a storage texel buffer's stores (GWIX_TB)
+enum { GWIX_ALL, GWIX_TB, GWIX_N };
+static vksx g_gwix[GWIX_N] = {{.shift = 12, .max_cells = 64}, {.shift = 12, .max_cells = 64}};
 static uint64_t *g_gwbits[2];   // the candidates of a lookup, and of one made inside its walk (sized with g_gw: gw_grow)
 static vksx_cover g_gwcov;   // (vka_tex_gw_overlay)
-static int gwix_in(const gw_t *w, int k) { return k == GWIX_ALL || (k == GWIX_HAZ ? w->kind == GW_OPAQUE || w->kind == GW_COPY : w->kind == GW_OPAQUE && w->value); }
+static int gwix_in(const gw_t *w, int k) { return k == GWIX_ALL || (w->kind == GW_OPAQUE && w->value); }
 static void gwix_unindex_from(int from) {   // before the entries from `from` on move or change
     for (int j = from; j < g_ngw; j++) for (int k = 0; k < GWIX_N; k++) if (gwix_in(&g_gw[j], k)) vksx_remove(&g_gwix[k], (uint32_t)j, g_gw[j].lo, g_gw[j].hi);
 }
@@ -1365,58 +1365,49 @@ static uint8_t *gw_content(const uint8_t *mem, uint64_t n, uint64_t *seen) {
     return c;
 }
 // PEANUTS begin: apply pending gw_t writes over guest bytes already read into out (or validate readability when out is NULL), with a lock-free fast path when g_ngw == 0 or chunk filter misses.
-// Through the indexes (gwix), in two passes that give the answer and the bytes of one walk over every write oldest first: whether the range is known (no pending opaque
-// write over it, no copy over it whose source a pending write changes) from the opaque writes and copies alone; then the bytes, from the newest write whose range
-// with the newer ones' covers [addr, addr + n) on, oldest first: what the older ones wrote there is all overwritten. A game that rewrites one uniform buffer with
-// inline updates draw after draw keeps thousands over its range, and each read of it applied them all
+// Through the index (gwix), newest first: a byte takes the newest pending write over it, so a write skips the bytes newer ones have covered, a write they cover entirely
+// does not count whatever its kind, and the walk stops once [addr, addr + n) is covered. The range is unknown (0) when an opaque write, or a copy whose source a pending
+// write changes, still shows in it. A game that rewrites one uniform buffer with inline updates draw after draw keeps thousands over its range, and each read of it
+// applied them all oldest first
+static void gw_put(const gw_t *w, uint8_t *c, uint64_t a, uint64_t lo, uint64_t hi) {   // w's bytes over [lo, hi) into c, which holds [a, ...)
+    if (w->kind == GW_COPY) {
+        if (!vka_cpu_read_gpu(w->src + (lo - w->lo), hi - lo, c + (lo - a))) dm_guest_read_mapped(c + (lo - a), (uintptr_t)(w->src + (lo - w->lo)), (size_t)(hi - lo));   // PEANUTS: resolve virtual pool bytes
+    } else if (w->kind == GW_FILL) {
+        for (uint64_t k = lo; k < hi; k++) { uint32_t v = w->value; c[k - a] = ((const uint8_t *)&v)[(k - w->lo) & 3]; }
+    } else if (w->kind == GW_UPDATE) {
+        memcpy(c + (lo - a), w->data + (lo - w->lo), (size_t)(hi - lo));
+    }
+}
 int vka_tex_gw_overlay(uint64_t addr, uint64_t n, void *out) {
     if (!n || !atomic_load_explicit(&g_ngw_atom, memory_order_acquire) || !gwf_may_hit(out ? &g_gwf : &g_gwof, addr, n)) return 1;
     pthread_mutex_lock(&g_tmu);
     uint64_t a = addr, b = a + n, done = vka_done(); uint8_t *c = out; int ok = 1;
-    const uint64_t *haz = gwix_query(GWIX_HAZ, 0, a, b);
-    for (int i = vksx_next(haz, g_ngw, 0); i >= 0 && ok; i = vksx_next(haz, g_ngw, i + 1)) {
+    const uint64_t *cand = gwix_query(GWIX_ALL, 0, a, b);
+    g_gwcov.n = 0;
+    for (int i = vksx_prev(cand, g_ngw - 1); i >= 0; i = vksx_prev(cand, i - 1)) {
         const gw_t *w = &g_gw[i];
-        if (w->fence && w->fence <= done) continue;
-        if (w->hi <= a || w->lo >= b) continue;
-        if (w->kind == GW_OPAQUE) { ok = 0; break; }
-        if (w->kind != GW_COPY) continue;
+        if ((w->fence && w->fence <= done) || w->hi <= a || w->lo >= b) continue;
         uint64_t lo = w->lo > a ? w->lo : a, hi = w->hi < b ? w->hi : b;
-        const uint64_t *before = gwix_query(GWIX_ALL, 1, w->src + (lo - w->lo), w->src + (hi - w->lo));
-        for (int j = vksx_next(before, i, 0); j >= 0; j = vksx_next(before, i, j + 1)) {
-            const gw_t *x = &g_gw[j];
-            if ((!x->fence || x->fence > done) && x->lo < w->src + (hi - w->lo) && x->hi > w->src + (lo - w->lo)) { ok = 0; break; }
-        }
-        if (!ok || gw_src_overwritten(i, w->src + (lo - w->lo), hi - lo, done)) { ok = 0; break; }   // PEANUTS(upstream-candidate): (gw_src_overwritten)
-    }
-    if (ok && c) {
-        const uint64_t *cand = gwix_query(GWIX_ALL, 0, a, b);
-        int from = 0; g_gwcov.n = 0;
-        for (int i = vksx_prev(cand, g_ngw - 1); i >= 0; i = vksx_prev(cand, i - 1)) {
-            const gw_t *w = &g_gw[i];
-            if ((w->fence && w->fence <= done) || w->hi <= a || w->lo >= b) continue;
-            if (!vksx_cover_add(&g_gwcov, w->lo > a ? w->lo : a, w->hi < b ? w->hi : b)) break;   // (out of memory: from the oldest)
-            if (vksx_covers(&g_gwcov, a, b)) { from = i; break; }
-        }
-        for (int i = vksx_next(cand, g_ngw, from); i >= 0; i = vksx_next(cand, g_ngw, i + 1)) {
-            const gw_t *w = &g_gw[i];
-            if (w->fence && w->fence <= done) continue;
-            if (w->hi <= a || w->lo >= b) continue;
-            uint64_t lo = w->lo > a ? w->lo : a, hi = w->hi < b ? w->hi : b;
-            if (w->kind == GW_COPY) {
-                if (!vka_cpu_read_gpu(w->src + (lo - w->lo), hi - lo, c + (lo - a))) dm_guest_read_mapped(c + (lo - a), (uintptr_t)(w->src + (lo - w->lo)), (size_t)(hi - lo));   // PEANUTS: resolve virtual pool bytes
-            } else if (w->kind == GW_FILL) {
-                for (uint64_t k = lo; k < hi; k++) { uint32_t v = w->value; c[k - a] = ((const uint8_t *)&v)[(k - w->lo) & 3]; }
-            } else if (w->kind == GW_UPDATE) {
-                memcpy(c + (lo - a), w->data + (lo - w->lo), (size_t)(hi - lo));
+        if (vksx_covers(&g_gwcov, lo, hi)) continue;   // newer writes hide all of it
+        if (w->kind == GW_OPAQUE) { ok = 0; break; }
+        if (w->kind == GW_COPY) {
+            const uint64_t *before = gwix_query(GWIX_ALL, 1, w->src + (lo - w->lo), w->src + (hi - w->lo));
+            for (int j = vksx_next(before, i, 0); j >= 0; j = vksx_next(before, i, j + 1)) {
+                const gw_t *x = &g_gw[j];
+                if ((!x->fence || x->fence > done) && x->lo < w->src + (hi - w->lo) && x->hi > w->src + (lo - w->lo)) { ok = 0; break; }
             }
+            if (!ok || gw_src_overwritten(i, w->src + (lo - w->lo), hi - lo, done)) { ok = 0; break; }   // PEANUTS(upstream-candidate): (gw_src_overwritten)
         }
+        if (c) for (uint64_t p = lo, q; vksx_uncovered(&g_gwcov, &p, hi, &q); p = q) gw_put(w, c, a, p, q);
+        if (!vksx_cover_add(&g_gwcov, lo, hi)) { ok = 0; break; }   // (out of memory: older writes would overwrite this one's bytes)
+        if (vksx_covers(&g_gwcov, a, b)) break;
     }
     pthread_mutex_unlock(&g_tmu);
     return ok;
 }
 // PEANUTS end
 // Guest range [addr, addr + n) as the GPU sees it after the writes recorded so far (for a uniform buffer shadowed in scratch while inline updates are deferred in an open pass):
-// 1 = known and written to out (or, when out is NULL, known without reading), 0 = an uncompleted opaque write or a copy from a range with a pending write overlaps [addr, addr + n)
+// 1 = known and written to out (or, when out is NULL, known without reading), 0 = an uncompleted opaque write or a copy from a range with a pending write shows in [addr, addr + n) (newer writes do not cover all its bytes there)
 int vka_tex_gw_read(uint64_t addr, uint64_t n, void *out) {
     if (!n) return 1;
     if (out) {
