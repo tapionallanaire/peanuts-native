@@ -70,14 +70,14 @@ class Registry(unittest.TestCase):
                 self.assertRegex(bid, r'^[0-9a-f]{32}$')
                 self.assertEqual(len(names), len(set(names)))
                 for name in names: self.assertRegex(name, r'^[A-Z][A-Z0-9_]*$')
-            self.assertFalse({k for k in vars(m) if k.isupper() and not k.startswith('_') and k not in ('CUTS', 'OBS', 'FRAME_STEP', 'CAPABILITIES', 'MATCH_CUTS', 'BINDING', 'VARIANT_CUTS')} - set(dir(__import__('nso_asm'))),
+            self.assertFalse({k for k in vars(m) if k.isupper() and not k.startswith('_') and k not in ('CUTS', 'OBS', 'FRAME_STEP', 'CAPABILITIES', 'MATCH_CUTS', 'BINDING', 'VARIANT_CUTS', 'RULES', 'RULE_COUNTS')} - set(dir(__import__('nso_asm'))),
                              f'{p}: a table patch_nso.py does not read')
             # each patch's binding (docs_patches.py "Binding"), and no goal is tighter than the binding now
             for e in getattr(m, 'BINDING', []): self.assertIsNone(docs_patches.binding_error(e, own=p.name in GAME_FILES), f'{p}')
         # every patch file states its patches' binding: sdk_patches.py, and each profile in its patches.tsv or patches.py
         for where in {p.parent if p.name in GAME_FILES else p for p in MODS}:
             self.assertTrue(any(getattr(m, 'BINDING', None) for p, m in MODS.items() if p == where or p.parent == where and p.name in GAME_FILES),
-                            f'{where}: no BINDING (docs/agents/game-patches.md, "Binding")')
+                            f'{where}: no BINDING (peanuts-docs/agents/game-patches.md, "Binding")')
 
     def test_game_code_files_hold_only_code(self):
         # a game's tables are patches.tsv rows (data a build kit could carry, a variant's pinned rows file included); its patches.py keeps code only: FRAME_STEP functions
@@ -257,6 +257,9 @@ class ExternalRegistry(unittest.TestCase):
         self.table_file(self.tools.parent / 'games', ['rule\tunity_tsb\trepository'])
         self.assertEqual(set(self.registry()[0]['RULES']), {'unity_tsb'})
         self.assertEqual(self.registry(game='0100000000000001')[0]['RULES'], {})   # another game's rows never
+        self.assertEqual(self.registry()[0]['RULE_COUNTS'], {})
+        self.table_file(self.external, ['rule\tunity_tsb\t8\texternal'])
+        self.assertEqual(self.registry()[0]['RULE_COUNTS'], {'unity_tsb': 8})
 
     def test_malformed_table_file_stops_the_rewrite(self):
         self.table_file(self.external, ['cut\t' + '6f' * 16 + '\t0x10\t1f2003d5\t00000000\twhy'])   # a build this profile does not have
@@ -319,6 +322,13 @@ BINDING = [{{'what': 'a cut', 'now': 'build', 'goal': 'game', 'purpose': 'frame 
         self.assertEqual(self.read(['rule\tunity_tsb\tUnity 2018 ThreadedStreamBuffer: a reason = kept']), {'RULES': {'unity_tsb': 'Unity 2018 ThreadedStreamBuffer: a reason = kept'}})
         for rows, why in ((['rule\tunity_tsb'], 'cells'), (['rule\tunity_tsb\t '], 'no reason'), (['rule\tacquire_lock\tr'], "rule 'acquire_lock': one of unity_tsb"),
                           (['rule\tunity_tsb\ta', 'rule\tunity_tsb\tb'], 'repeated')):
+            with self.assertRaisesRegex(nso_match.TableError, why): self.read(rows)
+
+    def test_rule_rows_with_a_count(self):   # rule <name> <count> <reason>: the loads the rule must change, for its [RED] check (patch_nso.py unity_tsb_red)
+        self.assertEqual(self.read(['rule\tunity_tsb\t131\twhy']), {'RULE_COUNTS': {'unity_tsb': 131}, 'RULES': {'unity_tsb': 'why'}})
+        for rows, why in ((['rule\tunity_tsb\t0\twhy'], 'count'), (['rule\tunity_tsb\t08\twhy'], 'count'), (['rule\tunity_tsb\tmany\twhy'], 'count'),
+                          (['rule\tunity_tsb\t8\t '], 'no reason'), (['rule\tunity_tsb\t8\ta\tb'], 'cells'),
+                          (['rule\tunity_tsb\t8\ta', 'rule\tunity_tsb\tb'], 'repeated')):
             with self.assertRaisesRegex(nso_match.TableError, why): self.read(rows)
 
     def test_malformed_rows_are_refused(self):
@@ -397,6 +407,18 @@ FRAME_STEP = {'%s': frame_step}
         for base, state in ((0x3000000, 0x2ff0000), (0x8000000, 0x9000000), (0x10000, 0x4000)):   # the same words wherever the patch area and the state page are
             self.assertEqual(self.record(got['FRAME_STEP'][self.BID], base, state), self.record(want, base, state))
         self.assertEqual(self.record(want, 0x8000000, 0x9000000)[3], 1)
+
+    def test_step_rows_that_never_read_the_state_page_have_no_clock(self):
+        """patch_nso.py reserves the state page and names it to the host only for a frame step that reads it; rows without step_adrp state, step_render_scale or
+        step_reloc_site are stubs without a frame clock"""
+        b = self.BID
+        plain = [f'step_site\t{b}\t0x1000\tfd7bbea9', f'step_label\t{b}\tfix', f'step_word\t{b}\td503201f\tnop', f'step_b\t{b}\t0x1004\tback',
+                 f'step_put\t{b}\t0x1000\tb:fix\ta fix that does not fit there']
+        self.assertFalse(self.read(plain)['FRAME_STEP'][b].reads_state)
+        self.assertFalse(self.read(plain[:3] + [f'step_adrp\t{b}\tx16\t0x1e93000\ta module page'] + plain[3:])['FRAME_STEP'][b].reads_state)
+        for extra in (f'step_adrp\t{b}\tx16\tstate\tthe state page', f'step_render_scale\t{b}'):
+            self.assertTrue(self.read(plain[:3] + [extra] + plain[3:])['FRAME_STEP'][b].reads_state, extra)
+        self.assertTrue(self.read([r.format(b=b) for r in self.STEP_ROWS])['FRAME_STEP'][b].reads_state)
 
     def test_malformed_step_rows_are_refused(self):
         b, ok = self.BID, [r.format(b=self.BID) for r in self.STEP_ROWS]
@@ -597,7 +619,9 @@ class RewriteKey(unittest.TestCase):
         got = nsp.patch_files(REPO, tmp, ['main', 'sdk'])
         own = [REPO / 'dm/games' / gid / 'patches.tsv']   # its main's cuts and frame step stubs (data)
         self.assertEqual(got, [REPO / 'dm/tools/sdk_patches.py'] + own)
-        (tmp / 'main').write_bytes(b'NSO0' + bytes(0x3c) + bytes(16)); (tmp / 'sdk').write_bytes(b'NSO0' + bytes(0x3c) + bytes(16))
+        # A nonzero unregistered ID cannot be mistaken for a cut's zero-filled padding.
+        unknown = bytes.fromhex('5e' * 16)
+        (tmp / 'main').write_bytes(b'NSO0' + bytes(0x3c) + unknown); (tmp / 'sdk').write_bytes(b'NSO0' + bytes(0x3c) + unknown)
         sdk_wide = REPO / 'dm/tools/sdk_patches.py'   # its SDK-wide MATCH_CUTS apply to any build, so it always counts
         self.assertEqual(nsp.patch_files(REPO, tmp, ['main', 'sdk']), [sdk_wide])   # an unregistered build: no game's patch file counts
         self.assertEqual(nsp.patch_files(REPO, tmp, ['main', 'sdk'], gid), [sdk_wide] + own)
@@ -621,6 +645,64 @@ class RewriteKey(unittest.TestCase):
             self.assertEqual(nsp.patch_files(REPO, tmp / 'exe', ['main']), [sdk_wide])
         with mock.patch.dict(os.environ, {'DM_GAMES_DIR': os.pathsep.join([str(tmp / 'profiles')] * 2)}):
             self.assertEqual(nsp.patch_files(REPO, tmp / 'exe', ['main']), [sdk_wide, mine])
+
+
+class FrameStepStatePage(unittest.TestCase):
+    """patch_nso.py emits FPS_STATE_OFF only when a build's step_* stubs read the state page (step_adrp state, step_render_scale, or step_reloc_site)."""
+
+    def _run_frame_step(self, body):
+        import tempfile
+        bid = 'a' * 32
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / 'patches.tsv'
+            p.write_text('format\t1\n' + body.format(b=bid), encoding='utf-8')
+            fn = nso_match.read_patch_table(str(p), builds={bid: 'main'}, modules={'main'})['FRAME_STEP'][bid]
+        emitted, puts = [], []
+        class Ctx:
+            here = staticmethod(lambda: 0x2000 + 4 * len(emitted))
+            emit = staticmethod(emitted.append)
+            site = staticmethod(lambda o, orig: None)
+            put = staticmethod(lambda o, ws, why: puts.append((o, ws, why)))
+            render_scale = oot_patches = limit_only = used_state = 0
+            @property
+            def state(self):
+                self.used_state = 1
+                return 0x1000
+        ctx = Ctx()
+        fn(ctx)
+        return ctx, puts
+
+    def test_helper_only_stubs_do_not_read_state(self):
+        ctx, puts = self._run_frame_step(
+            'step_site\t{b}\t0x100\t1f2003d5\n'
+            'step_label\t{b}\tstub\n'
+            'step_adrp\t{b}\tx9\t0x50b5000\tmodule global\n'
+            'step_word\t{b}\td503201f\tnop\n'
+            'step_b\t{b}\t0x104\treturn\n'
+            'step_put\t{b}\t0x100\tb:stub\thelper stub\n'
+        )
+        self.assertEqual(ctx.used_state, 0)
+        self.assertEqual(ctx.render_scale, 0)
+        self.assertEqual(len(puts), 1)
+
+    def test_state_adrp_and_render_scale_mark_state_used(self):
+        ctx1, _ = self._run_frame_step(
+            'step_site\t{b}\t0x100\t1f2003d5\n'
+            'step_label\t{b}\tstub\n'
+            'step_adrp\t{b}\tx9\tstate\tstate page\n'
+            'step_b\t{b}\t0x104\treturn\n'
+            'step_put\t{b}\t0x100\tb:stub\tstate stub\n'
+        )
+        self.assertEqual(ctx1.used_state, 1)
+        ctx2, _ = self._run_frame_step(
+            'step_render_scale\t{b}\n'
+            'step_site\t{b}\t0x100\t1f2003d5\n'
+            'step_label\t{b}\tstub\n'
+            'step_word\t{b}\td503201f\tnop\n'
+            'step_b\t{b}\t0x104\treturn\n'
+            'step_put\t{b}\t0x100\tb:stub\tscale stub\n'
+        )
+        self.assertEqual(ctx2.render_scale, 1)
 
 
 if __name__ == '__main__':

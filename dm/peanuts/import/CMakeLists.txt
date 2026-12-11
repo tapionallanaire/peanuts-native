@@ -62,18 +62,6 @@ else()
     endif()
   endforeach()
   enable_testing()
-  # PEANUTS: synthetic two-program CNMT, independent of the host or any device.
-  add_executable(member_test tests/member_test.c ${NXIMPORT_SOURCES})
-  target_include_directories(member_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  target_link_libraries(member_test PRIVATE Threads::Threads ZLIB::ZLIB)
-  if(WIN32)
-    target_link_options(member_test PRIVATE -static)
-  elseif(UNIX)
-    target_link_libraries(member_test PRIVATE m) # nx_icon.c's stb_image uses pow
-  endif()
-  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/member_fixture)
-  add_test(NAME member_test COMMAND member_test)
-  set_tests_properties(member_test PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/member_fixture)
   add_test(NAME crypto_test COMMAND crypto_test)
   add_test(NAME lz4_test COMMAND lz4_test)
   add_executable(direct_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/direct_test.c ${NXIMPORT_SOURCES})
@@ -118,6 +106,12 @@ else()
     target_link_libraries(take_test PRIVATE Threads::Threads ZLIB::ZLIB ${CMAKE_DL_LIBS})
     target_compile_options(take_test PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-misleading-indentation)
     add_test(NAME take_test COMMAND take_test)
+    # a multi-program application's programs, a .nup each (nximport_set_program): tests/program_test.c, a synthetic base of three programs; no game data
+    add_executable(program_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/program_test.c ${NXIMPORT_SOURCES})
+    target_include_directories(program_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(program_test PRIVATE Threads::Threads ZLIB::ZLIB ${CMAKE_DL_LIBS})
+    target_compile_options(program_test PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-misleading-indentation)
+    add_test(NAME program_test COMMAND program_test)
     # keys a prod.keys derives from its master keys (issue #1427): a DLC whose meta NCA is of a key generation the file does not list; no game data
     add_executable(keys_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/keys_test.c ${NXIMPORT_SOURCES})
     target_include_directories(keys_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -131,7 +125,7 @@ else()
     target_compile_options(xci_test PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-misleading-indentation)
     add_test(NAME xci_test COMMAND xci_test)
   endif()
-  # The RomFS read straight from dumps at run time (dm/peanuts/peanuts_nsp.c; peanuts/docs/NSP-DIRECT.md), on x86-64 Linux:
+  # The RomFS read straight from dumps at run time (dm/peanuts/peanuts_nsp.c; peanuts-docs/development/NSP-DIRECT.md), on x86-64 Linux:
   #   nsp_test     no game data: dumps written by the test with made-up keys (tests/nsp_fixture.h), read through the importer, through the host's file system
   #                (dm/host/hle_fs.c, the file as it is) beside the .nup the importer makes of them, and through the companion runtime's provider
   #   nsp_compare  a real game both ways, every byte compared; skipped unless NSP_CMP_KEYS, NSP_CMP_BASE and NSP_CMP_NUP name the files (tests/nsp_compare.c)

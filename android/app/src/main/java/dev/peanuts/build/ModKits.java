@@ -24,7 +24,7 @@ import dev.peanuts.mods.ModPort;
 import dev.peanuts.mods.PortInstall;
 
 /**
- * Mod kits (peanuts/docs/BUILD-KITS.md, "Mod kits"): the versioned conversion of a whole mod made for another version of a game, such as CTGP Deluxe's. A kit is
+ * Mod kits (peanuts-docs/development/BUILD-KITS.md, "Mod kits"): the versioned conversion of a whole mod made for another version of a game, such as CTGP Deluxe's. A kit is
  * one recipe ({@link ModPort}), data only: no code, and nothing of the game or the mod. The APK brings the list (modkits.tsv: every version with its notes, and how
  * a mod is known) and, a bundled one, each port's newest kit (assets/kits/mods/); the kits release of the app's line (Kits.tag) has the kits and newer lists, so a fix of a conversion needs no app
  * release. A mod that is added gets its kit then (dev.peanuts.ui.ModKitGet). Fetching, the releases'

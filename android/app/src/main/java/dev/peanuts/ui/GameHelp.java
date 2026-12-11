@@ -21,8 +21,6 @@ public final class GameHelp {
         m.put("Resolution", "The size the game draws at. Higher is sharper and needs more of the GPU. From the next start.");
         m.put("Window", "The size of the game's window, set apart from its 3D scene. For testers.");
         m.put("3D scene", "The size of the game's 3D scene inside its window. Menus and text stay sharp. From the next start.");
-        m.put("Upscaling quality", "How much of the picture the game draws before it is scaled up. Higher is sharper and slower.");
-        m.put("Graphics quality", "The game's own quality for its effects and detail.");
         m.put("Console mode", "Docked draws as on a TV, up to 1080p. Handheld draws as on the Switch's own screen, which is lighter, and turns on its touch screen.");
         m.put("Resolution scale", "Draws the game's picture at a multiple of the size it asks for. Above 1x is sharper and heavier, below 1x is lighter. From the next start.");
         m.put("Upscaler", "How the game's picture is scaled up to the screen. FSR and SGSR also sharpen it. It changes at once in a running game.");
@@ -42,10 +40,10 @@ public final class GameHelp {
         m.put("Hidden layers off", "Skips layers the picture covers anyway. Faster; turn it off if something is missing from the picture.");
         m.put("Link Play", "Plays together with a PC that hosts the game.");
         m.put("Game language", "The language the game starts in. Default follows the phone's language where the game has it.");
-        m.put("Time of day", "The clock the game sees, for its day and night. From the next start.");
         // Controls
         m.put("Rumble", "Lets this game rumble the controller, or the phone when no controller is connected.");
         m.put("Button mapping", "Which button of your controller presses which Switch button, for this game. Default follows Settings.");
+        m.put("On-screen controller", "The touch buttons for this game: its own Show, Size, sticks and layout. What is not set here follows Settings.");
         m.put("Motion sensitivity", "How far the phone's gyro turns the aim. From the next start.");
         m.put("amiibo", "Lets this game find your amiibo on Peanuts' own stand. Off, it finds none, as before. Default follows Settings › Users › amiibo. From the next start.");
         // Companion

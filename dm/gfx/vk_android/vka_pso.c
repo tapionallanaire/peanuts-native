@@ -126,7 +126,7 @@ static int layout_slow(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout
     L = calloc(1, sizeof *L);
     // PEANUTS: DM_VK_PUSH_DESC=0 makes draw / compute layouts allocate and bind descriptor sets instead of pushing them. Unset: off only with the profile's
     // push_desc_qcom_old off on Qualcomm's driver before 512.800 (#888, the older fix; those drivers now write descriptors one thread at a time, DM_VK_DESC_LOCK in
-    // vka_dev.c); on everywhere else, as before the switch: off cost Breath of the Wild about 45 % more replay CPU on 512.676 (docs/reference/rendering.md)
+    // vka_dev.c); on everywhere else, as before the switch: off cost Breath of the Wild about 45 % more replay CPU on 512.676 (peanuts-docs/reference/rendering.md)
     L->ndesc = ndesc; L->push = V.push_desc && VKA_ENV("DM_VK_PUSH_DESC", !(DM_GAME_PUSH_DESC_QCOM_OLD_OFF && V.qcom_old)) && ndesc <= V.max_push;   // PEANUTS
     VkDescriptorSetLayoutBinding *lb = calloc(k.n ? k.n : 1, sizeof *lb);
     for (uint32_t i = 0; i < k.n; i++) lb[i] = (VkDescriptorSetLayoutBinding){k.b[i].binding, (VkDescriptorType)k.b[i].desc, k.b[i].count, k.b[i].stages, NULL};
@@ -161,8 +161,8 @@ static int layout_slow(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout
 // save replaces the file. Before 2026-11-08 the file kept the shaders of every library ever played, and a driver that deserializes and uploads every shader of a cache when
 // it is opened (Mesa's vk_pipeline_cache_load; Turnip gives each its code and private memory) paid for all of them: Ocarina of Time's 72 MB Turnip cache held 1,791 shaders,
 // two of them from libraries before the HMMA spill fix with 80 and 54 KB of private memory a fiber, and opening it committed 5.2 GB of GPU memory, after which the game
-// was killed by lmkd at its first 3D frames (docs/reference/memory.md "Pipeline cache of earlier shader libraries"). From then until the stamp listed its shaders, every
-// library update started empty, and the first start after one waited minutes for its pipelines (docs/reference/memory.md "A shader library update that threw the
+// was killed by lmkd at its first 3D frames (peanuts-docs/reference/memory.md "Pipeline cache of earlier shader libraries"). From then until the stamp listed its shaders, every
+// library update started empty, and the first start after one waited minutes for its pipelines (peanuts-docs/reference/memory.md "A shader library update that threw the
 // pipeline cache away")
 static uint64_t g_pc_lib;   // the library this run's cache file is stamped with (0: none known; no stamp written)
 static vka_pck_stamp g_pck;   // the shaders the file was read with that this library has the same, and the stale estimate (the stamp's; written again with this run's)
@@ -340,7 +340,7 @@ static void *saver_main(void *a) {
 // From the replay thread at each submission, and after a pipeline that took over 1 s on the frame path (a cold first 3D frame is one submission of a minute or more of
 // pipelines, and a run stopped in it saved none of them, so every run started cold again: Ocarina of Time, 2026-11-08): a save is due DM_VK_PCACHE_SAVE_S seconds (default
 // 20) after the last one when pipelines were made since; it runs on the saver thread. force 1 (the end of the run, the shader library check): now, on the caller's thread.
-// force 2 (a pipeline that took over 1 s): due DM_VK_PCACHE_SAVE_SLOW_S (default 3) after the last save, on the saver thread. With the 20 s rule a slow one made in the last
+// force 2 (a pipeline that took over 1 s): due 3 s after the last save, on the saver thread. With the 20 s rule a slow one made in the last
 // 20 s of a run was lost when the process was stopped or killed, and the next run made it again on the frame path: Ocarina of Time's compute pipeline 3d0d6d61bb9076e7,
 // 3.1 s in run p-sys1 five seconds after its last save, 2.3 s again in the warm run after it (2026-11-08)
 void vka_pso_save(int force) {
@@ -355,7 +355,7 @@ void vka_pso_save(int force) {
         // alone (no new pipeline) and a small cache keep DM_VK_PCACHE_SAVE_S; the save at suspend (Home, another app) and at the end of the run stay forced, and a slow
         // pipeline is saved within seconds (force 2)
         enum { PC_FEW = 32, PC_BIG_MB = 32 };
-        int s = force == 2 ? VKA_ENV("DM_VK_PCACHE_SAVE_SLOW_S", 3) : VKA_ENV("DM_VK_PCACHE_SAVE_S", 20); if (s < 1) s = 1;
+        int s = force == 2 ? 3 : VKA_ENV("DM_VK_PCACHE_SAVE_S", 20); if (s < 1) s = 1;
         if (force != 2 && made != g_saved_at && made - g_saved_at < PC_FEW && __atomic_load_n(&g_pc_bytes, __ATOMIC_RELAXED) > (size_t)PC_BIG_MB << 20) {   // PEANUTS: above
             int big = VKA_ENV("DM_VK_PCACHE_SAVE_BIG_S", 150); if (big > s) s = big;
         }
@@ -606,7 +606,7 @@ static int build_begin(const char *what, uint64_t vs, uint64_t fs) {
         atomic_store(&g_build[i].what, what); atomic_store(&g_build[i].vs, vs); atomic_store(&g_build[i].fs, fs); atomic_store(&g_build[i].t0, now_ns()); atomic_store(&g_build[i].tid, gettid()); return i; } }
     return -1;
 }
-// Shaders (pre-rasterization or compute keys) whose build took DM_VK_PREWARM_HEAVY_MS or more on this driver, kept beside its pipeline cache (<cache file>.heavy, a hex key
+// Shaders (pre-rasterization or compute keys) whose build took a second (VKPG_HEAVY_MS) or more on this driver, kept beside its pipeline cache (<cache file>.heavy, a hex key
 // a line, appended as they are found). Turnip compiles some of them again every run, cache hit or not (Ocarina of Time: vertex b1f06157308e3b22 8.6-18 s in each of four
 // runs), and prewarm threads that start them in the same second all pass the age check of pw_heavy_hold: three at once took 58,619 maps of 65,530. A known one is held
 // from its start
@@ -630,14 +630,14 @@ static void heavy_load(void) {
     FILE *f = fopen(g_heavy_path, "r"); if (!f) return;
     char ln[64]; while (fgets(ln, sizeof ln, f)) { uint64_t k = strtoull(ln, NULL, 16); if (k) heavy_add(k, 0); }
     fclose(f);
-    VLOG("long compiles: %d shaders of earlier runs on this driver (%s): prewarm makes them one at a time (DM_VK_PREWARM_HEAVY_MS)", atomic_load(&g_heavy_n), g_heavy_path);
+    VLOG("long compiles: %d shaders of earlier runs on this driver (%s): prewarm makes them one at a time (VKPG_HEAVY_MS)", atomic_load(&g_heavy_n), g_heavy_path);
 }
 static void build_end(int i) {
     if (i < 0) return;
     uint64_t vs = atomic_load(&g_build[i].vs), fs = atomic_load(&g_build[i].fs), age = now_ns() - atomic_load(&g_build[i].t0);
     const char *what = atomic_load(&g_build[i].what);
     atomic_store(&g_build[i].tid, 0);
-    int ms = VKA_ENV("DM_VK_PREWARM_HEAVY_MS", 1000);
+    int ms = VKPG_HEAVY_MS;
     uint64_t k = vs ? vs : fs;
     if (k && ms > 0 && age >= (uint64_t)ms * 1000000ull && !heavy_has(k)) {
         heavy_add(k, 1);
@@ -978,9 +978,7 @@ static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int mode) {   // PEANUT
     return p;
 }
 
-// DM_VK_PREWARM_OVERLAP=1: every background compile on its own, ungated (the default on drivers other than Turnip before 2026-11-11); default 0: the gate below
-static int pso_overlap(void) { return VKA_ENV("DM_VK_PREWARM_OVERLAP", 0) != 0; }
-static int pso_heavy_ms(void) { return VKA_ENV("DM_VK_PREWARM_HEAVY_MS", 1000); }
+static int pso_heavy_ms(void) { return VKPG_HEAVY_MS; }
 static uint64_t pso_heavy_ns(void) { int ms = pso_heavy_ms(); return ms > 0 ? (uint64_t)ms * 1000000ull : 0; }
 
 // Whether a pipeline thread holds its next compile: while a build anywhere in the process (frame path, asynchronous, prewarm) has run for heavy_ns or more, or while
@@ -1020,7 +1018,6 @@ static int gate_slots(void) {
 }
 // frame: a compile a draw waits for (an asynchronous thread's); heavy: its shader is in the .heavy list. Returns the token gate_leave takes (-1: not gated)
 static int gate_enter(int frame, int heavy) {
-    if (pso_overlap()) return -1;
     uint64_t t0 = now_ns(); int waited = 0;
     for (;;) {
         int slots = gate_slots();   // (outside the lock: a refresh reads /proc/self/maps)
@@ -1050,7 +1047,7 @@ static void gate_leave(int tok) {
 // A job's shaders against the .heavy list: its pre-rasterization (or compute) shader or its fragment shader
 static int gate_heavy(const vka_shader *pre, const vka_shader *fs) { return (pre && heavy_has(pre->key)) || (fs && heavy_has(fs->key)); }
 // The hold of pw_heavy_hold inside the gate: another build of the same shader (the driver would compile it twice), or a known long one outside the gate (the frame
-// path's own compute and mesh pipelines). Its age clause (any build past DM_VK_PREWARM_HEAVY_MS) is the ungated threads' only: in the gate the slots already follow
+// path's own compute and mesh pipelines). Its age clause (any build past VKPG_HEAVY_MS) is the ungated threads' only: in the gate the slots already follow
 // memory and the maps, and the age clause made every slot wait for any 1 s compile (most of the market's whole pipelines on Turnip took 1-3 s). The time held, ns
 static uint64_t gate_hold(int tok, uint64_t key) {
     uint64_t h = pso_heavy_ns(), t0 = 0;
@@ -1242,7 +1239,7 @@ static void pw_mark_bad(size_t off) {   // the record at off of the loaded list:
 // of it ahead, except where that is off: on Qualcomm's driver before 512.800 (V.qcom_old) a pipeline holds about 6 MB outside the process, so the whole list made ahead ran
 // games out of memory, and every start there made its pipelines again while it played, its draws skipped until each was there (the AYN Thor's own driver, 512.676:
 // 2,300-2,700 draws skipped in each of eight runs of one game with the pipeline cache warm, where those 226 pipelines took 59 ms to make; Pokemon Legends: Z-A 11,253 in
-// 70 s; docs/reference/rendering.md "Pipelines made again while playing at every start (Android)"). With learning on, each run also keeps the pipelines it used: those it made
+// 70 s; peanuts-docs/reference/rendering.md "Pipelines made again while playing at every start (Android)"). With learning on, each run also keeps the pipelines it used: those it made
 // while it played (pw_note) and those the prewarm had made for it that a draw or dispatch then used (sw_used). They go into a file of this game and this driver beside the
 // list (dm/peanuts/peanuts_swhot.h: record hashes, the runs since each was used, at most 4,096, 64 KB). The next start makes those records first, and before the game
 // starts (behind "Preparing shaders": vka_pso_prepare_launch waits for them, the rest of the list goes on in the background where the driver prewarms it); where the driver
@@ -1541,7 +1538,7 @@ static void *pw_main(void *a) {
     // ENOMEM, a crash at 83 s). The first thread goes on as the frame path would make the same pipelines one at a time anyway
     uint32_t mem_mb = (uint32_t)VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048);
     // Each build goes through the gate (gate_enter: the frame's compiles first, as many at once as memory allows, a known long one alone) and holds while another build
-    // of the same shader runs (gate_hold); with DM_VK_PREWARM_OVERLAP=1 each thread builds on its own and holds while any long compile runs (DM_VK_PREWARM_HEAVY_MS)
+    // of the same shader runs (gate_hold)
     uint32_t sw_cur = UINT32_MAX;   // PEANUTS: the record in hand, for sw_step (Smoother next start)
     for (;; sw_step(&sw_cur)) {   // PEANUTS: report each processed key while the start waits for them (sw_step, g_pw_counting)
         pause_point();
@@ -1571,7 +1568,7 @@ static void *pw_main(void *a) {
             for (int s = 0; s < 5; s++) if (r.key[s] && vka_shader_variant_key(r.key[s])) bad = 2;   // an older list's instanced variant: dropped quietly
             for (int s = 0; s < 5 && !bad; s++) if (r.key[s] && (!(sh[s] = vka_shader_by_key(r.key[s])) || sh[s]->e->stage != vka_vk_stage(s))) bad = 1;
             // A mesh shader's generated vertex shader with a pixel shader whose inputs it does not write: no draw pairs them, so a record of an older host (before
-            // 73ed0b5c a draw met twice in a look-ahead took its first meeting's vertex shader: docs/reference/rendering.md "Mesh draws through compute matched to the
+            // 73ed0b5c a draw met twice in a look-ahead took its first meeting's vertex shader: peanuts-docs/reference/rendering.md "Mesh draws through compute matched to the
             // wrong meeting of a record"), which Qualcomm's driver refuses with -13 at every start. Dropped
             if (!bad && sh[0] && sh[0]->memu == 2 && !vka_memu_vs_feeds(sh[0], sh[1])) {
                 bad = 3; static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOG("prewarm: record of vertex %016llx and pixel %016llx dropped: the mesh shader's vertex shader does not write the pixel shader's inputs (a record of an older host)",
@@ -1615,7 +1612,7 @@ static void *pw_main(void *a) {
         free(g_pw_offsets);   // PEANUTS: the last worker releases the shared list
         free(g_sw_mark); g_sw_mark = NULL;   // PEANUTS: and Smoother next start's marks
         VLOG("prewarm: %u of %u pipeline keys in %.1f s on %d threads: %u made, %u already there, %u dropped (shaders no longer in the library, another device's keys); the frame path waited %.0f ms for them; "
-             "threads waited %.1f s for memory (DM_VK_PREWARM_MEM_MB), %.1f s for a long compile (DM_VK_PREWARM_HEAVY_MS)",
+             "threads waited %.1f s for memory (DM_VK_PREWARM_MEM_MB), %.1f s for a long compile (VKPG_HEAVY_MS)",
              (unsigned)(atomic_load(&g_pw_made) + atomic_load(&g_pw_had) + atomic_load(&g_pw_bad)), n, (now_ns() - g_pw_t0) / 1e9, g_pw_threads, (unsigned)atomic_load(&g_pw_made),
              (unsigned)atomic_load(&g_pw_had), (unsigned)atomic_load(&g_pw_bad), atomic_load(&g_pw_wait_ns) / 1e6, atomic_load(&g_pw_memwait_ns) / 1e9,
              atomic_load(&g_pw_heavywait_ns) / 1e9);
@@ -1715,14 +1712,13 @@ int vka_pso_last_pending(void) { return g_last_pending; }
 // (a draw may also be skipped for a pipeline a prewarm thread is making, which is in no queue: counted as one while those threads run, so the notice stays up)
 int vka_pso_waiting(void) { int d = atomic_load_explicit(&g_as_depth, memory_order_relaxed); if (d < 0) d = 0; return d + (atomic_load_explicit(&g_pw_running, memory_order_relaxed) > 0 && !d ? 1 : 0); }
 // PEANUTS end
-// The queue's order (vka_psogate.h vkpg_take_oldest): the job of least predicted cost first, the oldest in its turn. DM_VK_PSO_ORDER=0 (restart): arrival order, as
-// before 2026-11-11. DM_VK_PSO_FAIR_MS (restart, 2000; 0 never): how long the oldest job waits before it takes turns with the cheapest. Under g_as_mu: g_as_credit (ns)
+// The queue's order (vka_psogate.h vkpg_take_oldest): the job of least predicted cost first, the oldest in its turn; after VKPG_FAIR_MS the oldest job takes turns with the cheapest. Under g_as_mu: g_as_credit (ns)
 // PEANUTS: the draws not skipped (vka_gfx_pipeline_now): their pipelines by reason (vka_psosync.h: a small target, memory written), the frame time they took, and
 // of them those the pipeline cache held after all and those a background thread was already making (waited for)
 static _Atomic uint64_t g_sp_n[2], g_sp_ns, g_sp_cached, g_sp_waited;
-static int g_as_order = -1; static uint64_t g_as_fair_ns; static int64_t g_as_credit; static uint64_t g_as_cheap_n, g_as_old_n, g_as_lat_cheap_ns, g_as_lat_old_ns;
+static int64_t g_as_credit; static uint64_t g_as_cheap_n, g_as_old_n, g_as_lat_cheap_ns, g_as_lat_old_ns;
 // A job's predicted cost: the SPIR-V bytes of its stages (a library part's compile on Turnip grew with them: ~25-170 ms under 70 KB, 1.6-3.8 s for the market's
-// shaders of 88-130 KB), a shader in the .heavy list (it took DM_VK_PREWARM_HEAVY_MS or more before) counted as 64 MiB more, so after every unknown one
+// shaders of 88-130 KB), a shader in the .heavy list (it took VKPG_HEAVY_MS or more before) counted as 64 MiB more, so after every unknown one
 static uint64_t as_cost(vka_shader *const sh[VKA_NSTAGE]) {
     uint64_t c = 0;
     for (int i = 0; i < VKA_NSTAGE; i++) {   // every stage: a mesh pipeline's task and mesh shaders (6, 7) too
@@ -1743,7 +1739,7 @@ static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, VkShaderMod
 // there. The prewarm list covers only what earlier runs met (none on a first run of a title without a seed). One thread at nice 10 through the gate after the frame's
 // compiles (gate_enter 0), cheapest first (as_cost), after the startup prewarm and the list's threads are done; shaders in the .heavy list (long on this driver before) and
 // retyped variants (integer images: their masks are known at the dispatch only; the prewarm list's klen 16 records hold those) are left out. A library with more than
-// DM_VK_CS_WARM_MAX (default 256) compute shaders is left alone: nx2androidX's Monster Hunter Rise (4096 or more) ran a phone out of GPU memory. DM_VK_CS_WARM: 1 on
+// DM_VK_CS_WARM max=<n> (default 256) compute shaders is left alone: nx2androidX's Monster Hunter Rise (4096 or more) ran a phone out of GPU memory. DM_VK_CS_WARM: 1 on
 // Turnip, 0 elsewhere (measured on Turnip only; on Qualcomm's driver before 512.800 a pipeline also holds ~6 MB outside the process); 0 / 1 to choose
 typedef struct { vka_shader *sh; uint64_t cost; } cw_item;
 static int cw_cmp(const void *a, const void *b) { uint64_t x = ((const cw_item *)a)->cost, y = ((const cw_item *)b)->cost; return x < y ? -1 : x > y; }
@@ -1751,10 +1747,10 @@ static void *cw_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-cswarm"); vka_fp_host("vk-cswarm");
     setpriority(PRIO_PROCESS, 0, 10);
     while (atomic_load(&g_preparing) || atomic_load(&g_pw_running) > 0) usleep(200000);   // the prewarm list first (its compute records are what the game met; the startup wait is theirs)
-    int cap = VKA_ENV("DM_VK_CS_WARM_MAX", 256); if (cap < 1) return NULL;
+    int cap = (int)VKA_ENV_OPT("DM_VK_CS_WARM", "max", 256); if (cap < 1) return NULL;
     uint64_t *keys = malloc((size_t)cap * sizeof *keys); cw_item *it = malloc((size_t)cap * sizeof *it);
     int n = keys && it ? vka_shader_lib_stage_keys(DMSH_VK_STAGE_CS, keys, cap) : -1;
-    if (n > cap) { VLOG("compute warm-up: none, the library has %d compute shaders (more than DM_VK_CS_WARM_MAX=%d)", n, cap); n = -1; }
+    if (n > cap) { VLOG("compute warm-up: none, the library has %d compute shaders (more than DM_VK_CS_WARM=1,max=%d)", n, cap); n = -1; }
     if (n <= 0) { free(keys); free(it); return NULL; }
     heavy_load();
     uint64_t t0 = now_ns(); int m = 0, made = 0, had = 0, heavy = 0, bad = 0;
@@ -1766,7 +1762,7 @@ static void *cw_main(void *a) {
     }
     qsort(it, (size_t)m, sizeof *it, cw_cmp);
     uint32_t mem_mb = (uint32_t)VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048);
-    uint64_t stop_ms = (uint64_t)VKA_ENV("DM_VK_CS_WARM_STOP_MS", 1000); int stopped = 0;
+    uint64_t stop_ms = (uint64_t)VKA_ENV_OPT("DM_VK_CS_WARM", "stop", 1000); int stopped = 0;
     for (int i = 0; i < m && !atomic_load(&g_pp_skip); i++) {
         pause_point();
         uint64_t av; while (mem_mb && (av = mem_avail_mb()) && av < mem_mb / 2) { usleep(250000); pause_point(); }   // (half the prewarm's threshold: one thread)
@@ -1777,14 +1773,14 @@ static void *cw_main(void *a) {
         int mk = 0; uint64_t tb = now_ns(); cs_obtain(it[i].sh, &lay, 1, &mk, 0, 0, 0, 0, 0, 0);   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
         gate_leave(tok);
         if (mk) made++; else had++;
-        // Cheapest first, so one build past DM_VK_CS_WARM_STOP_MS (default 1000; 0 never) means the rest cost as much or more: stopped there. Hyrule Warriors: Age of
+        // Cheapest first, so one build past DM_VK_CS_WARM stop=<ms> (default 1000; 0 never) means the rest cost as much or more: stopped there. Hyrule Warriors: Age of
         // Calamity's library has 241 compute shaders, and the warm-up took 17 s of the one background slot on Turnip, builds of 1.2-2.6 s among them, of shaders
         // the game dispatches retyped (a variant of its own) or not at all; Super Mario Odyssey's 41 take 51-103 ms each (2026-11-21)
         if (mk && stop_ms && now_ns() - tb > stop_ms * 1000000ull) { stopped = m - i - 1; break; }
         setpriority(PRIO_PROCESS, 0, 10);   // (a waiting frame path may have raised it: busy_wait)
     }
     VLOG("compute warm-up: %d of the library's %d compute shaders made ahead in %.1f s (%d already there, %d left out as long on this driver, %d not made, %d left after a "
-         "build past DM_VK_CS_WARM_STOP_MS=%llu)", made, n, (now_ns() - t0) / 1e9, had, heavy, bad, stopped, (unsigned long long)stop_ms);
+         "build past DM_VK_CS_WARM stop=%llu)", made, n, (now_ns() - t0) / 1e9, had, heavy, bad, stopped, (unsigned long long)stop_ms);
     free(keys); free(it);
     return NULL;
 }
@@ -1802,7 +1798,7 @@ static void *as_main(void *a) {
         while (!g_as_head) pthread_cond_wait(&g_as_cv, &g_as_mu);
         // The oldest (the head) in its turn, else the cheapest (the first of least cost: arrival order among equals)
         as_job **pp = &g_as_head; int oldest = 1;
-        if (g_as_order && !vkpg_take_oldest(now_ns() - g_as_head->t0, g_as_fair_ns, g_as_credit)) {
+        if (!vkpg_take_oldest(now_ns() - g_as_head->t0, VKPG_FAIR_NS, g_as_credit)) {
             for (as_job **q = &g_as_head; *q; q = &(*q)->next) if ((*q)->cost < (*pp)->cost) pp = q;
             oldest = pp == &g_as_head;   // (the cheapest is the oldest: counted as an oldest pick)
         }
@@ -1826,7 +1822,7 @@ static void *as_main(void *a) {
         while (lat > cur && !atomic_compare_exchange_weak(&g_as_lat_max_ns, &cur, lat)) {}
         pthread_mutex_lock(&g_as_mu);
         if (oldest) { g_as_credit -= (int64_t)(t1 - t0); g_as_old_n++; g_as_lat_old_ns += lat; } else { g_as_credit += (int64_t)(t1 - t0); g_as_cheap_n++; g_as_lat_cheap_ns += lat; }
-        if (g_as_credit > (int64_t)g_as_fair_ns) g_as_credit = (int64_t)g_as_fair_ns;   // (cheap time saved up while nothing was old does not buy a run of oldest picks later)
+        if (g_as_credit > (int64_t)VKPG_FAIR_NS) g_as_credit = (int64_t)VKPG_FAIR_NS;   // (cheap time saved up while nothing was old does not buy a run of oldest picks later)
         pthread_mutex_unlock(&g_as_mu);
         atomic_fetch_add(&g_as_ns, t1 - t0); atomic_fetch_add(&g_as_made, 1); atomic_fetch_sub(&g_as_depth, 1);
         free(j);
@@ -1836,7 +1832,6 @@ static void *as_main(void *a) {
 static int g_as_n;
 static void as_start(void) {
     int v = VKA_ENV("DM_VK_PSO_ASYNC", 0); v = v < 0 ? 0 : v > 4 ? 4 : v;
-    g_as_order = VKA_ENV("DM_VK_PSO_ORDER", 1) != 0; { int f = VKA_ENV("DM_VK_PSO_FAIR_MS", 2000); g_as_fair_ns = f > 0 ? (uint64_t)f * 1000000ull : (uint64_t)INT64_MAX; }   // (0: the oldest never takes a turn)
     for (int i = 0; i < v; i++) { pthread_t th; if (!pthread_create(&th, NULL, as_main, NULL)) { pthread_detach(th); g_as_n++; } }
     if (v) VLOG("asynchronous pipelines: %d of %d background threads (DM_VK_PSO_ASYNC): a pipeline the cache lacks is made off the frame path and its draws are skipped until then", g_as_n, v);
 }
@@ -1861,13 +1856,12 @@ void vka_pso_async_line(char *out, size_t n) {
     snprintf(out, n, "asynchronous: %llu queued, %llu made (%llu of them linked from parts without the gate; %.0f ms in all, longest wait from the miss %.0f ms), deepest queue %d, draws skipped waiting %llu, "
              "not skipped %llu pipelines of small targets + %llu writing memory (%.0f ms of frame time, %llu were in the cache, %llu waited for a background thread); "   // PEANUTS
              "background compiles %d at once (%s), their gate held the frame's %.0f ms and the speculative ones %.0f ms; "
-             "taken %s: %llu cheapest (mean wait %.0f ms), %llu oldest (mean wait %.0f ms)",
+             "taken least cost first, the oldest in turn: %llu cheapest (mean wait %.0f ms), %llu oldest (mean wait %.0f ms)",
              (unsigned long long)atomic_load(&g_as_queued), (unsigned long long)atomic_load(&g_as_made), (unsigned long long)atomic_load(&g_as_fetched), atomic_load(&g_as_ns) / 1e6, atomic_load(&g_as_lat_max_ns) / 1e6,   // PEANUTS: g_as_fetched
              atomic_load(&g_as_depth_max), (unsigned long long)atomic_load(&g_as_skips),
              (unsigned long long)atomic_load(&g_sp_n[0]), (unsigned long long)atomic_load(&g_sp_n[1]), atomic_load(&g_sp_ns) / 1e6,   // PEANUTS
-             (unsigned long long)atomic_load(&g_sp_cached), (unsigned long long)atomic_load(&g_sp_waited), atomic_load(&g_gate_slots), pso_overlap() ? "ungated: DM_VK_PREWARM_OVERLAP=1" : "by memory, DM_VK_PSO_SLOTS",
+             (unsigned long long)atomic_load(&g_sp_cached), (unsigned long long)atomic_load(&g_sp_waited), atomic_load(&g_gate_slots), "by memory, DM_VK_PSO_SLOTS",
              atomic_load(&g_gate_frame_wait_ns) / 1e6, atomic_load(&g_gate_spec_wait_ns) / 1e6,
-             g_as_order ? "least cost first, the oldest in turn (DM_VK_PSO_ORDER)" : "in arrival order (DM_VK_PSO_ORDER=0)",
              (unsigned long long)cn, cl, (unsigned long long)on, ol);
 }
 // PEANUTS begin: programs prepared before they are drawn.
@@ -1907,7 +1901,7 @@ static _Atomic uint64_t g_ln_n, g_ln_ns, g_ln_max_ns, g_ln_unready;   // the fra
 // fills before its tries (pstate_fill: the shader modules made again after the preparing step dropped them), untimed before
 static _Atomic uint64_t g_mr_unlisted, g_mr_state, g_mr_listed, g_pfill_n, g_pfill_ns, g_pfill_max_ns;
 // The whole lists are prepared only where memory allows: the driver keeps a parts cache in memory once read (Super Mario Odyssey's 251 MB of parts: 460 MB more
-// at the end of the same route on the AYN Thor). Under DM_VK_PSO_PREP_MEM_MB of RAM (default 10000) only the programs whose draws missed are learned and
+// at the end of the same route on the AYN Thor). Under 10000 MiB of RAM only the programs whose draws missed are learned and
 // prepared, not the profile's lists nor every program the game sets. DM_VK_PSO_PREP=2: the whole lists whatever the memory
 static int prep_full(void) {
     static _Atomic int v = -1; int r = atomic_load(&v);
@@ -1915,7 +1909,7 @@ static int prep_full(void) {
     FILE *f = fopen("/proc/meminfo", "r"); char line[128]; uint64_t kb = 0;
     while (f && fgets(line, sizeof line, f)) if (!strncmp(line, "MemTotal:", 9)) { kb = strtoull(line + 9, NULL, 10); break; }
     if (f) fclose(f);
-    r = VKA_ENV("DM_VK_PSO_PREP", 1) >= 2 || (kb >> 10) >= (uint64_t)VKA_ENV("DM_VK_PSO_PREP_MEM_MB", 10000);
+    r = VKA_ENV("DM_VK_PSO_PREP", 1) >= 2 || (kb >> 10) >= (uint64_t)10000;
     atomic_store(&v, r);
     return r;
 }
@@ -2075,7 +2069,7 @@ static void pcl_open(void) {
                                                           atomic_store(&g_learn_done, g_learn_main); }
     VLOG("shader parts cache %s: %zu bytes read; programs: %zu of the profile (%u prepared), %zu set by the game in earlier runs (%u prepared)%s%s", g_pcl_path[0] ? g_pcl_path : "(not kept)", n,
          g_npairs, (unsigned)atomic_load(&g_pairs_done), g_nlearn, (unsigned)atomic_load(&g_learn_done), g_pcl ? "" : "; no cache made: the parts go into the pipelines' cache",
-         prep_full() ? "" : "; under DM_VK_PSO_PREP_MEM_MB of memory: only the programs whose draws missed are prepared, not the profile's lists");
+         prep_full() ? "" : "; under 10000 MiB of memory: only the programs whose draws missed are prepared, not the profile's lists");
 }
 // The shader parts' cache, its stamp and the learned programs to their files: force 1 now, else when parts were made since and the last save is a minute old
 static void pcl_save(int force) {
@@ -2569,7 +2563,7 @@ VkPipeline vka_gfx_pipeline_now(vka_shader *const sh[VKA_NSTAGE], int why, long 
 typedef struct { vka_shader *cs; VkPipelineLayout layout; uint64_t umask, smask, fmask, h4mask, h2mask; } ckey;   // masks: storage images retyped for integer textures (vka_shader_img_module)   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
 static kmap g_cs = {.klen = sizeof(ckey)};
 // DM_VK_CS_ASYNC (live; default 1, effective only with DM_VK_PSO_ASYNC threads; 0 = the frame waits): a compute pipeline a dispatch needs and the map lacks is made on the
-// asynchronous threads (as_main, the graphics misses' queue and its order: least predicted cost first, a .heavy shader last, DM_VK_PSO_ORDER), its dispatches skipped until
+// asynchronous threads (as_main, the graphics misses' queue and its order: least predicted cost first, a .heavy shader last), its dispatches skipped until
 // it is there, as the graphics misses' draws are. With pipelineCreationCacheControl the frame path first asks the pipeline cache alone (FAIL_ON_PIPELINE_COMPILE_REQUIRED):
 // a pipeline an earlier run made costs no skip. Until 2026-11-15 compute pipelines were always made on the frame path: Ocarina of Time's effect shaders (3,587 compute
 // programs in cs_effect.bin, too many to prewarm them all) took 3.5-4.4 s each on Qualcomm's driver the first time an effect appeared (9e52219432f52a98, the Deku Seed
@@ -2579,12 +2573,12 @@ static kmap g_cs = {.klen = sizeof(ckey)};
 // PEANUTS begin: the compute lane (DM_VK_CS_LANE, default 2 threads). A dispatch's compute pipeline made in the background goes to a queue of its own, built by one thread outside the
 // graphics gate, so one compute and the gate's graphics builds run at once. On Turnip the gate has one slot (vka_psogate.h): Hyrule Warriors: Age of Calamity's
 // retyped compute variants (1.5-2.4 s each, asynchronous since DM_VK_CS_ASYNC_RETYPE) held it while the draws' graphics pipelines queued behind them, 88,553 draws skipped
-// and one waiting 16.6 s in its first battle without a seed (2026-11-21). The lane waits while the phone has less than DM_VK_CS_LANE_MEM_MB (default 1024) available
+// and one waiting 16.6 s in its first battle without a seed (2026-11-21). The lane waits while the phone has less than DM_VK_CS_LANE mem=<MiB> (default 1024) available
 static as_job *g_cq_head; static pthread_mutex_t g_cq_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_cq_cv = PTHREAD_COND_INITIALIZER;
 static void *cq_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-cslane"); vka_fp_host("vk-cslane");
     setpriority(PRIO_PROCESS, 0, 10);
-    uint32_t mem_mb = (uint32_t)VKA_ENV("DM_VK_CS_LANE_MEM_MB", 1024);
+    uint32_t mem_mb = (uint32_t)VKA_ENV_OPT("DM_VK_CS_LANE", "mem", 1024);
     for (;;) {
         pause_point();
         pthread_mutex_lock(&g_cq_mu);
@@ -2702,10 +2696,10 @@ static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, VkShaderMod
     VkPipeline p = VK_NULL_HANDLE; VkResult r; int over = 0;
     // Shared memory past the device's limit is invalid usage (the driver may refuse, crash or run it with less). The translator keeps a program's shared memory past
     // DMSH_VK_SHARED_MAX in a storage buffer (DMSH_VK_KIND_SHARED_SPILL), and e->shared is then what stays in workgroup memory; a program still over this device's
-    // limit (a library built before the spill, or a device under DMSH_VK_SHARED_MAX) is not made and its dispatches are skipped. docs/reference/shaders.md "Compute
-    // programs over the device's shared memory". DM_VK_CS_SHARED_OVER=1 makes them anyway (an A/B: what the driver does with them)
+    // limit (a library built before the spill, or a device under DMSH_VK_SHARED_MAX) is not made and its dispatches are skipped. peanuts-docs/reference/shaders.md "Compute
+    // programs over the device's shared memory".
     uint32_t smax = V.props.limits.maxComputeSharedMemorySize;
-    if (smax && cs->e->shared > smax && !VKA_ENV("DM_VK_CS_SHARED_OVER", 0)) {
+    if (smax && cs->e->shared > smax) {
         r = VK_ERROR_FEATURE_NOT_PRESENT; over = 1;
         static _Atomic int n; if (atomic_fetch_add(&n, 1) < 16) VRED("compute program %016llx takes %u bytes of shared memory, the device at most %u: not made, its dispatches are skipped (the first 16 are logged; the count is in the pipeline line)", (unsigned long long)cs->key, cs->e->shared, smax);
     } else if (!csm) { r = VK_ERROR_INITIALIZATION_FAILED; }

@@ -28,7 +28,7 @@ The base game (`v0`) is not listed: the update is the package build.
 
 52,638 stage shaders: Unity `Shader` and `ComputeShader` objects in the 308 `Data/data_*.unity3d` UnityFS files (17,892 of them in `data_0.unity3d`), read by `unityfs.py` with the files' own type trees, plus 5 of the player's GLSLC outputs in `main`. By stage: 26,358 vertex, 26,232 pixel, 25 compute (Unity's `Internal-Skinning` / `Internal-BlendShape`, `TiledLightsCulling`, the game's `MeshTrail` and `ImageComparison`), 11 geometry, 6 hull and 6 domain (tessellation: the patch pipelines of tessellated draws on Vulkan). Unity 2018.4 keeps one stage per blob entry, so the vertex stages are paired by `unity_pass_pairs` (`pso_pairs.tsv`). The Vulkan library is 439.3 MB (1,458.3 MB of SPIR-V before compression).
 
-The game copies its `NVNprogram` objects after `nvnProgramSetShaders` and draws with the copies; the program's shader keys are kept by serial since #914 (`docs/reference/nvn-objects.md`), which this game needs.
+The game copies its `NVNprogram` objects after `nvnProgramSetShaders` and draws with the copies; the program's shader keys are kept by serial since #914 (`peanuts-docs/reference/nvn-objects.md`), which this game needs.
 
 ## Rewrite census
 

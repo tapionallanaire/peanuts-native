@@ -27,6 +27,7 @@ final class Pack {
     final String packer;   // the commit of the tools that made it ("" when not recorded)
     final Contract contract;   // its optional contract rows (rewrite_key, chain, packer): empty for a pack from before them
     final String madeBy;   // its made_by row: "app <version>" when this app's pack step made it, "" for a pack from other tools (or from before the row)
+    final String uiShape;   // its ui_shape row: the RomFS overlay folder with the game's widgets re-anchored for another picture shape (pack_android.py ui_overlay), "-" when its pack step could not make it, "" when none
     final Map<String, String> scenes = new LinkedHashMap<>();   // its scene_res rows: Scene resolution preset → its RomFS overlay folder in the pack (SceneRes; none from older packs)
     // PEANUTS begin: its variant rows (pack_android.py variant_overlays): a variant whose code had its cuts for this main build and whose RomFS rows, if any, applied to the
     // player's own files → its RomFS overlay folder in the pack ("-" for none). A variant without a row (another game version, an older pack) is not started (GameActivity)
@@ -79,6 +80,8 @@ final class Pack {
         contract = Contract.of(rows);
         List<String> mb = rows.get("made_by");
         madeBy = mb == null || mb.isEmpty() ? "" : mb.get(0);
+        List<String> us = rows.get("ui_shape");
+        uiShape = us == null || us.isEmpty() ? "" : us.get(0).trim();
         for (String v : rows.getOrDefault("scene_res", List.of())) {
             String[] c = v.split("\t", 2);
             if (c.length == 2) scenes.put(c[0], c[1]);
@@ -96,28 +99,47 @@ final class Pack {
         }
     }
 
+    /** The pack's UI overlay folder for this start (its ui_shape row), when the env passes a picture shape other than 16:9 (DM_VK_PICTURE_ASPECT) and the folder is there; else null */
+    static String uiOverlay(Pack pack, File packDir, List<String> env) {
+        if (pack == null || pack.uiShape.isEmpty() || pack.uiShape.equals("-")) return null;
+        boolean other = false;
+        for (String kv : env) {
+            if (!kv.startsWith("DM_VK_PICTURE_ASPECT=")) continue;
+            String[] wh = kv.substring("DM_VK_PICTURE_ASPECT=".length()).split(":");
+            try { other = wh.length == 2 && Math.abs(Double.parseDouble(wh[0]) / Double.parseDouble(wh[1]) - 16.0 / 9.0) > 0.01; } catch (NumberFormatException e) { other = false; }
+        }
+        File d = new File(packDir, pack.uiShape);
+        return other && d.isDirectory() ? d.getPath() : null;
+    }
+
     /** A program pack's code: "program/&lt;n&gt;" (BuildCheck.module reads it from DumpLayout.programDir), null for the game's own (program 0) */
     String programSelector() { return program > 0 ? "program/" + program : null; }
 
     /**
-     * Indexed guest mounts: existing romfs_program paths in a folder, or the application's and selected member's own trees in a member-aware NUP.
+     * A program pack's DM_ROMFS_PROGRAM_&lt;i&gt; values for a dump folder: each romfs_program row's folder (relative to the dump, as pack_android.py writes it) when
+     * it is there; for a .nup (PEANUTS: NUP.md, Programs), each row's package of this .nup when it has it with a RomFS (&lt;the .nup&gt;:&lt;selector&gt;/romfs);
+     * empty for another pack
      */
     Map<Integer, String> romfsProgramPaths(File game) throws IOException {
         Map<Integer, String> out = new LinkedHashMap<>();
         if (program == 0) return out;
         if (Nup.isNup(game)) {
-            Nup n = Nup.open(game);
-            String own = n.programRomfs(titleId);
-            if (own != null) {
-                out.put(program, own);
-                if (n.base().romfsDir != Nup.NONE) out.put(0, Nup.spec(game, "base", "romfs"));
+            try {
+                Nup n = Nup.open(game);
+                for (Map.Entry<Integer, String> e : romfsProgram.entrySet()) {
+                    Nup.Ref r;
+                    try { r = Nup.parse(e.getValue()); } catch (IllegalArgumentException x) { continue; }
+                    Nup.Pkg p = r == null || r.selector == null ? null : n.find(r.selector);
+                    if (p != null && p.romfsDir != Nup.NONE) out.put(e.getKey(), Nup.spec(game, r.selector, "romfs"));
+                }
+            } catch (IOException x) {
+                // unreadable: the host goes without them, as for a missing folder
             }
             return out;
         }
         for (Map.Entry<Integer, String> e : romfsProgram.entrySet()) {
-            File d = e.getKey() == program ? romfs(game) : new File(game, e.getValue());
-            if (e.getKey() == 0 && !d.isDirectory()) d = new File(DumpLayout.path(game, 0, "romfs"));  // a pack made from a member-aware NUP, now with the folder
-            if (d != null && d.isDirectory()) out.put(e.getKey(), d.getPath());
+            File d = new File(game, e.getValue());
+            if (d.isDirectory()) out.put(e.getKey(), d.getPath());
         }
         return out;
     }
@@ -247,13 +269,24 @@ final class Pack {
         return out;
     }
 
+    /**
+     * PEANUTS: the shader inputs digest of the build kit the pack was built with, as its record names it (&lt;pack&gt;/kit/kit.tsv, Kits.keep), null without one.
+     * A kit fix with new shader tables then counts from the build that takes it, and the library stays current for the kit it was made from until then
+     */
+    static String keptInputs(File dir) {
+        try {
+            for (String l : Files.readAllLines(new File(dir, "kit/kit.tsv").toPath(), StandardCharsets.UTF_8))
+                if (l.startsWith("shader_inputs\t") && l.length() > 14) return l.substring(14).trim();
+        } catch (IOException e) { /* no record: a bundled APK's pack, or one built before kits */ }
+        return null;
+    }
+
     /** Why the game (titleId) would draw nothing with this pack folder, in one sentence; null when it has this APK's shader library built from that game's profile */
     static String libraryProblem(File dir, String titleId) {
         Profile prof = Profile.of(titleId);
         if (guestVulkan(titleId)) return embeddedShaders(dir, prof);  // PEANUTS: do not accept an unrelated shader library.
-        String inputs = prof == null ? "unknown" : prof.shaderInputs;
         File lib = libraryOf(dir);
-        if (lib != null) return inputsProblem(lib, titleId);
+        if (lib != null) return inputsProblem(dir, lib, titleId);   // PEANUTS: against the build kit's inputs when the pack has its record (keptInputs)
         List<String> have = libraryVersions(dir);
         String need = BuildConfig.NX_DMSH_VK_CHAIN;
         if (have.isEmpty()) return "The pack folder " + dir + " has no shader library: this app needs shaders/v-" + need + "/dmsh_vk.lib in it.";
@@ -262,12 +295,13 @@ final class Pack {
 
     /**
      * Why a library was not built from this APK's profile of the game, null when it was: its stamp (inputs.tsv beside it, else its header's) against the profile's shader
-     * inputs, as pack_android.py's library_current asks. The digest covers the shader tables and profile rows only (dmsh_chain.py inputs), not the translator chain, so a
-     * library of an older chain from the same tables passes: a library built from other shader tables loads but lacks or misplaces shaders
+     * inputs, as pack_android.py's library_current asks, or those of the build kit the pack folder dir was built with (keptInputs). The digest covers the shader tables
+     * and profile rows only (dmsh_chain.py inputs), not the translator chain, so a library of an older chain from the same tables passes: a library built from other
+     * shader tables loads but lacks or misplaces shaders
      */
-    static String inputsProblem(File lib, String titleId) {
+    static String inputsProblem(File dir, File lib, String titleId) {
         Profile prof = Profile.of(titleId);
-        String inputs = prof == null ? "unknown" : prof.shaderInputs;
+        String kit = keptInputs(dir), inputs = kit != null ? kit : prof == null ? "unknown" : prof.shaderInputs;   // PEANUTS: those of the build kit the pack was built with
         if ("unknown".equals(inputs)) return null;
         Map<String, String> st = new LinkedHashMap<>();
         try {
@@ -286,8 +320,8 @@ final class Pack {
             }
         }
         if (inputs.equals(st.get("inputs"))) return null;
-        return "The pack's shader library was built from other shader tables (inputs " + st.get("inputs") + ") than this app's (" + inputs
-                + "): its shaders need making again.";
+        return "The pack's shader library was built from other shader tables (inputs " + st.get("inputs") + ") than " + (kit != null ? "its build kit's" : "this app's")
+                + " (" + inputs + "): its shaders need making again.";
     }
 
     /** The library a launch plays (null for a guest Vulkan bank, which is in the rewritten main) and, when it is not this version's own, the sentence that says so */
@@ -312,13 +346,13 @@ final class Pack {
                 + " still play with this one. A shader update is optional: Prepare again makes this version's.";
         if (older == null && (older = legacyLibrary(dir, titleId)) != null) notice = ShaderLibs.LEGACY_WARNING;
         if (older == null) throw new IOException(problem);
-        String tables = inputsProblem(older, titleId);
+        String tables = inputsProblem(dir, older, titleId);
         if (tables != null) throw new IOException(tables);
         return new Launch(older, notice);
     }
 
     /**
-     * pack.tsv's optional rows of the pack contract (scripts/pack_android.py contract_rows; docs/reference/packing.md, The pack contract), read tolerantly: a pack made
+     * pack.tsv's optional rows of the pack contract (scripts/pack_android.py contract_rows; peanuts-docs/reference/packing.md, The pack contract), read tolerantly: a pack made
      * before a row has none of it, and the row is then empty here, never an error. The format stays 1 (FORMAT): a new fact is a new optional row (PackContractJvmTest).
      */
     static final class Contract {
@@ -449,10 +483,6 @@ final class Pack {
         String id = titleIdOf(game);
         if (Profile.of(id) != null) return id;
         for (Profile p : Profile.otherPrograms(id)) {
-            if (Nup.isNup(game)) {
-                if (Nup.open(game).hasProgram(p.titleId)) return p.titleId;
-                continue;
-            }
             File d = DumpLayout.programDir(game, Profile.program(p.titleId));
             File npdm = d == null ? null : new File(d, "exefs/main.npdm");
             if (npdm != null && npdm.isFile() && programId(npdm).equals(p.titleId)) return p.titleId;
@@ -514,7 +544,6 @@ final class Pack {
      * no such package or it has no RomFS; IOException when the .nup cannot be read
      */
     String romfsPath(File game) throws IOException {
-        if (program > 0 && Nup.isNup(game)) return Nup.open(game).programRomfs(titleId);
         // PEANUTS begin: direct NSP/XCI dump folder -> nsp:<base>[|<update>] for host DM_ROMFS
         if (DumpLayout.Direct.is(game)) {
             List<File> missing = DumpLayout.Direct.missing(game);
@@ -552,7 +581,7 @@ final class Pack {
      * identical code, so the pack plays it as it is; another build is not found here, and BuildCheck refuses it
      */
     String gameVersion(File game) {
-        if (program > 0) return programSelector();   // a program pack: its program/<n> folder (BuildCheck.module reads it), not one of program 0's versions
+        if (program > 0) return programSelector();   // a program pack: its program/<n> folder or .nup packages (BuildCheck.mod reads them), not one of program 0's versions
         long v = DumpLayout.versionWith(game, BuildCheck.builds(this));
         return v >= 0 ? String.valueOf(v) : version;
     }
@@ -587,7 +616,7 @@ final class Pack {
      * NUP.md), for each aoc row: the game's own .nup when it has that addon, else the .nup the row names (relative to the folder holding the game) when it is
      * there and has it, else no link: the game runs without that DLC, and skipped (when not null) gets a line naming it. The game's own .nup used to be linked
      * for a row it had no addon for (a pack made from a folder, or from another .nup with the DLC): the host reported the DLC as owned and stopped at its
-     * mount (Forgejo #30, docs/reference/packing.md)
+     * mount (Forgejo #30, peanuts-docs/reference/packing.md)
      */
     /** Makes a symbolic link (GameActivity: Os.symlink, its errno in the message; the JVM tests: Files.createSymbolicLink) */
     interface Linker { void link(String target, String path) throws IOException; }

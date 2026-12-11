@@ -1,4 +1,4 @@
-"""Build kits (peanuts/docs/BUILD-KITS.md): a remote APK downloads each game's tables when it builds the game.
+"""Build kits (peanuts-docs/development/BUILD-KITS.md): a remote APK downloads each game's tables when it builds the game.
 
 The pure part runs on the JVM (android/app/src/jvmtest/java/dev/peanuts/build/KitsJvmTest.java, with stand-ins for Context and BuildConfig): the manifest,
 a kit file, the cache, placing a kit and the pairs kept in the pack. The source checks say that build.gradle, the build, the packer and the build card keep to
@@ -18,7 +18,7 @@ STUBS = {
     'android/content/Context.java': '''package android.content;
 import java.io.*;
 public class Context {
-    public static byte[] baked, bakedHistory;
+    public static byte[] baked, bakedHistory, bakedTables;
     public File files;
     public File getFilesDir() { return files; }
     public Context getAssets() { return this; }
@@ -26,11 +26,12 @@ public class Context {
     public InputStream open(String path) throws IOException {
         if (path.equals("kits/manifest.tsv") && baked != null) return new ByteArrayInputStream(baked);
         if (path.equals("kits/history.tsv") && bakedHistory != null) return new ByteArrayInputStream(bakedHistory);
+        if (path.equals("kits/patches-sha256.tsv") && bakedTables != null) return new ByteArrayInputStream(bakedTables);
         throw new FileNotFoundException(path);
     }
 }''',
     'dev/nxnative/android/BuildConfig.java': '''package dev.nxnative.android;
-public final class BuildConfig { public static final String NX_KITS = "remote", VERSION_NAME = "0.1.10", NX_KITS_KEY = "", NX_PROFILES = ""; public static final boolean NX_MOD_KITS = true; }''',
+public final class BuildConfig { public static final String NX_KITS = "remote", VERSION_NAME = "0.1.10", NX_KITS_KEY = "", NX_PROFILES = "", NX_DMSH_VK_CHAIN = "0123456789ab"; public static final boolean NX_MOD_KITS = true; }''',
 }
 
 
@@ -81,6 +82,15 @@ class Wiring(unittest.TestCase):
         self.assertIn('"Allow build kit downloads"', lib, 'the build card asks')
         self.assertIn('Download build kits', read(APP / 'src/main/java/dev/peanuts/ui/KitsUi.java'), 'and Settings has the switch')
 
+    def test_a_pending_fix_waits_for_its_kit(self):
+        """The cover and the check at the start ask KitsAhead.judged, which brings the newer kit of a pending fix when a check may download, and asks as before
+        (FIX_BUILD) when the app brings no kit by itself (Only when I build); KitsJvmTest covers Kits.fix's own part"""
+        a = read(BUILD / 'KitsAhead.java')
+        self.assertIn('String fix = judged(c, e.getKey(), e.getValue(), log);', a)
+        self.assertIn('if (PeanutsPrefs.kitsAhead(c).equals("build")) return Kits.FIX_BUILD;', a)
+        self.assertLess(a.index('if (!mayDownload(c)) return fix;'), a.index('Kits.bring(c, titleId, log)'))
+        self.assertIn('dev.peanuts.build.KitsAhead.judged(a, e.getKey(), e.getValue()', read(APP / 'src/main/java/dev/peanuts/ui/Library.java'))
+
     def test_build_gets_the_kit_first(self):
         s = read(BUILD / 'BuildService.java')
         self.assertLess(s.index('stepKit(r);'), s.index('File dump = stepImport(r);'), 'the kit before the import: a missing one stops in seconds')
@@ -108,7 +118,8 @@ class Wiring(unittest.TestCase):
         ui = APP / 'src/main/java/dev/peanuts/ui'
         k = read(ui / 'KitsUi.java')
         self.assertIn('"Allow unsigned build kits"', k)
-        for words in ('The project has not checked it', 'It can make that game build or play wrongly', 'It cannot change other games or the app'):
+        for words in ('The project has not checked it', 'It can make that game build or play wrongly', 'It cannot bring code or code patches',
+                      "where the app's own hooks sit in that game's code", 'for that game only'):
             self.assertIn(words, k, 'the warning says what it means')
         self.assertIn('Kits.allowUnsigned(a, true)', k[k.index('"Allow unsigned build kits?"'):], 'on asks once more')
         imp = read(ui / 'KitImportUi.java')

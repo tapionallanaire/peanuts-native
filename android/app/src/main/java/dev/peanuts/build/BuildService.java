@@ -636,7 +636,7 @@ public final class BuildService extends Service {
     }
 
     /**
-     * What the ready message adds when the build took part of its work from earlier builds (issue #120, peanuts/docs/INCREMENTAL-BUILD.md): how long it took and what
+     * What the ready message adds when the build took part of its work from earlier builds (issue #120, peanuts-docs/development/INCREMENTAL-BUILD.md): how long it took and what
      * came from them, read from this build's step logs (BuildReuse). Empty for a build that kept nothing, or when the logs cannot be found
      */
     private String reused(BuildRequest r, File dump) {

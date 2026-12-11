@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build kits and mod kits for developers (peanuts/docs/BUILD-KITS.md, "Making and checking kits"): make each game's kit, prove it right, compare two releases and try kits
+"""Build kits and mod kits for developers (peanuts-docs/development/BUILD-KITS.md, "Making and checking kits"): make each game's kit, prove it right, compare two releases and try kits
 on a phone. Python 3 and its standard library only; every command exits non-zero on any problem.
 
   kits.py build [--only <title ID>...] [--add <title ID>...] [--version V]
@@ -14,7 +14,7 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
       the unsigned kits into the phone's Download folder (shared storage, never an app's own files): pick one with Use a kit file… and answer the question.
   kits.py verify [<dir>] [--complete] [--only <title ID>...] [--twice [--version V]] [--allow-dev-seeds]
       each kit, the manifest and the game index in <dir> (default android/app/build/nxkits) against the tree and build.gradle's own rules, and no kit's
-      baseline below the newest retired default-gate epoch (docs/env_gates_retired.tsv), and from 0.2.0 on each kit's minimum app version (min-app);
+      baseline below the newest retired default-gate epoch (peanuts-docs/reference/env_gates_retired.tsv), and from 0.2.0 on each kit's minimum app version (min-app);
       --twice runs nxKits twice first and wants the same bytes both times.
   kits.py equivalence [--only <title ID>...]
       from the tree alone: a remote tools.zip with each game's kit placed over it (Kits.place) holds what a bundled tools.zip holds of the game.
@@ -346,16 +346,45 @@ def read_kit(path):
         raise Problem(f'{Path(path).name}: not a zip ({e})')
 
 
-def kit_tsv(g, files, hashes=None):
-    """kit.tsv as nxKits writes it for these files (every entry but kit.tsv), with the build digest (dm/games/) and the play digest (profiles/). hashes: the files'
-    SHA-256s, their own when None (kit_digest)"""
+def kit_tsv(g, files, hashes=None, shaders=True):
+    """kit.tsv as nxKits writes it for these files (every entry but kit.tsv), with the build digest (dm/games/), the play digest (profiles/) and the shader
+    inputs digest (shader_inputs). hashes: the files' SHA-256s, their own when None; shaders=False: without the shader inputs row, which the files decide (kit_digest)"""
     names = sorted(files)
     hashes = hashes or {n: sha(files[n]) for n in names}
     digest = lambda part: sha(''.join(f'{n}\t{hashes[n]}\n' for n in names if n.startswith(part) and not is_delta(n)).encode('utf-8'))
     build, play = digest('dm/games/'), digest('profiles/')
     profile = files.get(f'profiles/{g}.profile.bin')
     head = ['format\t1', f'title_id\t{g}', f'profile_schema\t{profile[:8].hex() if profile else ""}', f'build\t{build}', f'play\t{play}']
+    head += [f'shader_inputs\t{shader_inputs(g, files)}'] * shaders
     return '\n'.join(head + [f'file\t{n}\t{hashes[n]}' for n in names]) + '\n', build, play
+
+
+def shader_inputs(g, files):
+    """A kit's shader inputs digest from its own files, as build.gradle's shaderInputsOf makes it from the tree for the game index: a guest Vulkan game's lock
+    (guest_spirv, guest_vulkan), else dmsh_chain.py's inputs (its shader tables and game.tsv's nvn_* and shader_* rows), which a library's inputs.tsv names.
+    The app checks the pack's library and a newer kit against it (Pack.libraryProblem, Kits.fix)"""
+    gd = f'dm/games/{g}/'
+    for key, form in (('guest_spirv', 'spirv'), ('guest_vulkan', 'vulkan')):
+        rows = [line.rstrip('\t').split('\t')[1:] for line in files.get(gd + 'game.tsv', b'').decode('utf-8').splitlines() if line.startswith(key + '\t')]
+        if rows:
+            return f'{form}:' + (':'.join(rows[0]) if form == 'spirv' else rows[0][0])
+    for p in ('dm/games', 'dm/gfx/tools'):
+        if str(REPO / p) not in sys.path:
+            sys.path.insert(0, str(REPO / p))
+    before, sys.dont_write_bytecode = sys.dont_write_bytecode, True   # no dm/games/__pycache__: release-kits.sh wants dm/games as committed, ignored files too
+    try:
+        import dmsh_chain
+        import game as profile
+    finally:
+        sys.dont_write_bytecode = before
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t) / g
+        d.mkdir()
+        (d / 'game.tsv').write_bytes(files.get(gd + 'game.tsv', b''))   # none (no kit nxKits makes): a profile of no rows
+        for n in dmsh_chain.INPUT_TABLES:
+            if gd + n in files:
+                (d / n).write_bytes(files[gd + n])
+        return dmsh_chain.inputs(profile.Game(d))
 
 
 def kit_listing(path, g):
@@ -836,7 +865,7 @@ def kit_digest(repo, g, files):
     hashes, seed = {n: sha(b) for n, b in files.items()}, prewarm(repo).get(g)
     if seed and f'profiles/{g}.seed' in hashes:
         hashes[f'profiles/{g}.seed'] = seed
-    return sha(kit_tsv(g, files, hashes)[0].encode('utf-8'))
+    return sha(kit_tsv(g, files, hashes, shaders=False)[0].encode('utf-8'))
 
 
 def stale(repo, d, rows):
@@ -1044,7 +1073,7 @@ def check_baselines(repo, d, app, rows):
     game without a baseline row (0) through, and a gate that retires later changes no game.tsv, so nxGenericProfiles does not run game.py again"""
     if str(REPO / 'dm/tools') not in sys.path:
         sys.path.insert(0, str(REPO / 'dm/tools'))   # here, not at the top: the subcommands that check no floor run without dm/tools
-    import env_switches  # the default gates' table and the window F to E (docs/development.md "Default gates")
+    import env_switches  # the default gates' table and the window F to E (peanuts-docs/development/development.md "Default gates")
     floor, out = env_switches.window(repo)[0], []
     for g, row in rows.items():
         b = row.get('baseline')

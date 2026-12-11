@@ -56,7 +56,7 @@ The test app with this profile only (`-PnxGames=010013C00E930000`), the pack mad
 
 Cinematics play at 30 fps, as the game asks, and the game at 60. Input was the Odin 2's built-in controls; the touchscreen was not used.
 
-**Push descriptors on Qualcomm's driver before 512.800.** With push descriptors on (the default), the Odin 2's Qualcomm driver showed brief lighting artefacts in play; with `DM_VK_PUSH_DESC=0` in `env-010013C00E930000.txt` the same stretch showed none, and with the line removed they came back. Turnip showed none with push descriptors on. The profile asked for `push_desc_qcom_old off` (draw and compute layouts took descriptor sets on that driver only), as Untitled Goose Game and Sea of Stars did; since 0.1.11 the replay's rule for Qualcomm's driver before 512.800 (descriptor writes one thread at a time, `DM_VK_DESC_LOCK`) replaces the profile's `push_desc_qcom_old off` for every game (the log says `[auto] DM_VK_DESC_LOCK=1`), not yet checked on this game ([rendering.md](../../../docs/reference/rendering.md#push-descriptors-corrupt-deferred-ubo-updates-inside-a-render-pass-on-qualcomms-driver-android)). It cost no CPU here: command recording took 2.10 ms a frame (median) both ways. The artefacts were too brief to catch in a screenshot.
+**Push descriptors on Qualcomm's driver before 512.800.** With push descriptors on (the default), the Odin 2's Qualcomm driver showed brief lighting artefacts in play; with `DM_VK_PUSH_DESC=0` in `env-010013C00E930000.txt` the same stretch showed none, and with the line removed they came back. Turnip showed none with push descriptors on. The profile asked for `push_desc_qcom_old off` (draw and compute layouts took descriptor sets on that driver only), as Untitled Goose Game and Sea of Stars did; since 0.1.11 the replay's rule for Qualcomm's driver before 512.800 (descriptor writes one thread at a time, `DM_VK_DESC_LOCK`) replaces the profile's `push_desc_qcom_old off` for every game (the log says `[auto] DM_VK_DESC_LOCK=1`), not yet checked on this game ([rendering.md](../../../peanuts-docs/reference/rendering.md#push-descriptors-corrupt-deferred-ubo-updates-inside-a-render-pass-on-qualcomms-driver-android)). It cost no CPU here: command recording took 2.10 ms a frame (median) both ways. The artefacts were too brief to catch in a screenshot.
 
 **Frame rate.** The game asks for 60 fps and held it on both devices and both drivers; the profile offers no cap. The game has no on-screen timer and the host has no game-speed line for it, so game speed is not measured (see Open).
 
@@ -74,9 +74,9 @@ On the release list from 0.1.10 (`peanuts/release-titles.txt`, so in the default
 
 General host changes first needed here; each applies to every game:
 
-- **`hid::GetDebugPadStates`**, the history form (`hle_hid.c`): [History reads fill every requested entry](../../../docs/reference/services.md#history-reads-fill-every-requested-entry).
-- **Unity 6 memory with no StandardAllocator and no heap**, and the NSP script's 5 GB block for every game with an NPDM system resource (`profile_guess.py`): [Unity 6 takes its memory with no StandardAllocator and no heap](../../../docs/reference/memory.md#unity-6-takes-its-memory-with-no-standardallocator-and-no-heap), [dm/games/README.md, Adding a game](../README.md#adding-a-game).
-- **Unity 6 `Shader` objects** read from the bundles' own type trees: [Unity 6 Shader objects](../../../docs/reference/shaders.md#unity-6-shader-objects).
+- **`hid::GetDebugPadStates`**, the history form (`hle_hid.c`): [History reads fill every requested entry](../../../peanuts-docs/reference/services.md#history-reads-fill-every-requested-entry).
+- **Unity 6 memory with no StandardAllocator and no heap**, and the NSP script's 5 GB block for every game with an NPDM system resource (`profile_guess.py`): [Unity 6 takes its memory with no StandardAllocator and no heap](../../../peanuts-docs/reference/memory.md#unity-6-takes-its-memory-with-no-standardallocator-and-no-heap), [dm/games/README.md, Adding a game](../README.md#adding-a-game).
+- **Unity 6 `Shader` objects** read from the bundles' own type trees: [Unity 6 Shader objects](../../../peanuts-docs/reference/shaders.md#unity-6-shader-objects).
 
 ## Open
 

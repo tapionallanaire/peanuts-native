@@ -3,8 +3,12 @@
 A pack's code key counts as current when it was made with the current REWRITER files or with any of them replaced by a kept copy. The key of a pack
 some commit's tools made is one of those only when every REWRITER file of that commit is the current file or a kept copy (a covered tool set).
 
-Proof: each covered tool set of the window (below) rewrites the synthetic modules here byte for byte as the current files do (every output file but
-build_src.sha256, which names the files). A copy whose tool set rewrites them differently is not an equivalent: its packs must rewrite.
+Proof: each covered tool set of the window (below), and each copy alone in the current file's place, rewrites the synthetic modules here byte for byte as
+the current files do (every output file but build_src.sha256, which names the files). A copy whose tool set rewrites them differently is not an equivalent:
+its packs must rewrite. The modules cover each rule a rewriter change has moved since (a Unity 2018 module for the ThreadedStreamBuffer rule, which
+runs on every such module since that change: the copies of patch_nso.py from before it went then, with the companions and copies no tool set used after;
+a module with both halves of the task ring for the ue3_task_ring rule, with which the copy of patch_nso.py from before it went;
+a main with Unreal Engine 3's GMalloc setup for the ue3_gmalloc rule)
 
 Cap: a copy stays only while it completes a covered tool set of the window: the tools of the newest WINDOW releases (tags v<x>.<y>.<z>-<n>) and of
 every commit since the oldest of them. A copy no such tool set uses completes the key of no pack those tools made: it only makes the launcher and the
@@ -155,7 +159,7 @@ class Cap(unittest.TestCase):
             self.assertEqual(len(rows), len(set(rows)), f'{companion(name)}: a `with` row twice')
 
     def test_folder_names(self):
-        for p in EQUIV.iterdir():
+        for p in EQUIV.iterdir() if EQUIV.is_dir() else []:
             self.assertRegex(p.name, r'^(.+)\.[0-9a-f]{12}$')
             if code_of(p.name):   # a companion: only beside its code copy, which is a copy of a REWRITER file
                 self.assertTrue((EQUIV / code_of(p.name)).is_file(), f'{p.name} without {code_of(p.name)}: delete it with its code copy, never alone')
@@ -194,12 +198,15 @@ def corpus():
     from test_exclusive_window import WORDS as EXCLUSIVE
     x18 = [0xaa0003f2, 0xf9400641, 0x91000652, 0xf9000252, RET]   # mov x18, x0; ldr x1, [x18, #8]; add x18, x18, #1; str x18, [x18]; ret
     tls = [0xd53bd060, 0xf9400000, 0xd4000a01, RET]               # mrs x0, tpidrro_el0; ldr x0, [x0]; svc #0x50; ret
+    from test_unity_tsb import unity_2018_module
     mods = {'exclusive': {0x100: list(EXCLUSIVE)}, 'x18': {0x100: x18, 0x200: caller(0x200, 0x100)}, 'tls': {0x100: tls, 0x300: [NOP, 0xd53bd040, RET]}}
-    out = {}
-    for name, fns in mods.items():
-        raw = image(fns)
-        out[name] = make_nso((raw[:0x1000], raw[0x1000:0x3000], raw[0x3000:]))
-    return out
+    raws = {name: image(fns) for name, fns in mods.items()}
+    raws['unity2018'] = unity_2018_module()[0]   # the ThreadedStreamBuffer rule on a Unity 2018 module with no profile row (test_unity_tsb.py)
+    from test_ue3_task_ring import ring_module
+    raws['ue3_ring'] = ring_module()   # the task ring rule on a module with both halves of the ring, no profile row (test_ue3_task_ring.py)
+    from test_ue3_gmalloc import gmalloc_module
+    raws['ue3_gmalloc'] = gmalloc_module()   # the GMalloc setup rule on a main with UE3's setup, no profile row (test_ue3_gmalloc.py)
+    return {name: make_nso((raw[:0x1000], raw[0x1000:0x3000], raw[0x3000:])) for name, raw in raws.items()}
 
 
 def rewrite(tools, name, nso, work):
@@ -228,12 +235,16 @@ class Proof(unittest.TestCase):
         for n, got in self.current().items():
             self.assertIsInstance(got, dict, f'{n}: {got}')
             self.assertNotEqual(got['main.patched.bin'], got['main.orig.bin'], f'{n}: nothing rewritten, the module proves nothing')
-            self.assertTrue(got['main.sites.tsv'].strip(), n)
+            rows = [l for l in got['main.changed.tsv'].splitlines() if l and not l.startswith(b'#')]   # a word changed in place (unity2018's ldar) has no site row
+            self.assertTrue(got['main.sites.tsv'].strip() or rows, n)
 
     def test_every_covered_tool_set_rewrites_the_same(self):
         sets = window_sets()
-        if isinstance(sets, str):   # without history: each copy alone in the current files' place
-            sets = [({n.rsplit('.', 1)[0]: n}, []) for n in copies().values()]
+        sets = [] if isinstance(sets, str) else list(sets)
+        # and each copy alone in the current file's place, a combination the key takes too (rewrite_keys hashes every combination of copies): a copy no
+        # covered tool set uses (Cap names it) still fails here when it rewrites differently. Without history these are the only sets
+        alone = {tuple(sorted((f, n) for f, n in s.items() if n)) for s, _ in sets}
+        sets += [({n.rsplit('.', 1)[0]: n}, []) for n in copies().values() if ((n.rsplit('.', 1)[0], n),) not in alone]
         want = self.current()
         for i, (s, cs) in enumerate(sets):
             swap = {f: n for f, n in s.items() if n}

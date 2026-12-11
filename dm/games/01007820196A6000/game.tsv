@@ -1,4 +1,4 @@
-# PEANUTS: Red Dead Redemption (Rockstar's RAGE, Switch port by Double Eleven), SDK 15.3.2, NVN. Update v458752 holds the whole game (exefs and the complete RomFS).
+# Red Dead Redemption (Rockstar's RAGE, Switch port by Double Eleven), SDK 15.3.2, NVN. Update v458752 holds the whole game (exefs and the complete RomFS).
 # Started from the NSP script's provisional profile (profile_guess.py); memory keys are the survey's guess until measured on a device (README.md).
 
 # ---- Identity ----
@@ -31,9 +31,7 @@ app_pool	0xCD500000
 sys_resource	0x0
 
 # ---- Rendering ----
-# Qualcomm's driver before 512.800 (512.676, Adreno 740): with push descriptors a SIGSEGV in vkResetCommandBuffer (a freed pointer in the driver's own per-command-buffer
-# state is garbage) at the station clock of the opening, in 6 of 6 runs (also with DM_VK_PUSH_DELTA=0, DM_VK_ENC=0, DM_VK_CHUNK=0 or the validation layer, which reported
-# nothing about it); without them past it (README.md). Turnip and newer Qualcomm drivers keep push descriptors. DM_VK_PUSH_DESC still overrides it
+# Qualcomm's driver before 512.800 crashes in vkResetCommandBuffer at the opening with push descriptors, 6 of 6 runs (README.md, Push descriptors on Qualcomm's driver)
 push_desc_qcom_old	off
 
 # ---- Frame rate ----

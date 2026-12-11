@@ -35,7 +35,7 @@ final class AdvancedSettings {
 
     private static Map<String, String> meanings;
 
-    /** What a switch does, from docs/env_switches.tsv (assets/advanced/), for the developer rows; null when unknown */
+    /** What a switch does, from peanuts-docs/reference/env_switches.tsv (assets/advanced/), for the developer rows; null when unknown */
     static synchronized String meaning(Context c, String name) {
         if (meanings == null) {
             try (InputStream in = c.getAssets().open(AdvancedTable.MEANINGS_ASSET)) { meanings = AdvancedTable.meanings(new String(Streams.readAll(in), StandardCharsets.UTF_8)); }   // PEANUTS: Android 12 (Streams: the same call from API 33)

@@ -47,7 +47,7 @@ fps_lock	79e5950ffa85acf63e28c9aec051eac2	ms_f32	@0x13c94dc	1	0	NLG frame limite
 # PEANUTS: PC-staged Android caps. The Android host paces presents and updates this build's NLG limiter.
 fps_limit	30
 fps_limit_max	120
-fps_memory	79e5950ffa85acf63e28c9aec051eac2	frame_ms_f32	@0x13c94dc	1	0
+fpslocker	79e5950ffa85acf63e28c9aec051eac2	frame_ms_f32	@0x13c94dc	1	0
 
 # PEANUTS: Docked resolution changes keep several GPU-written images at one pool offset on Vulkan.
 # Use the full-resolution value at the six references to the docked scale constant in this build.
@@ -70,10 +70,6 @@ option_patch	DM_LM3_FIXED_RES	79e5950ffa85acf63e28c9aec051eac2	0x45df48	20692d1e
 option_patch	DM_LM3_FIXED_RES	79e5950ffa85acf63e28c9aec051eac2	0x867468	0078211e	00102e1e
 option_patch	DM_LM3_FIXED_RES	79e5950ffa85acf63e28c9aec051eac2	0x8674d4	0078211e	00102e1e
 
-# PEANUTS: on Turnip the opening bus cutscene stalled with 8,094 MiB of Vulkan images; the fixed resolution kept it near 460 MiB (README.md, Android).
-# PEANUTS: on by default on every driver (was Turnip only): the emulator mod archive lists the mod as required for this game, the image growth comes from the
-# changing render sizes, not from one driver, and the pin is for the doubled picture (#398) (README.md, Texture memory)
-recommend	any	option.DM_LM3_FIXED_RES=on
 
 # ---- Input ----
 # Luigi moves with the left stick and aims with the right; the D-pad calls up the Virtual Boo: the iPhone pad starts in the 3D layout, which has both

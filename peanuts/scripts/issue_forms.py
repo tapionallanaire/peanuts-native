@@ -222,7 +222,7 @@ STORAGE = ['Internal storage', 'microSD card', 'USB drive or SSD', "I don't know
 LOG_BLOCK = '<details>\n<summary>Log (click to expand)</summary>\n\n```text\npaste the log here, or delete this block when you attach the file\n```\n\n</details>\n'
 
 BUILD_LOG_HOW = ("Tap **Share log** on the game's card on Home (it shows while a build has stopped or failed), on the Prepare card, or hold the "
-                 "game's cover › **Storage** › **Share log…**, and pick **Newest build** when it asks; then **Save to a folder**, and drag that .zip "
+                 "game's cover › **Help** › **Share log…**, and pick **Newest build** when it asks; then **Save to a folder**, and drag that .zip "
                  "into this box as it is.")
 
 
@@ -308,7 +308,7 @@ def game_problem():
                 'A controller\'s gyro',
             ], multiple=True, required=False),
             text('log', 'Log of the run', (
-                "Right after the problem, before you start the game again: hold the game's cover › **Storage** › **Share log…** and pick "
+                "Right after the problem, before you start the game again: hold the game's cover › **Help** › **Share log…** and pick "
                 "**Newest game run** when it asks, or Settings › **Share log**. After \"The game stopped unexpectedly\", the dialog's **Share log** works too. Its "
                 "file name starts with the game's title ID.\n"
                 "Best: save the file, zip it and drag the .zip into this box. Or paste the whole log into the block below (it is collapsed in "
@@ -463,8 +463,8 @@ def builder_problem():
         'description': 'Building a game on a computer (BUILDER.md) or another tool of the repository fails',
         'labels': ['bug'],
         'body': [
-            md(f'Building on the device? Use **Build problem**. The desktop builder is described in [BUILDER.md]({REPO}/blob/main/peanuts/docs/'
-               'BUILDER.md). A problem with Peanuts Native Builder, the official Windows app, goes to '
+            md(f'Building on the device? Use **Build problem**. The desktop builder is described in [BUILDER.md]({REPO}/blob/main/peanuts-docs/development/'
+               'BUILDER.md). A problem with Peanuts Native Builder, the official app for Windows and Linux, goes to '
                '[its own issues](https://github.com/davdxpx/peanuts-native-builder/issues).\n'
                'Give paths only as far as they matter, and never attach game files, keys or anything the builder extracted from a game. '
                f'{LANGUAGE}\n'),
@@ -530,7 +530,7 @@ def host_gap():
         'body': [
             md('A game profile makes a game better than on the console; it should never be what makes the game work. When a game needs a key '
                'or a DM_ switch to draw or run correctly, the cause is in the shared core, and this form asks for that fix so every game gets it '
-               '(peanuts/docs/ARCHITECTURE.md). You can keep the key in your profile pull request meanwhile: link this issue in it. The '
+               '(peanuts-docs/project/ARCHITECTURE.md). You can keep the key in your profile pull request meanwhile: link this issue in it. The '
                'maintainer reads these in the triage pass. '
                f'{LANGUAGE}\n'),
             line('game', 'Game', 'Its name, title ID and version, as its card or sheet shows them.', 'Super Mario Odyssey, 0100000000010000, 1.4.1',

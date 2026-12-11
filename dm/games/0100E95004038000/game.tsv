@@ -36,17 +36,15 @@ shader_groups	/stream/=stream
 shader_note	Xenoblade Chronicles 2 shaders
 
 # ---- Frame rate ----
-# PEANUTS begin: reviewed FPSLocker Warehouse 2.1.0 (F77F1559371C0EC6) 60 fps support
+# Reviewed FPSLocker Warehouse 2.1.0 (F77F1559371C0EC6) 60 fps support
 # Whole 60 Hz divisors only (vsync_u32): default 30 fps, 60 fps selectable, Game owned skips the code plan.
 # Host monotonic elapsed time (time_ratio_f32 %0x0) replaces the Switch-only cntpct_el0 tick cave; cutscene flag main+0xbd7f40 caps cutscenes to 30 fps.
-# Observed at boot: nvnDeviceSetDepthMode near=-w.
-depth_mode	gl
 present_interval	display
 fps_limit	30
 fps_limit_min	30
-fps_limit_max	60
 fps_modes	30,60
-gpu_timestamps	segment
+# The game sets NVN depth mode near = -w (gl): stated so the first launch prepares its shader parts for it (#1537; 12,028 of 12,028 built, 0 discarded, on the Thor)
+depth_mode	gl
 fpslocker	f77f1559371c0ec6d50e78774ac59d95	vsync_u32	@0xb74bf0	2	0
 fpslocker	f77f1559371c0ec6d50e78774ac59d95	time_ratio_f32	%0x0	1	1:0.0333333333
 fpslocker	f77f1559371c0ec6d50e78774ac59d95	flag_cap_u8	@0xbd7f40	1	1:30
@@ -73,4 +71,3 @@ fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	m0x6aa14c	086940f9	p8:0x4
 fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	m0x6aa150	00013fd6	000540bd
 fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	d0x0	-	8988083d
 fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	d0x4	-	8988883c
-# PEANUTS end

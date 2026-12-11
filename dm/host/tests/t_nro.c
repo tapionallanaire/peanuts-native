@@ -120,6 +120,7 @@ int main(void) {
     assert(h_ro_LoadModule(&eh, raw[0], NULL, 32, 1) == 0 && eh.module == &g_eos_module && eh.state == 1 && eh.image == raw[0] && !g_mod[1].loaded);
     assert(h_ro_LookupModuleSymbol(&p, &eh, "EOS_Platform_Create") == 0 && p == (uintptr_t)&missing);
     assert(h_ro_LookupModuleSymbol(&p, &eh, "shared") != 0);
+    assert(h_ro_LookupModuleSymbol(&p, &eh, "EOS_NotAnExport") != 0);   // an EOS_* name the SDK does not export: not defined, as on Horizon
     assert(h_ro_LookupSymbol(&p, "EOS_Initialize") == 0 && p == (uintptr_t)&missing);
     h_ro_UnloadModule(&eh); assert(eh.state == 0 && !eh.module && g_eos_loads == 0);
     assert(h_ro_LookupSymbol(&p, "EOS_Initialize") != 0);

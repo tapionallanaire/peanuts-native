@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a change to the shader translator does to the games you have (CONTRIBUTING.md, "The shader chain"): each game's Android shader library built at
 the merge base of <base> and <head> and at <head>, and its entries compared by the entry hash a phone's delta update keeps an entry by
-(dm/gfx/tools/vk_android_delta.py, android/SHADERS.md#delta-updates). It prints how many entries change per game and in which stage, and writes those
+(dm/gfx/tools/vk_android_delta.py, peanuts-docs/development/android/SHADERS.md#delta-updates). It prints how many entries change per game and in which stage, and writes those
 counts (no hashes, no game data) to <work>/reports/<merge base>..<head>.tsv, which `pr_ready.py --impact --vk-work <work>` and
 `regress.py impact --vk-work <work>` show. It never refuses a change.
 
@@ -136,6 +136,13 @@ def read_report(path):
     return base, head, rows
 
 
+def smoke_route(text):
+    """'yes' when a smoke.tsv (its text, None without one) is a route regress.py runs, 'phone' when it has only android_ rows (a phone's, device_smoke.py;
+    the Mac skips it), else 'no'"""
+    keys = [l.split('\t')[0].strip() for l in (text or '').splitlines() if l.strip() and not l.startswith('#')]
+    return 'yes' if any(not k.startswith('android_') for k in keys) else 'phone' if keys else 'no'
+
+
 def impact_lines(work, base, head, paths, cwd=None):
     """The report's lines for pr_ready.py --impact and regress.py impact, [] when no changed path can change a library: a Markdown table of the games measured
     (release or source-built, whether it has a route, the counts), which pasted under the pull request's impact heading is its per-game impact table, then the
@@ -157,10 +164,10 @@ def impact_lines(work, base, head, paths, cwd=None):
     for g, (every, c) in sorted(rows.items()):
         name = next((l.split('\t')[1] for l in show(f'dm/games/{g}/game.tsv').stdout.splitlines() if l.startswith('name\t') and '\t' in l), g)
         st = show(f'dm/games/{g}/smoke.tsv')
-        keys = [l.split('\t')[0].strip() for l in st.stdout.splitlines() if l.strip() and not l.startswith('#')] if st.returncode == 0 else []
-        route = any(not k.startswith('android_') for k in keys)   # regress.py's route; one of only android_ rows is a phone's (device_smoke.py), the Mac skips it
+        kind = smoke_route(st.stdout if st.returncode == 0 else None)
+        route = kind == 'yes'
         if route and (c['changed'] or c['failing']): routes.append(g)
-        cells = [name.replace('|', '\\|'), g, 'release' if g in release else 'source-built', 'yes' if route else 'phone' if keys else 'no', f'{c["changed"]} of {c["entries"]}',
+        cells = [name.replace('|', '\\|'), g, 'release' if g in release else 'source-built', kind, f'{c["changed"]} of {c["entries"]}',
                  ', '.join(f'{s} {v}' for s, v in c['stages'].items()) or '-', c['new'], c['gone'], c['failing'], f'every {every}th' if every > 1 else 'all']
         out.append('| ' + ' | '.join(map(str, cells)) + ' |')
     if routes: out += ['', f'run their routes: {", ".join(routes)} (dm/games/<id>/smoke.tsv; scripts/regress.py check --games {",".join(routes)})']

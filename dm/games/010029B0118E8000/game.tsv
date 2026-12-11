@@ -41,8 +41,6 @@ fps_lock	799d1061182c1302e08e706b84ce76e5	ticks_u32	0xed96a8/0x30	1	19200000	Cri
 fps_lock	799d1061182c1302e08e706b84ce76e5	ticks_u32	0xed96a8/0x28	1	1920000	Criterion frame ticks / 10
 fps_lock	799d1061182c1302e08e706b84ce76e5	secs_f32	0xeffc60/0x30	1	0	Criterion 2D game step
 fps_lock	799d1061182c1302e08e706b84ce76e5	secs_f32	0xeffc60/0x50	1	0	Criterion 3D game step
-# The game waits on its fence every frame (two SyncWaits): with Metal encoding on the submit thread its 60 fps frame took 18.1 ms (55 fps), on its own thread 16.7
-enc_thread	on
 
 # ---- Shader split ----
 shader_groups	/RU/=ru /EN_US/=enus /IT/=it /DE/=de /ES/=es /FR/=fr /JA/=ja /UI/=ui /DECALLIBRARY/=decallibrary /VEHICLES/=vehicles /PREMADEWRAPS/=premadewraps /SEACREST/=seacrest /GAMELOGIC/=gamelogic /SOUND/=sound /CHARACTERS/=characters /AI/=ai /ENVIRONMENT/=environment /ENVIRONMENTSETTINGS/=environmentsetti /GPGPU/=gpgpu /POSTFX/=postfx

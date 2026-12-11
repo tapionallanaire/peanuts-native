@@ -238,7 +238,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('case "reimport": titleId(true); flag("confirm"); flag("delete_first"); break;   // the question itself is answered where the plan is known '
                       '(CtlPort.reimport: needs_confirm)\n', req)
         self.assertIn('case "import_pack": importPack(a, r, res); break;', text(OWN / 'ctl/Ctl.java'))
-        self.assertIn('`import_pack`', text(REPO / 'peanuts/docs/CONTROL.md'))
+        self.assertIn('`import_pack`', text(REPO / 'peanuts-docs/development/CONTROL.md'))
 
     def test_busy_has_one_spelling(self):
         """Every use of PackImport's busy set goes through key(): busy() upper-cased the title ID and take() and give() did not (igawa6's review of #260)"""

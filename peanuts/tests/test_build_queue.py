@@ -245,7 +245,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('r.stopAsked()', ctl)
         status = read(APP / 'main/java/dev/peanuts/ctl/Status.java')
         self.assertIn('m.put("queue", BuildPipeline.queueSnapshot());', status)
-        doc = read(REPO / 'peanuts/docs/CONTROL.md')
+        doc = read(REPO / 'peanuts-docs/development/CONTROL.md')
         self.assertIn('`queue`', doc)
         self.assertIn('queued', doc)
 

@@ -28,7 +28,7 @@ final class DumpLayout {
                 for (Nup n : all)
                     for (Nup.Pkg p : n.packages) {
                         long v = p.kind == Nup.BASE ? 0L : p.version;
-                        if ((p.kind == Nup.BASE || p.kind == Nup.UPDATE) && isFile(n, p, "exefs/main") && !out.contains(v)) out.add(v);
+                        if ((p.kind == Nup.BASE || p.kind == Nup.UPDATE) && p.program() == 0 && isFile(n, p, "exefs/main") && !out.contains(v)) out.add(v);
                     }
             } else {
                 if (new File(root(new File(dump, "base")), "exefs/main").isFile()) out.add(0L);   // a one-version folder (exefs/ at its top) has no version number: not here
@@ -76,6 +76,7 @@ final class DumpLayout {
                 all.addAll(Nup.companions(dump));   // the DLC and other versions beside an NSP game, each an NSP of its own
                 for (Nup n : all)
                 for (Nup.Pkg p : n.packages) {
+                    if (p.program() != 0) continue;   // PEANUTS: another program of the game (NUP.md, Programs): its pack reads it
                     if (p.kind == Nup.BASE) out.add(new Item("base", "Base game", p.exefsDir == Nup.NONE ? "no game code of its own" : null));
                     else if (p.kind == Nup.UPDATE)
                         out.add(new Item("update", "Update " + versionLabel(prof, p.version), "version " + p.version + (supported.contains(p.version) ? ", a build this app supports" : "")
@@ -379,21 +380,11 @@ final class DumpLayout {
             try { other = Pack.playableIdOf(dump); } catch (IOException e) { other = f.titleId; }
             if (!other.equals(f.titleId) && Pack.guestVulkan(other)) {
                 int n = Profile.program(other);
-                String romfs;
-                if (nup) {
-                    try {
-                        Nup obj = Nup.open(dump);
-                        romfs = obj.programRomfs(other);
-                        f.version = obj.base().version;
-                        f.dlc = obj.of(Nup.ADDON).size();
-                    } catch (IOException e) { return e.getMessage(); }
-                } else {
-                    File member = programDir(dump, n, f);
-                    File r = member == null ? null : new File(member, "romfs");
-                    romfs = r != null && nonEmpty(r) ? r.getPath() : null;
-                    File[] dlc = new File(dump, "dlc").listFiles(File::isDirectory);
-                    f.dlc = dlc == null ? 0 : dlc.length;
-                }
+                File member = programDir(dump, n, f);   // a folder dump's program n (a .nup's programs are packages of their own: Pack.playableIdOf keeps its card program 0's)
+                File r = member == null ? null : new File(member, "romfs");
+                String romfs = r != null && nonEmpty(r) ? r.getPath() : null;
+                File[] dlc = new File(dump, "dlc").listFiles(File::isDirectory);
+                f.dlc = dlc == null ? 0 : dlc.length;
                 if (romfs == null) return "Program " + n + " has no RomFS with files.";
                 f.titleId = other;
                 Profile selected = Profile.of(other);

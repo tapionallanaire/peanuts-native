@@ -1,4 +1,4 @@
-"""The developer side of build kits (peanuts/scripts/kits.py and release-kits.sh, peanuts/docs/BUILD-KITS.md "Making and checking kits").
+"""The developer side of build kits (peanuts/scripts/kits.py and release-kits.sh, peanuts-docs/development/BUILD-KITS.md "Making and checking kits").
 
 Runs without Android, a JDK or a phone: kits.py verify on small kits made here the way nxKits makes them, a right one and each broken case; equivalence for
 every profile in dm/games (a remote tools.zip with the kit placed holds what a bundled one does); diff's classes; the versions' rules, their notes in
@@ -38,14 +38,32 @@ def kit_zip(g, files, tsv_edit=None, time=kits.KIT_TIME, comment=b'Developed by 
     names = sorted(files)
     dig = lambda part: sha(''.join(f'{n}\t{sha(files[n])}\n' for n in names if n.startswith(part) and not n.endswith('/vk_delta.tsv')).encode())   # in no digest
     profile = files.get(f'profiles/{g}.profile.bin', b'')
-    tsv = '\n'.join(['format\t1', f'title_id\t{g}', f'profile_schema\t{profile[:8].hex()}', f'build\t{dig("dm/games/")}', f'play\t{dig("profiles/")}']
-                    + [f'file\t{n}\t{sha(files[n])}' for n in names]) + '\n'
+    tsv = '\n'.join(['format\t1', f'title_id\t{g}', f'profile_schema\t{profile[:8].hex()}', f'build\t{dig("dm/games/")}', f'play\t{dig("profiles/")}',
+                     f'shader_inputs\t{chain_inputs(g, files)}'] + [f'file\t{n}\t{sha(files[n])}' for n in names]) + '\n'
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
         z.comment = comment
         for n, b in [('kit.tsv', (tsv_edit(tsv) if tsv_edit else tsv).encode())] + [(n, files[n]) for n in names]:
             z.writestr(zipfile.ZipInfo(n, time), b, zipfile.ZIP_DEFLATED)
     return buf.getvalue(), dig('dm/games/'), dig('profiles/')
+
+
+def chain_inputs(g, files):
+    """The game's shader inputs digest as nxKits names it (dmsh_chain.py's inputs, which build.gradle runs on the tree): the game's folder written out as the
+    tree has it, then dmsh_chain read on it"""
+    for p in ('dm/games', 'dm/gfx/tools'):
+        if str(REPO / p) not in sys.path:
+            sys.path.insert(0, str(REPO / p))
+    import dmsh_chain
+    import game
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t) / g
+        d.mkdir()
+        (d / 'game.tsv').write_bytes(b'')
+        for n, b in files.items():
+            if n.startswith(f'dm/games/{g}/') and n.count('/') == 3:
+                (d / n.rsplit('/', 1)[1]).write_bytes(b)
+        return dmsh_chain.inputs(game.Game(d))
 
 
 def game_files(g, shaders=b'k1\nk2\n', builds=('1.0.0',)):
@@ -152,6 +170,87 @@ class Tree:
         return m
 
 
+class ShaderInputs(unittest.TestCase):
+    """kit.tsv's shader inputs row, which kits.py makes from the kit's own files (shader_inputs), is what nxKits writes for the game: the game index's column,
+    dmsh_chain.py --inputs on the tree (a guest Vulkan game's lock for one)"""
+
+    def test_real_games(self):
+        for g in ('0100000000010000', '010008301AA96000', '010056B015FE8000', '0100535012974000'):   # facts and conflicts, pso_pairs and dual_want, geo_mesh, guest_vulkan
+            with self.subTest(g=g):
+                d = REPO / 'dm/games' / g
+                files = {f'dm/games/{g}/{p.name}': p.read_bytes() for p in d.iterdir() if p.is_file()}
+                lock = [line.split('\t')[1] for line in (d / 'game.tsv').read_text(encoding='utf-8').splitlines() if line.startswith('guest_vulkan\t')]
+                want = f'vulkan:{lock[0]}' if lock else subprocess.run([sys.executable, str(REPO / 'dm/gfx/tools/dmsh_chain.py'), '--inputs'], env={**os.environ, 'DM_GAME': g},
+                                                                        capture_output=True, text=True, check=True).stdout.strip()
+                self.assertRegex(want, r'^([0-9a-f]{12}|vulkan:[0-9a-f]{32})$')
+                self.assertEqual(kits.shader_inputs(g, files), want)
+                self.assertIn(f'\nshader_inputs\t{want}\n', kits.kit_tsv(g, files)[0])
+
+    def test_gradle(self):
+        g = (REPO / 'android/app/build.gradle').read_text(encoding='utf-8')
+        self.assertIn('"shader_inputs\\t$inputs"', g, 'nxKits writes the row')
+        self.assertIn('[(c[0]): c[3]]', g, 'from the game index column that shaderInputsOf fills')
+
+    def test_digest(self):
+        """What a version stands for (kit_digest) is kit.tsv without the row, which the files decide: the row moved no version"""
+        files = in_kit(A, game_files(A))
+        tsv = kits.kit_tsv(A, files)[0]
+        self.assertIn(f'\nshader_inputs\t{chain_inputs(A, files)}\n', tsv)
+        self.assertEqual(kits.kit_digest(REPO, A, files), sha(tsv.replace(f'shader_inputs\t{chain_inputs(A, files)}\n', '').encode()))
+
+
+class CodeKey(unittest.TestCase):
+    """The code's key a kit decides (Kits.codeKey: patches.tsv and game.tsv's KEYED_ROWS; KitsJvmTest holds it to that list) covers exactly the profile part
+    the packer's code step keys: the rows whose change moves scripts/pack_android.py rewrite_keys, each row of a real profile changed in turn, and the rows its
+    variant functions read (a variant's modules are keyed '<key> variant=<name>'). The APK's parts (patches.py, sdk_patches.tsv rows) are no kit's. Animal
+    Crossing: New Horizons has a variant; no profile has an fps_decouple row today, so Super Mario Odyssey's gets one"""
+    GAMES = (('01006F8002326000', ''), ('0100000000010000', 'fps_decouple\tsead\n'))
+
+    def keyed(self, g, extra):
+        """The row names of the profile whose change moves the module's current key, and whether patches.tsv's does"""
+        import types
+        sys.path.insert(0, str(REPO / 'scripts'))
+        import pack_android
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t) / g
+            d.mkdir()
+            for n in ('game.tsv', 'patches.tsv'):
+                if (REPO / 'dm/games' / g / n).is_file(): shutil.copy(REPO / 'dm/games' / g / n, d / n)
+            mod = Path(t) / 'main'
+            mod.write_bytes(bytes(0x100))
+            key = lambda: pack_android.rewrite_keys(mod, types.SimpleNamespace(dir=d))[0]
+            lines = ((d / 'game.tsv').read_bytes().decode() + extra).split('\n')
+            write = lambda ls: (d / 'game.tsv').write_bytes('\n'.join(ls).encode())
+            write(lines)
+            base, rows = key(), set()
+            for i, line in enumerate(lines):
+                if line.strip() and not line.startswith('#'):
+                    write(lines[:i] + [line + '1'] + lines[i + 1:])
+                    if key() != base: rows.add(line.split('\t')[0].strip())
+            write(lines)
+            tables = d / 'patches.tsv'
+            tables.write_bytes((tables.read_bytes() if tables.is_file() else b'') + b'# changed\n')
+            return rows, key() != base
+
+    def test_same_rows(self):
+        import ast
+        tree = ast.parse((REPO / 'scripts/pack_android.py').read_text(encoding='utf-8'))
+        fns = {f.name: f for f in tree.body if isinstance(f, ast.FunctionDef)}
+        variant = {c.args[0].value for f in ('variants', 'rewrite_variants', 'variant_overlays') for c in ast.walk(fns[f])
+                   if isinstance(c, ast.Call) and getattr(c.func, 'attr', '') == 'values' and c.args and isinstance(c.args[0], ast.Constant)}
+        java = (REPO / 'android/app/src/main/java/dev/peanuts/build/Kits.java').read_text(encoding='utf-8')
+        kit = set(re.findall(r'"([a-z_0-9]+)"', re.search(r'KEYED_ROWS = Arrays\.asList\(([^)]*)\)', java).group(1)))
+        packer = set(variant)
+        for g, extra in self.GAMES:
+            with self.subTest(g=g):
+                rows, tables = self.keyed(g, extra)
+                self.assertTrue(tables, 'patches.tsv is in the key')
+                present = {line.split('\t')[0].strip() for line in ((REPO / 'dm/games' / g / 'game.tsv').read_text(encoding='utf-8') + extra).splitlines()}
+                self.assertEqual(rows | (variant & present), kit & present, f'{g}: the rows the packer keys and the ones the kit key covers')
+                packer |= rows
+        self.assertEqual(packer, kit, 'every row of KEYED_ROWS is one the packer keys, and no other')
+
+
 class Verify(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -198,8 +297,8 @@ class Verify(unittest.TestCase):
 
     def test_baseline_floor(self):
         self.assertEqual(self.problems(), [], 'no default gates: every kit is at 0, the floor')
-        (self.t.root / 'docs').mkdir()
-        (self.t.root / 'docs/env_switches.tsv').write_text(env_switches.HEAD + 'DM_VK_A\tswitch\tA.\t2\t1\t2027-01-04\nDM_VK_B\tswitch\tB.\n', encoding='utf-8')
+        (self.t.root / 'peanuts-docs/reference').mkdir(parents=True)
+        (self.t.root / 'peanuts-docs/reference/env_switches.tsv').write_text(env_switches.HEAD + 'DM_VK_A\tswitch\tA.\t2\t1\t2027-01-04\nDM_VK_B\tswitch\tB.\n', encoding='utf-8')
         self.with_baseline(A, 2)
         self.assertEqual(self.problems(), [], 'below the newest epoch a game keeps old defaults the app still has')
         # a retired gate: B, at 0 without a baseline row, which game.py lets through, keeps a default the app no longer has
@@ -323,7 +422,8 @@ class Verify(unittest.TestCase):
     def test_kit_tsv(self):
         for edit, part in ((lambda s: s.replace('format\t1', 'format\t2'), 'not format 1'), (lambda s: s.replace(f'title_id\t{A}', f'title_id\t{B}'), 'kit.tsv is of'),
                            (lambda s: s.replace(sha(self.t.files[A][f'dm/games/{A}/shader_map.tsv']), '3' * 64), 'does not have the SHA-256'),
-                           (lambda s: s.replace(f'file\tprofiles/{A}.seed', f'file\tprofiles/{A}.other'), 'in the zip, not in kit.tsv')):
+                           (lambda s: s.replace(f'file\tprofiles/{A}.seed', f'file\tprofiles/{A}.other'), 'in the zip, not in kit.tsv'),
+                           (lambda s: re.sub('shader_inputs\t[0-9a-f]{12}', 'shader_inputs\t' + '0' * 12, s), 'not what nxKits writes')):
             with self.subTest(part=part):
                 self.rekit(tsv_edit=edit)
                 self.assertProblem(part)
@@ -791,6 +891,13 @@ class AddedGames(unittest.TestCase):
         self.assertEqual([c.strip() for c in re.split(r',\s*(?![^()]*\))', row)].index('codeOf(g)'), kits.INDEX_CODE, 'kits.INDEX_CODE is the code column')
         java = (REPO / 'android/app/src/main/java/dev/peanuts/build/Kits.java').read_text(encoding='utf-8')
         self.assertIn(f'static final int CODE_COLUMN = {kits.INDEX_CODE};', java)
+        # the columns the host writes into a game's code, which an unsigned kit's own row may not fill (Kits.unsignedRowProblem), where build.gradle has them
+        cols = [c.strip() for c in re.split(r',\s*(?![^()]*\))', row)]
+        writes = [cols.index(f) for f in ('fpsLockerPlanOf(g)', 'fpsPlan120Of(g)', 'aspectPlanOf(g)', 'ueMallocOf(g)', 'drsFloorOf(g)')]
+        self.assertIn('static final int[] WRITES_COLUMNS = {' + ', '.join(map(str, writes)) + '};', java)
+        self.assertIn('static final String[] WRITES_KEYS = {"fpslocker_plan", "fps_plan_120", "aspect_plan", "ue_malloc", "drs_floor"};', java)
+        self.assertIn(f'static final int OPTIONS_COLUMN = {cols.index("optionsOf(g)")};', java)
+        self.assertIn('([env, label, desc, mode, implies, needs, patches] + ', g, "an option's seventh field is its code words (Kits.unsignedRowProblem)")
 
 
 class UnsignedKits(unittest.TestCase):
@@ -1259,13 +1366,15 @@ esac
 class ReleaseDryRun(unittest.TestCase):
     """release-kits.sh --dry-run in a small repository (its own git, a tag v<version>-1) with a stand-in gh that answers reads and fails on any write"""
 
+    SCRIPTS = ('peanuts/scripts/kits.py', 'peanuts/scripts/release-kits.sh', 'dm/games/game.py', 'dm/gfx/tools/dmsh_chain.py')   # and the readers of a kit's shader inputs
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name) / 'repo'
         self.t = Tree(root)
-        for f in ('kits.py', 'release-kits.sh'):
-            (root / 'peanuts/scripts').mkdir(parents=True, exist_ok=True)
-            shutil.copy(REPO / 'peanuts/scripts' / f, root / 'peanuts/scripts' / f)
+        for f in self.SCRIPTS:
+            (root / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(REPO / f, root / f)
         (root / '.gitignore').write_text('android/app/build/\n')
         self.m = self.t.build()
         self.git('init', '-q')
@@ -1318,9 +1427,9 @@ class ReleaseDryRun(unittest.TestCase):
         """From 0.2.0 a version's kits go to its line's release (kits-0.2, what Kits.tag reads); 0.1.x keeps the kits release (test_first_publish)"""
         root = Path(self.tmp.name) / 'line'
         self.t = Tree(root, version='0.2.0')
-        (root / 'peanuts/scripts').mkdir(parents=True)
-        for f in ('kits.py', 'release-kits.sh'):
-            shutil.copy(REPO / 'peanuts/scripts' / f, root / 'peanuts/scripts' / f)
+        for f in self.SCRIPTS:
+            (root / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(REPO / f, root / f)
         (root / '.gitignore').write_text('android/app/build/\n')
         self.t.build()
         self.git('init', '-q')
@@ -1516,6 +1625,14 @@ class ReleaseDryRun(unittest.TestCase):
         self.assertRegex(r.stdout, rf'would run: gh release upload kits \S+/kits-index-{re.escape(H)}\.tsv \S+/kits-index-{re.escape(H)}\.tsv\.sig')
         self.assertIn('0 uploaded', r.stdout, 'the kits are the release\'s already')
         self.assertNotIn('delete-asset', r.stdout)
+
+
+class RepoFirstVersions(unittest.TestCase):
+    def test_every_rule_and_row_the_reader_takes_has_a_first_version(self):
+        """A new patch rule or row the reader takes needs its first-versions.tsv row, or the release kit check refuses it"""
+        import inspect
+        firsts = kits.read_firsts(REPO) if inspect.signature(kits.read_firsts).parameters else kits.read_firsts()
+        self.assertEqual(sorted(set(kits.reader_knows(REPO)) - set(firsts)), [])
 
 
 if __name__ == '__main__':

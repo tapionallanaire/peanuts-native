@@ -156,13 +156,12 @@ final class Folders {
         if (list.size() == 1) { dialog(a, list.get(0)); return; }
         String[] names = new String[list.size()];
         for (int i = 0; i < names.length; i++) names[i] = list.get(i).name + "  (" + list.get(i).titleId + ")";
-        new PadFocus.Builder(a).setTitle("Folders of which game?").setItems(names, (d, w) -> dialog(a, list.get(w))).setNegativeButton("Cancel", null).show();
+        new dev.peanuts.ui.Sheet(a).setTitle("Folders of which game?").setItems(names, (d, w) -> dialog(a, list.get(w))).setNegativeButton("Cancel", null).show();
     }
 
     static void dialog(MainActivity a, Game g) {
         current = g;
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
+        dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(a);
         AlertDialog[] d = new AlertDialog[1];
 
         String pack = pickedPack(a, g.titleId);
@@ -187,12 +186,12 @@ final class Folders {
         row(a, box, "Save folder", save.getPath() + (savePicked ? " (picked)" : saveState(a, g, save)),
                 "Pick…", v -> { d[0].dismiss(); a.pickFolder(PICK_SAVE, "Pick the folder for " + g.name + "'s save"); },
                 savePicked ? "Default" : null, v -> { d[0].dismiss(); Prefs.folder(a, saveKey, null); dialog(a, g); });
-        Ui.add(box, Ui.small(a, "These are kept when the app is updated. Picking a folder never moves, copies or deletes anything without asking."), 16);
+        box.note("These are kept when the app is updated. Picking a folder never moves, copies or deletes anything without asking.");
         d[0] = Ui.sheet(a, "Folders · " + g.name, box).setPositiveButton("Done", null).show();
     }
 
     /** One folder: a soft card with its name, its path (selectable) and its buttons */
-    private static void row(MainActivity a, LinearLayout box, String title, String value, String b1, View.OnClickListener l1, String b2, View.OnClickListener l2) {
+    private static void row(MainActivity a, dev.peanuts.ui.Sheet.Body box, String title, String value, String b1, View.OnClickListener l1, String b2, View.OnClickListener l2) {
         LinearLayout c = Ui.inner(a, R.color.bn_tint);
         c.addView(Ui.text(a, title, 16, R.color.bn_text, 700));
         TextView v = Ui.small(a, value);
@@ -206,7 +205,7 @@ final class Folders {
             r.addView(Ui.button(a, b2, Ui.Kind.QUIET, l2), lp);
         }
         Ui.add(c, r, 10);
-        Ui.add(box, c, 12);
+        box.group(c);
     }
 
     /** Every list entry of this title uses the pack folder from now on */
@@ -260,7 +259,7 @@ final class Folders {
         File old = save(a, g);
         if (old != null && old.getAbsolutePath().equals(dir.getAbsolutePath())) { dialog(a, g); return; }
         if (isEmpty(dir) && old != null && !isEmpty(old)) {
-            new PadFocus.Builder(a).setTitle("Copy the save?")
+            new dev.peanuts.ui.Sheet(a).setTitle("Copy the save?")
                     .setMessage("The folder you picked is empty. Your current save is in " + old + ".\n\nCopy it into " + dir + "? The current folder stays as it is: nothing is deleted.")
                     .setPositiveButton("Copy and use", (x, w) -> new Thread(() -> {
                         String err = null;

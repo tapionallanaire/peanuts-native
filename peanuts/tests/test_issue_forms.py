@@ -52,6 +52,7 @@ class Catalog(unittest.TestCase):
 
     def test_every_shipped_game_with_what_it_plays(self):
         shipped = (ROOT / 'peanuts/release-titles.txt').read_text(encoding='utf-8').split()
+        shipped = [t for t in shipped if not (int(t, 16) & 0xF and t[:-1] + '0' in shipped)]   # a program of a listed game has its game's card (games_catalog, peanuts-docs/development/android/NUP.md Programs)
         games = self.catalog['games']
         self.assertEqual(sorted(g['title_id'] for g in games), sorted(shipped), self.warnings)
         for g in games:
@@ -63,9 +64,9 @@ class Catalog(unittest.TestCase):
         self.assertEqual([g['name'].casefold() for g in games], sorted(g['name'].casefold() for g in games))
 
     def test_android_builds_limit_the_versions(self):
-        # Super Mario Bros. Wonder's profile knows three builds, Android plays 1.2.1 only (android_builds)
+        # Super Mario Bros. Wonder's profile knows several builds; Android plays 1.2.1 and 1.2.0, which ships the same main (android_builds)
         wonder = next(g for g in self.catalog['games'] if g['title_id'] == '010015100B514000')
-        self.assertEqual([b['version'] for b in wonder['builds']], ['v327680'])
+        self.assertEqual([b['version'] for b in wonder['builds']], ['v327680', 'v262144'])
 
     def test_the_written_catalog_and_tables(self):
         path = ROOT / 'peanuts/games.json'

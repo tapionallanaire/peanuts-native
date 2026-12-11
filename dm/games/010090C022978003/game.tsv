@@ -16,4 +16,4 @@ mem_alias	0x10000000
 mem_used	0x4200000
 sys_resource	0x0
 guest_spirv	e1bced80ffd14436980f7490b1d3c3e7	41b79c	31e14	cf241a21f5a3f005976ac4ad6f08e65bac776adca22d0905802109b4bd7c5677
-shader_note	Native Vulkan; shader modules come from the verified SPIR-V bank in main.
+shader_note	Kingdom Hearts II Final Mix has no NVN shaders (native Vulkan: its SPIR-V modules come from the verified bank in main, guest_spirv)

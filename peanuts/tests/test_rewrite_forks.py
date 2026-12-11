@@ -244,11 +244,12 @@ class Wiring(unittest.TestCase):
         # every earlier patch_nso.py kept as an equivalent (scripts/pack_android.py EQUIV: a pack whose key was made with it counts as up to date) has the
         # current file's in_forks spans, byte for byte: a file from before in_forks (#164, #177, #290 and 0.1.8's e13378e6 were such files) rewrites
         # without them on a phone. The files kept are capped by dm/tools/tests/test_rewriter_equiv.py (the tools of the newest releases and of the
-        # commits since); the ones from before dev 0.1.10's speed round left with that cap, as no tool set of the window used them
-        for before in ('6bc30f06074b', 'eaf706b807d5', '2590f2d24457', 'e13378e630c8'):   # the files before #164, before #177, before #290, and #481's
+        # commits since); the ones from before dev 0.1.10's speed round left with that cap, as no tool set of the window used them, and the rest when the
+        # Unity 2018 ThreadedStreamBuffer rule went on for every Unity 2018 module (their output differs there: test_rewriter_equiv.py Proof). None kept is fine
+        for before in ('6bc30f06074b', 'eaf706b807d5', '2590f2d24457', 'e13378e630c8',   # the files before #164, before #177, before #290, and #481's
+                       '6eb250120879', '927e362746e8', '92ddfa4de33d', 'c45809734f23', 'f9d6c1b9b897', 'fa6ed18daf1f'):   # before the rule ran on every Unity 2018 module
             self.assertFalse((REPO / f'dm/tools/rewriter_equiv/patch_nso.py.{before}').exists())
         files = sorted((REPO / 'dm/tools/rewriter_equiv').glob('patch_nso.py.*'))
-        self.assertTrue(files)
         for f in files:
             self.assertEqual(forks(f.read_text(encoding='utf-8')), forks(SRC), f'{f.name}: in_forks is not the current file\'s')
 

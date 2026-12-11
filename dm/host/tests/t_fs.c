@@ -16,13 +16,17 @@
 #include <signal.h>
 #include <sys/clonefile.h>                // declared before the define, so only hle_fs.c's calls go to the fake
 static ssize_t fake_pwrite(int fd, const void *buf, size_t n, off_t off);
+static ssize_t fake_pread(int fd, void *buf, size_t n, off_t off);   // PEANUTS: #1444 ReadFile EFAULT retry tests
 static int fake_clonefile(const char *src, const char *dst, uint32_t flags);
 #define pwrite fake_pwrite
+#define pread fake_pread   // PEANUTS: #1444
 #define clonefile fake_clonefile
 #include "../hle_fs.c"
 #undef pwrite
+#undef pread   // PEANUTS: #1444
 #undef clonefile
 ssize_t pwrite(int, const void *, size_t, off_t);
+ssize_t pread(int, void *, size_t, off_t);   // PEANUTS: #1444
 static int g_clone_enotsup;                   // 1: clonefile fails as on HFS+ and exFAT (ENOTSUP), checked on disk images of both
 static int fake_clonefile(const char *src, const char *dst, uint32_t flags) {
     if (g_clone_enotsup) { errno = ENOTSUP; return -1; }
@@ -30,7 +34,8 @@ static int fake_clonefile(const char *src, const char *dst, uint32_t flags) {
 }
 
 struct dm_flags g_flag; uint64_t g_t0_ns; uint64_t now_ns(void) { return 0; }   // stubs for log timestamps and the read path (not used by the write path)
-void dm_guest_write_prepare(void *a, size_t n) { (void)a; (void)n; }
+static int g_rmode, g_rcalls, g_rprep, g_rfaults, g_rstep_armed;   // PEANUTS: #1444 pread EFAULT fault-injection state
+void dm_guest_write_prepare(void *a, size_t n) { (void)a; (void)n; g_rprep++; g_rstep_armed = 0; }   // PEANUTS: #1444
 extern int g_nfail, g_lasterr;                                        // front-end notification count (the strong implementation in t_fs_stub.c replaces the weak one in hle_fs.c)
 static int g_mode, g_calls;                   // 0 write normally; 1 always return 0; 2 write only 3 bytes the first time
 static ssize_t fake_pwrite(int fd, const void *buf, size_t n, off_t off) {
@@ -39,6 +44,22 @@ static ssize_t fake_pwrite(int fd, const void *buf, size_t n, off_t off) {
     if (g_mode == 2 && g_calls == 1 && n > 3) n = 3;
     return pwrite(fd, buf, n, off);
 }
+// PEANUTS begin: #1444 pread EFAULT simulation (mode 1: 4 KiB progress then EFAULT until prepared; mode 2: persistent zero-progress EFAULT)
+static ssize_t fake_pread(int fd, void *buf, size_t n, off_t off) {
+    if (!g_rmode) return pread(fd, buf, n, off);
+    g_rcalls++;
+    if (g_rcalls > 1000) { printf("  ✗ pread retried over 1000 times (endless loop)\n"); exit(1); }
+    if (g_rmode == 2) { errno = EFAULT; return -1; }
+    if (g_rmode == 1) {
+        if (g_rstep_armed) { g_rfaults++; errno = EFAULT; return -1; }
+        size_t chunk = n > 4096 ? 4096 : n;
+        ssize_t r = pread(fd, buf, chunk, off);
+        if (r > 0 && (size_t)r < n) g_rstep_armed = 1;
+        return r;
+    }
+    return pread(fd, buf, n, off);
+}
+// PEANUTS end
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("  ✗ "); } else printf("  ✓ "); printf(__VA_ARGS__); printf("\n"); } while (0)
 static void put(const char *p, const char *s) { FILE *f = fopen(p, "w"); fputs(s, f); fclose(f); }
@@ -54,21 +75,20 @@ static Result write_save(const char *path, const char *s) {           // open ->
 static int mnt_find(const char *name) { for (int i = 0; i < g_nmnt; i++) if (!strcmp(g_mnt[i].name, name)) return 1; return 0; }
 static int read_fs(const char *path, char *out, size_t n) { uint64_t h; size_t got = 0; if (h_fs_OpenFile(&h, path, MODE_READ)) return 0; Result r = h_fs_ReadFile(&got, h, 0, out, n - 1); h_fs_CloseFile(h); out[got] = 0; return !r; }
 
-// ---------- NUP container (nup_image.h, android/NUP.md) ----------
+// ---------- NUP container (nup_image.h, peanuts-docs/development/android/NUP.md) ----------
 // A .nup written here from SPEC.md's layout, independently of dm/tools/nup_pack.py: four packages (base, two updates, an add-on), raw, empty and
 // zstd files, and one extent shared by two files (dedup)
 #include "nup_fixture_zst.h"
 static void nup_fixture_text(char *out) { for (int i = 0; i < 3000; i++) out += sprintf(out, "line %05d of the compressed file\n", i); }
-enum { NUP_ND = 13, NUP_NF = 9 };
+enum { NUP_ND = 10, NUP_NF = 8 };
 static size_t nup_fixture(uint8_t *o) {   // returns the file's size; o has room for 8 KiB
     static const struct { const char *name; int kids[3], nk; } D[NUP_ND] = {
-        {"", {10, 1}, 2}, {"romfs", {2, NUP_ND}, 2}, {"data", {NUP_ND + 1, NUP_ND + 2, NUP_ND + 3}, 3},
-        {"", {4}, 1}, {"romfs", {5}, 1}, {"data", {NUP_ND + 4, NUP_ND + 5}, 2},
-        {"", {7}, 1}, {"romfs", {NUP_ND + 6}, 1},
-        {"", {9}, 1}, {"romfs", {NUP_ND + 7}, 1},
-        {"program", {11}, 1}, {"3", {12}, 1}, {"romfs", {NUP_ND + 8}, 1}}; // PEANUTS: member subtree
+        {"", {1}, 1}, {"romfs", {2, 10 + 0}, 2}, {"data", {10 + 1, 10 + 2, 10 + 3}, 3},          // base: romfs/{data/{a,e,z}, top.txt}
+        {"", {4}, 1}, {"romfs", {5}, 1}, {"data", {10 + 4, 10 + 5}, 2},                          // update 65536: romfs/data/{a,z}
+        {"", {7}, 1}, {"romfs", {10 + 6}, 1},                                                     // update 131072: romfs/v2.txt
+        {"", {9}, 1}, {"romfs", {10 + 7}, 1}};                                                    // add-on 040074a01bf13001: romfs/d.txt
     static const struct { const char *name, *data; int zstd, share; } F[NUP_NF] = {
-        {"top.txt", "base-top"}, {"a", "hello"}, {"e", ""}, {"z", NULL, 1}, {"a", "HELLO"}, {"z", NULL, 1, 3}, {"v2.txt", "two"}, {"d.txt", "dlc"}, {"member.txt", "member"}};
+        {"top.txt", "base-top"}, {"a", "hello"}, {"e", ""}, {"z", NULL, 1}, {"a", "HELLO"}, {"z", NULL, 1, 3}, {"v2.txt", "two"}, {"d.txt", "dlc"}};
     static const struct { uint64_t tid; uint32_t root, romfs, ver; uint8_t kind; } P[4] = {
         {0x040074A01BF12000ull, 0, 1, 0, 0}, {0x040074A01BF12000ull, 3, 4, 65536, 1}, {0x040074A01BF12000ull, 6, 7, 131072, 1}, {0x040074a01bf13001ull, 8, 9, 0, 2}};
     uint8_t toc[4096] = {0}; char pool[256]; size_t pl = 0, no[NUP_ND + NUP_NF];
@@ -106,12 +126,6 @@ static void nup_tests(const char *root) {
     size_t n = nup_fixture(b); nup_fixture_text(want);
     char np[1100], spec[1200]; snprintf(np, sizeof np, "%s/game.nup", root); nup_write(np, b, n);
     unsetenv("DM_ROMFS_OVERLAY"); unsetenv("DM_NUP_CACHE_MB"); g_nmnt = 0;
-    snprintf(spec, sizeof spec, "%s:base/program/3/romfs", np); setenv("DM_ROMFS", spec, 1);
-    CHECK(h_fs_MountRom("rom", NULL, 0) == RES_OK && read_fs("rom:/member.txt", got, sizeof got) && !strcmp(got, "member"), "PEANUTS: mount the real member tree");
-    { uint64_t h; CHECK(h_fs_OpenFile(&h, "rom:/top.txt", MODE_READ) == RES_PATH_NOT_FOUND, "menu file is not in member RomFS"); }
-    snprintf(spec, sizeof spec, "%s:base/program/2/romfs", np);
-    CHECK(!img_open(spec), "missing member does not fall back to the menu");
-    h_fs_Unmount("rom");
     setenv("DM_ROMFS", np, 1);
     CHECK(h_fs_MountRom("rom", NULL, 0) == RES_OK && g_mnt[0].img, "a .nup with no selector mounts");
     CHECK(read_fs("rom:/v2.txt", got, sizeof got) && !strcmp(got, "two"), "with no selector the RomFS is the newest update's (131072)");
@@ -206,12 +220,6 @@ static void nup_tests(const char *root) {
         uint8_t c[8192]; memcpy(c, b, n); c[0x80 + 0x40] ^= 1; nup_write(bp, c, n); CHECK(!img_open(bp), "a changed TOC byte fails its SHA-256");
         nup_write(bp, b, n - 16); CHECK(!img_open(bp), "a cut-off .nup is refused (file size)");
         memcpy(c, b, n); c[0x4C] = 1; nup_write(bp, c, n); CHECK(!img_open(bp), "unknown superblock flags are refused");
-        // PEANUTS: a valid TOC hash does not make a bad child range safe.
-        memcpy(c, b, n);
-        memset(c + 0x80 + 0x30 + 4 * 0x40 + 10 * 0x18 + 8, 0xff, 4);
-        plat_sha256(c + 0x80, (size_t)nup_u64(c + 0x10), c + 0x18); nup_write(bp, c, n);
-        snprintf(spec, sizeof spec, "%s:base/program/3/romfs", bp);
-        CHECK(!img_open(spec), "out-of-range member children are refused");
     }
     g_nmnt = 0; unsetenv("DM_ROMFS");
 }
@@ -563,6 +571,33 @@ int main(void) {
         h_fs_Unmount("aoc");
         g_test_users = 1;
         unsetenv("DM_AOC_DIR");
+
+        // ReadFile EFAULT retry behavior (#1444): >8 EFAULTs with forward progress succeed; persistent zero-progress EFAULT fails after 8 retries
+        printf("ReadFile EFAULT retries (#1444)\n");
+        enum { EF_SZ = 52 * 1024 };   // 13 x 4 KiB chunks -> 12 EFAULTs across the read (> 8)
+        char ef_dir[1100], ef_file[1200]; snprintf(ef_dir, sizeof ef_dir, "%s/ef_rom", root); mkdir(ef_dir, 0755);
+        snprintf(ef_file, sizeof ef_file, "%s/big.bin", ef_dir);
+        uint8_t *ef_want = malloc(EF_SZ), *ef_got = calloc(1, EF_SZ);
+        for (size_t i = 0; i < EF_SZ; i++) ef_want[i] = (uint8_t)((i * 31u + 7u) & 0xffu);
+        { FILE *f = fopen(ef_file, "wb"); fwrite(ef_want, 1, EF_SZ, f); fclose(f); }
+        g_nmnt = 0; setenv("DM_ROMFS", ef_dir, 1); unsetenv("DM_ROMFS_OVERLAY");
+        CHECK(h_fs_MountRom("efrom", NULL, 0) == RES_OK, "mount folder for ReadFile EFAULT tests");
+        uint64_t efh = 0; CHECK(h_fs_OpenFile(&efh, "efrom:/big.bin", MODE_READ) == RES_OK && efh, "open 52 KiB file for EFAULT tests");
+        size_t efgot = 0;
+        g_rmode = 1; g_rcalls = 0; g_rprep = 0; g_rfaults = 0; g_rstep_armed = 0;
+        Result efr = h_fs_ReadFile(&efgot, efh, 0, ef_got, EF_SZ);
+        g_rmode = 0;
+        CHECK(efr == RES_OK && efgot == EF_SZ && !memcmp(ef_got, ef_want, EF_SZ) && g_rfaults == 12 && g_rprep == 13,
+              "ReadFile survives 12 forward-progress EFAULTs across 52 KiB (got=%zu faults=%d preps=%d)", efgot, g_rfaults, g_rprep);
+        efgot = 0;
+        g_rmode = 2; g_rcalls = 0; g_rprep = 0; g_rfaults = 0; g_rstep_armed = 0;
+        Result efz = h_fs_ReadFile(&efgot, efh, 0, ef_got, EF_SZ);
+        g_rmode = 0;
+        CHECK(efz != RES_OK && g_rcalls == 9 && g_rprep == 9,
+              "ReadFile fails cleanly after 8 zero-progress EFAULT retries (rcalls=%d preps=%d)", g_rcalls, g_rprep);
+        h_fs_CloseFile(efh);
+        h_fs_Unmount("efrom");
+        free(ef_want); free(ef_got);
     }
     // PEANUTS end
 

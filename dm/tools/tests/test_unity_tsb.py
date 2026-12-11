@@ -5,19 +5,22 @@ import ast
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 from typing import Any
 import unittest
 
 TOOLS = Path(__file__).resolve().parents[1]
 tree = ast.parse((TOOLS / 'patch_nso.py').read_text(encoding='utf-8'))   # the program loads and rewrites an image: compile only the rule
-NAMES = {'unity_tsb_sites', 'unity_2018_version', 'ldar_word'}
+NAMES = {'unity_tsb_sites', 'unity_2018_version', 'ldar_word', 'unity_tsb_on', 'unity_tsb_red'}
 CONSTS = {'UNITY_VERSION', 'UNITY_TSB_PAIRS', 'STLR_W_B', 'BRANCH_B3'}
 ns: dict[str, Any] = {'struct': struct, 're': re}
 exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in NAMES
                          or isinstance(n, ast.Assign) and any(getattr(t, 'id', None) in CONSTS for t in n.targets)], []), 'patch_nso.py', 'exec'), ns)
-sites, version, ldar_word = ns['unity_tsb_sites'], ns['unity_2018_version'], ns['ldar_word']
+sites, version, ldar_word, tsb_on, red = ns['unity_tsb_sites'], ns['unity_2018_version'], ns['ldar_word'], ns['unity_tsb_on'], ns['unity_tsb_red']
 
 NOP = 0xD503201F
 def add(d, n, imm): return 0x91000000 | imm << 10 | n << 5 | d   # add xd, xn, #imm
@@ -127,6 +130,67 @@ class Fingerprint(unittest.TestCase):
         self.assertIsNone(version(b'UnityGfxDeviceWorker\0'))
 
 
+def unity_2018_module():
+    """(the raw image of a made-up Unity 2018 module, the offset of its one handshake load): the fingerprint strings and the writer's stlr then plain ldr.
+    Also in test_rewriter_equiv.py's corpus, so a kept copy of a patch_nso.py from before the rule ran on every Unity 2018 module fails its Proof"""
+    from test_nso_match import image
+    raw = image({0x100: [NOP, add(9, 19, 0x80), stlr(8, 9), add(8, 19, 0x118), ldr(8, 8), cbz(8, 2), NOP, 0xD65F03C0]})
+    strings = b'UnityGfxDeviceWorker\0' + b'2018.4.23f1\0'; raw[0x2800:0x2800 + len(strings)] = strings
+    return raw, 0x100 + 4 * 4   # NOP, add x9, x19, #0x80; stlr w8, [x9]; add x8, x19, #0x118; ldr w8, [x8]
+
+
+class EveryUnity2018Module(unittest.TestCase):
+    """The rule runs on every module with the Unity 2018 fingerprint, with or without a profile's `rule unity_tsb` row (which asks only for the [RED] check)"""
+    def test_decision(self):
+        self.assertEqual(tsb_on('2018.4.23f1', {}), (True, False))   # Monster Sanctuary, Ori: no row, changed all the same
+        self.assertEqual(tsb_on('2018.3.12f1', {'unity_tsb': 'named'}), (True, True))
+        self.assertEqual(tsb_on(None, {'unity_tsb': 'named'}), (False, False))   # not Unity 2018: nothing to change or check
+
+    def test_red_check(self):   # (loads changed, ldar already, the profile names the rule, its row's count)
+        self.assertIsNone(red(0, 0, False, None))   # no row: nothing to check
+        self.assertIsNone(red(0, 0, False, 131))
+        self.assertIn('none changed', red(0, 0, True, None))   # a row without a count: only zero is wrong
+        self.assertIsNone(red(0, 2, True, None))
+        self.assertIsNone(red(5, 0, True, None))
+        self.assertIsNone(red(131, 2, True, 131))   # Pokémon Mystery Dungeon DX: rule unity_tsb 131
+        self.assertIsNone(red(140, 0, True, 131))   # more is not a shortfall
+        self.assertEqual(red(120, 2, True, 131), 'the profile asks for 131 loads changed, 120 changed: 11 short')
+        self.assertEqual(red(0, 8, True, 8), 'the profile asks for 8 loads changed, 0 changed: 8 short')   # ordered already (the profile's own cuts) is no change
+
+    def test_rewrite_without_a_profile(self):   # patch_nso.py on a made-up Unity 2018 module, no DM_GAME: the handshake load becomes ldar; then with a counted row
+        try:
+            import capstone, lz4  # noqa: F401
+            if capstone.cs_version()[0] != 5: raise ImportError
+        except ImportError: self.skipTest('the rewriter needs Capstone 5 and lz4')
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_nso import make_nso
+        raw, at = unity_2018_module()
+        t = Path(tempfile.mkdtemp(prefix='unity_tsb_'))
+        try:
+            src = t / 'main.nso'; src.write_bytes(make_nso((raw[:0x1000], raw[0x1000:0x3000], raw[0x3000:])))
+            def run(game='', rule=None):   # rule: a `rule` row of an external profile (DM_GAMES_DIR) named game
+                if rule:
+                    d = t / 'games' / game; d.mkdir(parents=True, exist_ok=True)
+                    (d / 'game.tsv').write_text('name\tMade up\nmodules\tmain\n', encoding='utf-8')
+                    (d / 'patches.tsv').write_text(f'format\t1\n{rule}\n', encoding='utf-8')
+                out = t / f'out_{game or "none"}'; shutil.rmtree(out, ignore_errors=True); out.mkdir()
+                r = subprocess.run([sys.executable, str(TOOLS / 'patch_nso.py'), str(src), str(out), 'main', '--target', 'android'],
+                                   env=dict(os.environ, DM_GAME=game, DM_GAMES_DIR=str(t / 'games'), DM_REWRITE_J='1'), capture_output=True, text=True, timeout=300)
+                self.assertEqual(r.returncode, 0, (r.stdout + r.stderr)[-600:])
+                return r.stdout, out
+            got, out = run()
+            self.assertIn('Unity 2018.4.23f1 ThreadedStreamBuffer: 1 plain loads after a store-release → ldar', got)
+            self.assertNotIn('[RED]', got)
+            self.assertEqual(struct.unpack_from('<I', (out / 'main.patched.bin').read_bytes(), at)[0], ldar(8, 8))
+            # a profile's count: the rule changes 1 load here, so a row asking for 1 is quiet and one asking for 3 names the shortfall
+            got, _ = run('0100000000000a01', 'rule\tunity_tsb\t1\tmade up: one load')
+            self.assertNotIn('[RED]', got)
+            got, out = run('0100000000000a03', 'rule\tunity_tsb\t3\tmade up: three loads')
+            self.assertIn('[RED] main: Unity 2018.4.23f1: rule unity_tsb: the profile asks for 3 loads changed, 1 changed: 2 short', got)
+            self.assertEqual(struct.unpack_from('<I', (out / 'main.patched.bin').read_bytes(), at)[0], ldar(8, 8))   # the check only reports
+        finally: shutil.rmtree(t, ignore_errors=True)
+
+
 def game_main(var):
     """(image, its code ranges as the rewriter takes them, build ID) of the main NSO an environment variable names, or None"""
     p = os.environ.get(var)
@@ -140,17 +204,17 @@ def game_main(var):
 
 
 class ListedSites(unittest.TestCase):
-    """The rule against the rows that list its sites today: it must find exactly them (a contributor with the game closes this; until then the rows stay).
-    NX_TEST_PMD_MAIN: Pokémon Mystery Dungeon DX 1.0.0's main (131 rows); NX_TEST_FFCC_MAIN: FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition 1.0.3's main (8 rows)"""
+    """The rule against the sites the profiles recorded as cut rows (unity_tsb_listed.tsv beside this file): it must find exactly
+    them (a contributor with the game closes this). NX_TEST_PMD_MAIN: Pokémon Mystery Dungeon DX 1.0.0's main (131 sites); NX_TEST_FFCC_MAIN: FINAL FANTASY
+    CRYSTAL CHRONICLES Remastered Edition 1.0.3's main (8 sites); NX_TEST_DAMACY_MAIN: Katamari Damacy REROLL 1.2 (94 sites)"""
     def check(self, var, gid, count):
+        listed = [c for c in (l.split('\t') for l in (Path(__file__).resolve().parent / 'unity_tsb_listed.tsv').read_text(encoding='utf-8').splitlines() if l and not l.startswith('#')) if c[0] == gid]
+        self.assertEqual(len(listed), count)
         got = game_main(var)
         if got is None: self.skipTest(f'{var}: no main NSO of {gid}')
         image, ranges, bid = got
-        sys.path.insert(0, str(TOOLS))
-        import nso_match
-        rows = nso_match.read_patch_table(str(TOOLS.parent / 'games' / gid / 'patches.tsv'))['CUTS'].get(bid)
-        self.assertIsNotNone(rows, f'{var}: build {bid} has no rows in {gid}/patches.tsv')
-        self.assertEqual(len(rows), count)
+        rows = [(int(o, 16), old, new, '') for _, b, o, old, new in listed if b == bid]
+        self.assertEqual(len(rows), count, f'{var}: build {bid} is not the listed one')
         self.assertIsNotNone(version(image), 'no Unity 2018 fingerprint')
         found = sites(image, ranges)
         self.assertEqual(found, sorted(o for o, _, _, _ in rows))
@@ -161,6 +225,8 @@ class ListedSites(unittest.TestCase):
     def test_pokemon_mystery_dungeon_dx(self): self.check('NX_TEST_PMD_MAIN', '01003D200BAA2000', 131)
 
     def test_final_fantasy_crystal_chronicles(self): self.check('NX_TEST_FFCC_MAIN', '0100CE4010AAC000', 8)
+
+    def test_katamari_damacy(self): self.check('NX_TEST_DAMACY_MAIN', '0100D7000C2C6000', 94)
 
     def test_monster_sanctuary(self):   # 2.1.0 (Unity 2018.4.23f1), no rows: 131 plain loads in three clusters, the two "going to sleep" loads ldar already
         got = game_main('NX_TEST_MS_MAIN')

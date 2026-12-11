@@ -76,7 +76,7 @@ three geometry shaders. DLC gameplay remains unvalidated.
 **Current, iPadOS pipeline validation ([#702](https://github.com/seedds/nxnative/issues/702)):**
 the reported opening-sequence abort is an invalid `Invalid / Depth32Float_Stencil8`
 pipeline, not a confirmed memory kill. The general renderer correction keeps
-[combined depth-stencil formats paired](../../../docs/reference/rendering.md#combined-depth-stencil-formats-stay-paired-in-passes-and-pipeline-keys)
+[combined depth-stencil formats paired](../../../peanuts-docs/reference/rendering.md#combined-depth-stencil-formats-stay-paired-in-passes-and-pipeline-keys)
 in physical attachments and live, predicted and historical pipeline keys while
 preserving the unused plane. The log uses the legacy pipeline compiler with
 TBDR off; its original live pass remains unrecorded. The reporter confirms
@@ -98,7 +98,7 @@ A device write watchpoint identifies `udc_note_draw`. The nine-element `g_sd`
 ends exactly where `g_pass` begins in this build. Its tenth, 56-byte stencil
 record overlaps the pass cache: write flags at offsets 34/35 change depth
 `0x00000104` to `0x01010104`. The general correction is
-[ten attachment records for eight colors and depth-stencil](../../../docs/reference/rendering.md#ten-attachment-records-for-eight-colors-and-depth-stencil).
+[ten attachment records for eight colors and depth-stencil](../../../peanuts-docs/reference/rendering.md#ten-attachment-records-for-eight-colors-and-depth-stencil).
 Disabling only the unwritten-store tracking (`g_udc_ab=0`, TBDR still off) in
 the running app clears Rex at the same camera angle; this is a diagnostic
 control, not the shipped fix. AddressSanitizer reproduces the old overflow
@@ -118,7 +118,7 @@ writers (`shd_lgt.wishp` var3: `ef07fd3d5046164f`, `aa9a0923524b7e46`,
 the next free byte and set a bit in an R32Uint image, and every other fragment
 writes 0. The host drew them with COPY, so the list was replaced fragment by
 fragment. Hand-patching the five writers to OR into their target removed the
-boxes; the general fix is [Logic operations through a library of its own](../../../docs/reference/rendering.md#logic-operations-through-a-library-of-its-own)
+boxes; the general fix is [Logic operations through a library of its own](../../../peanuts-docs/reference/rendering.md#logic-operations-through-a-library-of-its-own)
 (4,245 `_bl` libraries for this game, 101 MB on the Mac). The reporter's lead,
 3 of 21 64×64 cube-map arrays with few non-zero bytes, counts guest memory the
 CPU wrote and does not bear on it.
@@ -134,7 +134,7 @@ bone matrices, 48 bytes per slot at `gl_VertexIndex`, from slot 0 of one
 384,000-byte storage buffer, which the character's draws read; each is preceded
 by ORDER_PRIMITIVES (bits `0x1`) and followed by `0x21`. One frame had 91 such
 draws, 43 in the same Metal pass as the previous character's draws. Fix:
-[Ordering barriers before a draw that writes](../../../docs/reference/rendering.md#ordering-barriers-before-a-draw-that-writes);
+[Ordering barriers before a draw that writes](../../../peanuts-docs/reference/rendering.md#ordering-barriers-before-a-draw-that-writes);
 with it, 104 a frame take a barrier inside the pass, none ends it, and no streak
 showed in 288 frames at the spawn. The `cb_extent.tsv` lead of the report is
 not it: the 256 shaders it counts are the `c1_full.tsv` rows, whose
@@ -153,7 +153,7 @@ has no caller outside queue initialization. Later viewport construction at
 `0x2d5ca0` reads the device's current mode. These SDK offsets refer to build
 `867b345248124ef3d70e3202e221e978`.
 
-The [general queue raster-origin fix](../../../docs/reference/rendering.md#queue-initialization-captures-the-raster-origin)
+The [general queue raster-origin fix](../../../peanuts-docs/reference/rendering.md#queue-initialization-captures-the-raster-origin)
 preserves this distinction without a game rule or SDK-version gate.
 `boot34queue` loads Chapter One and walks in Argentum with correct geometry
 and lighting. The earlier global winding experiment was rejected because it
@@ -247,7 +247,7 @@ both hosts, with nearly identical median frame rates. A second two-run pair
 using direct presentation (`DM_PRESENT_LINK=0`) has matching 33.24 ms median
 frame times and overlapping p99 ranges. These controls do not reproduce a
 consistent slowdown from the gyro change. Windowed performance remains open
-for a controlled foreground run; see [silent display links](../../../docs/reference/frame-rate.md#present-thread-rescues-a-silent-display-link).
+for a controlled foreground run; see [silent display links](../../../peanuts-docs/reference/frame-rate.md#present-thread-rescues-a-silent-display-link).
 `DM_WINDOW=0` still creates a window: the Mac front end checks whether the
 variable exists.
 
@@ -292,10 +292,10 @@ that diagnostic launch did not yet have a shader map configured.
 
 ## Found on this game
 
-- [Ten attachment records for eight colors and depth-stencil](../../../docs/reference/rendering.md#ten-attachment-records-for-eight-colors-and-depth-stencil): the iPad character smear and malformed skinning pipeline formats.
-- [Combined depth-stencil formats stay paired in passes and pipeline keys](../../../docs/reference/rendering.md#combined-depth-stencil-formats-stay-paired-in-passes-and-pipeline-keys): combined storage on iPadOS; see [Rendering](#rendering).
-- [Monolith ARH1, XBC1 and HCPS/SLCT shader containers](../../../docs/reference/shaders.md#monolith-arh1-xbc1-and-hcpsslct-shader-containers).
-- [Queue initialization captures the raster origin](../../../docs/reference/rendering.md#queue-initialization-captures-the-raster-origin).
-- [Logic operations through a library of its own](../../../docs/reference/rendering.md#logic-operations-through-a-library-of-its-own): the light probe lists; see [Rendering](#rendering).
-- [Ordering barriers before a draw that writes](../../../docs/reference/rendering.md#ordering-barriers-before-a-draw-that-writes): the skinning draws; see [Rendering](#rendering).
-- [Present thread rescues a silent display link](../../../docs/reference/frame-rate.md#present-thread-rescues-a-silent-display-link): the motion review's windowed timing comparison is confounded by repeated stalls; see [Controller motion review](#controller-motion-review).
+- [Ten attachment records for eight colors and depth-stencil](../../../peanuts-docs/reference/rendering.md#ten-attachment-records-for-eight-colors-and-depth-stencil): the iPad character smear and malformed skinning pipeline formats.
+- [Combined depth-stencil formats stay paired in passes and pipeline keys](../../../peanuts-docs/reference/rendering.md#combined-depth-stencil-formats-stay-paired-in-passes-and-pipeline-keys): combined storage on iPadOS; see [Rendering](#rendering).
+- [Monolith ARH1, XBC1 and HCPS/SLCT shader containers](../../../peanuts-docs/reference/shaders.md#monolith-arh1-xbc1-and-hcpsslct-shader-containers).
+- [Queue initialization captures the raster origin](../../../peanuts-docs/reference/rendering.md#queue-initialization-captures-the-raster-origin).
+- [Logic operations through a library of its own](../../../peanuts-docs/reference/rendering.md#logic-operations-through-a-library-of-its-own): the light probe lists; see [Rendering](#rendering).
+- [Ordering barriers before a draw that writes](../../../peanuts-docs/reference/rendering.md#ordering-barriers-before-a-draw-that-writes): the skinning draws; see [Rendering](#rendering).
+- [Present thread rescues a silent display link](../../../peanuts-docs/reference/frame-rate.md#present-thread-rescues-a-silent-display-link): the motion review's windowed timing comparison is confounded by repeated stalls; see [Controller motion review](#controller-motion-review).

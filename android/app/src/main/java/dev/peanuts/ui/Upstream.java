@@ -111,6 +111,8 @@ final class Upstream {
     static String treeToPath(Uri tree) { return path("treeToPath", tree); }
     /** A file picker's document URI → its path (PathUtil.documentToPath); null when the provider gives none */
     static String documentToPath(Uri doc) { return path("documentToPath", doc); }
+    /** What a folder picker says when treeToPath gives no path (PathUtil.refused): a drive not readable yet, or a folder off the phone's storage */
+    static String refused(Uri tree) { return path("refused", tree); }
 
     private static String path(String method, Uri u) {
         try {

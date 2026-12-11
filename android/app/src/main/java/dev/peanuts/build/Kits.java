@@ -38,7 +38,7 @@ import javax.net.ssl.HttpsURLConnection;
 import dev.nxnative.android.BuildConfig;
 
 /**
- * Build kits (peanuts/docs/BUILD-KITS.md). A remote APK (-PnxKits=remote) carries no game's shader tables: each game's build kit, a zip with what a bundled APK
+ * Build kits (peanuts-docs/development/BUILD-KITS.md). A remote APK (-PnxKits=remote) carries no game's shader tables: each game's build kit, a zip with what a bundled APK
  * carries for it (dm/games/&lt;title ID&gt;/ and its profiles/ files, at the same paths), is downloaded from the app's own releases when the game is built, checked
  * against the manifest's SHA-256 and kept in files/peanuts/kits/&lt;sha256&gt;.zip. The manifest of this app version comes with the APK (assets/kits/manifest.tsv);
  * a newer one from the releases (a fix) replaces it when it is for this app version. In a bundled APK every method here reads the APK's tools.zip, as before.
@@ -215,6 +215,14 @@ public final class Kits {
 
     /** The index column (Profile.parse, build.gradle codeOf) that says the game's profile has code: "1" with a patches.py. A patches.tsv is data, which the kit carries */
     static final int CODE_COLUMN = 48;
+    /**
+     * The index row's columns (Profile.parse, build.gradle nxProfiles) the host writes into the game's code: fpslocker_plan and fps_plan (DM_FPSLOCKER_PLAN),
+     * fps_plan_120, aspect_plan (DM_ASPECT_PLAN), ue_malloc (DM_UE_MALLOC) and drs_floor (DM_DRS_FLOOR_ROWS), by the game.tsv key; and the options column, whose
+     * seventh field of an option is its code words (option_patch, DM_OPTION_PATCHES). Only a signed index row may fill them (unsignedRowProblem)
+     */
+    static final int[] WRITES_COLUMNS = {33, 36, 39, 49, 55};
+    static final String[] WRITES_KEYS = {"fpslocker_plan", "fps_plan_120", "aspect_plan", "ue_malloc", "drs_floor"};
+    static final int OPTIONS_COLUMN = 20;
 
     /** index(): the APK's table with the fetched rows of its games in place, then the data-only games it adds; the APK's table when fetched is not an index of this app version */
     static String overlay(String apkTable, String fetched, String appVersion) { return overlay(apkTable, fetched, appVersion, null); }
@@ -262,6 +270,24 @@ public final class Kits {
             return "its build kit index row is of another app build (" + c.length + " columns, this app's rows have " + width + ")";
         if (!c[CODE_COLUMN].isEmpty())
             return "its profile has code (patches.py), which comes only with an app update, never with a build kit";
+        return null;
+    }
+
+    /**
+     * Why an unsigned kit's own index row cannot add its game, beyond addProblem, or null: only signed data writes into a game's code, so the row fills none of
+     * WRITES_COLUMNS and has no option with code words. The same rule as a patches.tsv (tablesProblem); a signed index row may have them
+     */
+    static String unsignedRowProblem(String row) {
+        String[] c = row.split("\t", -1);
+        for (int i = 0; i < WRITES_COLUMNS.length; i++)
+            if (c.length > WRITES_COLUMNS[i] && !c[WRITES_COLUMNS[i]].isEmpty())   // not trimmed: the launcher passes even a space on (GameActivity)
+                return "its index row has " + WRITES_KEYS[i] + " rows, which write into the game's code: only a signed kit may bring them";
+        if (c.length > OPTIONS_COLUMN)
+            for (String o : c[OPTIONS_COLUMN].split(";")) {
+                String[] f = o.split("\\|", -1);
+                if (f.length > 6 && !f[6].trim().isEmpty())   // trimmed, as Profile.parseOptions reads it
+                    return "its index row has an option with code words (option_patch " + f[0].trim() + "): only a signed kit may bring them";
+            }
         return null;
     }
 
@@ -424,7 +450,17 @@ public final class Kits {
      */
     public static File fetch(Context c, String titleId, String name, Progress p, Log log) throws IOException {
         if (!remote()) return null;
-        if (isUnsigned(c, titleId)) { log.line(UNSIGNED_LOG + unsignedWhat(c, titleId)); return unsigned(c, titleId); }
+        if (isUnsigned(c, titleId)) {
+            // checked again before every build: a kit accepted under older rules (an app before its patches.tsv rule) is not used, and nothing is deleted
+            try { unsignedInfo(c, unsigned(c, titleId), "", BuildConfig.NX_PROFILES); }
+            catch (IOException | RuntimeException e) {
+                log.line("build kit: the unsigned kit of this game is not used: " + e.getMessage());
+                throw new BuildListener.Failure("The unsigned build kit of " + name + " cannot be used any more: " + e.getMessage() + ". Remove unsigned kits or turn "
+                        + "Allow unsigned build kits off in Settings › App › Build kits, then build it again.", BuildListener.OTHER);
+            }
+            log.line(UNSIGNED_LOG + unsignedWhat(c, titleId));
+            return unsigned(c, titleId);
+        }
         if (unsigned(c, titleId).isFile()) log.line("build kit: an unsigned kit file of this game is on this phone, but Allow unsigned build kits is off: not used");
         if (unchecked(c, titleId).isFile()) { log.line("build kit: a kit file that is not checked (no code, the app's own game.tsv), picked on this phone"); return unchecked(c, titleId); }
         boolean reached = refresh(c, log);
@@ -510,8 +546,17 @@ public final class Kits {
     static boolean ensure(Context c, String titleId, Log log) throws IOException {
         Kit k = manifest(c).get(titleId);
         if (k == null) return false;
-        if (!cached(c, k).isFile()) { download(c, k, null); log.line("build kits: " + k.file + " downloaded"); }
+        bring(c, titleId, log);
         pin(c, k);   // a fix of the play files: the pack's play files come from this kit now (keep)
+        return true;
+    }
+
+    /** The manifest's kit of the game into the cache, not pinned (fix reads a newer kit's keys from it); false when it is there already or the manifest has none */
+    static boolean bring(Context c, String titleId, Log log) throws IOException {
+        Kit k = manifest(c).get(titleId);
+        if (k == null || cached(c, k).isFile()) return false;
+        download(c, k, null);
+        log.line("build kits: " + k.file + " downloaded");
         return true;
     }
 
@@ -820,11 +865,10 @@ public final class Kits {
             if (n.contains("..")) return "it holds a file outside its folder (" + n + ")";
         }
         Map<String, byte[]> own = apkFiles != null ? apkFiles.apply(id) : apkFiles(c, id);
-        // its patch tables (patches.tsv) must be the app's own too: their rows are the bytes the rewriter writes into the game's code, so only a kit the releases'
-        // key signed may change them. A remote tools.zip has no patches.tsv; the APK carries its SHA-256 (assets/kits/patches-sha256.tsv, apkFiles)
-        byte[] tables = files.get(dirPrefix + "patches.tsv"), wantTables = own.get(tablesKey(id));
-        if (!(tables == null ? "" : sha256(tables)).equals(wantTables == null ? "" : new String(wantTables, StandardCharsets.UTF_8)))
-            return tables == null ? "it lacks the app's patches.tsv" : "its patches.tsv is not the app's own (patch tables change the game's code: only a checked kit may change them)";
+        // its patch tables (patches.tsv) must be the app's own too (tablesProblem). A remote tools.zip has no patches.tsv; the APK carries its SHA-256 (apkFiles)
+        byte[] wantTables = own.get(tablesKey(id));
+        String tablesWhy = tablesProblem(files.get(dirPrefix + "patches.tsv"), wantTables == null ? "" : new String(wantTables, StandardCharsets.UTF_8));
+        if (tablesWhy != null) return tablesWhy;
         for (Map.Entry<String, byte[]> e : own.entrySet()) {
             if (e.getKey().equals(tablesKey(id))) continue;
             boolean play = e.getKey().startsWith(playPrefix);   // a play file the kit leaves out: the APK's is played (keep)
@@ -837,8 +881,8 @@ public final class Kits {
     }
 
     // ---- Unsigned build kits (BUILD-KITS.md, "Unsigned kits"): off by default; with Allow unsigned build kits on, a kit file no signed manifest names is
-    // used after the player's yes to that exact file (its SHA-256). Still data only: no code, the game's own files only, game.tsv and patches.tsv read by the
-    // packer's strict readers at build time, so a bad row stops that game's build and nothing else. Neither the switch nor the yes has a way in from the
+    // used after the player's yes to that exact file (its SHA-256). Still data only: no code, the game's own files only, the app's own patches.tsv, game.tsv
+    // read by the packer's strict reader at build time, so a bad row stops that game's build and nothing else. Neither the switch nor the yes has a way in from the
     // control interface (dev.peanuts.ctl): only Settings › App › Build kits and the dialog of Use a kit file… set them.
 
     static final String UNSIGNED_ALLOWED = "unsigned-allowed", UNSIGNED_YES = "unsigned-yes.tsv", PENDING = "pending-", UNSIGNED_ROW = "unsigned";
@@ -950,9 +994,10 @@ public final class Kits {
 
     /**
      * What an unsigned kit is, or Refused with why it cannot be used: a format 1 kit.tsv of one game, that game's folder and play files only, no code at all,
-     * a game.tsv that is UTF-8 with well formed keys and of this game, a patches.tsv that is UTF-8 (the rewriter's strict reader reads its rows at build
-     * time), each file at most MAX_HELD and the whole at most MAX_UNPACKED (a zip bomb). A game this app does not list needs the kit's own index row
-     * (kit.tsv "index", the NX_PROFILES row of the game) with the shape of the APK's rows and no code: the rule of a signed index (addProblem)
+     * a game.tsv that is UTF-8 with well formed keys and of this game, the app's own patches.tsv byte for byte or none when the app's profile has none
+     * (tablesProblem: its rows are written into the game's code), each file at most MAX_HELD and the whole at most MAX_UNPACKED (a zip bomb). A game this app does not list needs the kit's own index row
+     * (kit.tsv "index", the NX_PROFILES row of the game) with the shape of the APK's rows and no code: the rule of a signed index (addProblem), and none of
+     * the columns the host writes into the game's code (unsignedRowProblem)
      */
     static Unsigned unsignedInfo(Context c, File f, String sha, String apkTable) throws IOException {
         Map<String, byte[]> files = new HashMap<>();
@@ -996,7 +1041,10 @@ public final class Kits {
             if ((key.equals("title_id") || key.equals("program_id")) && !value.equals(id)) throw new Refused("its game.tsv is of another game (" + key + " " + value + ")");
             if (key.equals("name") && name.isEmpty()) name = value;
         }
-        if (files.containsKey(dirPrefix + "patches.tsv")) strictText(files.get(dirPrefix + "patches.tsv"), "patches.tsv");
+        byte[] tables = files.get(dirPrefix + "patches.tsv");
+        if (tables != null) strictText(tables, "patches.tsv");
+        String tablesWhy = tablesProblem(tables, ownTables(c, id));   // the rule of a kit file not checked: the player's yes never covers code
+        if (tablesWhy != null) throw new Refused(tablesWhy);
         boolean adds = !knows(c, id, apkTable);
         if (adds) {
             String row = head.get("index");
@@ -1006,6 +1054,7 @@ public final class Kits {
             int width = 0;
             for (String l : apkTable.split("\n")) if (l.indexOf('\t') > 0) width = Math.max(width, l.split("\t", -1).length);
             String why = addProblem(row, width);
+            if (why == null) why = unsignedRowProblem(row);
             if (why != null) throw new Refused("it cannot add " + id + ": " + why);
             if (!rowParses(row)) throw new Refused("it cannot add " + id + ": this app cannot read its index row");
             if (name.isEmpty() && cols.length > 1) name = cols[1];
@@ -1147,6 +1196,28 @@ public final class Kits {
     private static String sha256(byte[] b) throws IOException { return copy(new java.io.ByteArrayInputStream(b), new ByteArrayOutputStream(), Long.MAX_VALUE, null); }
 
     /**
+     * Why a kit no signed manifest names cannot bring its patches.tsv (tables, null without one), or null. Its rows are the bytes the rewriter writes into the
+     * game's code, so only a kit the releases' key signed may change them: any other kit has the app's own byte for byte, or none when the app's profile has none.
+     * want: the SHA-256 (hex) of the app's own, "" without one. A kit file not checked (uncheckedProblem) and an unsigned kit (unsignedInfo) both take this rule
+     */
+    static String tablesProblem(byte[] tables, String want) throws IOException {
+        if ((tables == null ? "" : sha256(tables)).equals(want)) return null;
+        return tables == null ? "it lacks the app's patches.tsv"
+                : "its patches.tsv is not the app's own (patch tables change the game's code: only a checked kit may change them)";
+    }
+
+    /** The SHA-256 (hex) of the APK's own patches.tsv of a game (BAKED_TABLES), "" when its profile has none, the APK does not list the game or has no such list */
+    static String ownTables(Context c, String id) throws IOException {
+        byte[] list;
+        try (InputStream in = c.getAssets().open(BAKED_TABLES)) { list = readAll(in); }
+        catch (FileNotFoundException e) { return ""; }   // no list: the APK knows no patch tables, so a kit may bring none
+        String[] lines = new String(list, StandardCharsets.UTF_8).split("\n");
+        if (!lines[0].startsWith("# patch tables")) throw new IOException(BAKED_TABLES + " is not a list of patch tables");
+        for (String l : lines) { String[] t = l.split("\t"); if (t.length == 2 && t[0].equals(id)) return t[1]; }
+        return "";
+    }
+
+    /**
      * The APK's own game.tsv (in tools.zip) and play files (assets/profiles) of a game, by the paths a kit has them, and under tablesKey the SHA-256 of its
      * patches.tsv when it has one (assets/kits/patches-sha256.tsv)
      */
@@ -1160,11 +1231,8 @@ public final class Kits {
             catch (FileNotFoundException e) { /* the game has none */ }
         }
         if (!out.containsKey("dm/games/" + id + "/game.tsv")) throw new IOException("no game.tsv of " + id + " in this APK");
-        try (InputStream in = c.getAssets().open(BAKED_TABLES)) {
-            String[] lines = new String(readAll(in), StandardCharsets.UTF_8).split("\n");
-            if (!lines[0].startsWith("# patch tables")) throw new IOException(BAKED_TABLES + " is not a list of patch tables");
-            for (String l : lines) { String[] t = l.split("\t"); if (t.length == 2 && t[0].equals(id)) out.put(tablesKey(id), t[1].getBytes(StandardCharsets.UTF_8)); }
-        }
+        String tables = ownTables(c, id);
+        if (!tables.isEmpty()) out.put(tablesKey(id), tables.getBytes(StandardCharsets.UTF_8));
         return out;
     }
 
@@ -1179,9 +1247,14 @@ public final class Kits {
     public static Map<String, byte[]> keyFiles(Context c, String titleId) {
         File f = remote() ? kit(c, titleId) : null;
         if (f == null) return null;
-        Map<String, byte[]> out = new HashMap<>();
         java.util.Set<String> want = new java.util.HashSet<>();
         for (String n : KEY_FILES) want.add("dm/games/" + titleId + "/" + n);
+        return entries(f, want);
+    }
+
+    /** These entries of a kit file by name (one it lacks is not in the map), each of at most MAX_HELD bytes; null when it cannot be read */
+    static Map<String, byte[]> entries(File f, java.util.Set<String> want) {
+        Map<String, byte[]> out = new HashMap<>();
         try (ZipInputStream z = new ZipInputStream(new FileInputStream(f))) {
             for (ZipEntry e; (e = z.getNextEntry()) != null; ) if (want.contains(e.getName())) {
                 byte[] b = readAll(z, MAX_HELD);
@@ -1252,8 +1325,62 @@ public final class Kits {
                     .getBytes(StandardCharsets.UTF_8));
             return;
         }
+        String[] keys = own ? null : stepKeys(kit, titleId);   // what the build's steps took from it (fix asks a newer kit against them)
         write(new File(d, RECORD), ("title_id\t" + titleId + "\nversion\t" + (own ? "" : k.version) + "\nsha256\t" + (own ? "unchecked" : k.sha256)
-                + "\nbuild\t" + (own ? "" : k.build) + "\nplay\t" + (own ? "" : k.play) + "\n" + (own ? "unchecked\t1\n" : "")).getBytes(StandardCharsets.UTF_8));
+                + "\nbuild\t" + (own ? "" : k.build) + "\nplay\t" + (own ? "" : k.play) + "\n" + (own ? "unchecked\t1\n" : "")
+                + (keys != null && keys[0] != null ? CODE_ROW + "\t" + keys[0] + "\n" : "") + (keys != null && keys[1] != null ? SHADER_INPUTS + "\t" + keys[1] + "\n" : ""))
+                .getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The rows of a kit's kit.tsv and of a pack's record (RECORD): the code's key a kit decides (codeKey), and the shader inputs digest (build.gradle nxKits) */
+    static final String CODE_ROW = "code", SHADER_INPUTS = "shader_inputs";
+
+    /** A kit's keys of a build's two steps, {codeKey, kit.tsv's shader inputs digest (null without the row)}; null when the kit cannot be read */
+    static String[] stepKeys(File kit, String titleId) {
+        String gd = "dm/games/" + titleId + "/";
+        Map<String, byte[]> m = kit == null ? null : entries(kit, new java.util.HashSet<>(Arrays.asList("kit.tsv", gd + "game.tsv", gd + "patches.tsv")));
+        if (m == null || !m.containsKey("kit.tsv") || !m.containsKey(gd + "game.tsv")) return null;
+        return new String[] {codeKey(m, gd), rows(m.get("kit.tsv")).get(SHADER_INPUTS)};
+    }
+
+    /**
+     * The game.tsv rows of the code's key a kit decides: those pack_android.py's code step reads, build and fps_decouple (rewrite_keys, build_rows) and variant and
+     * variant_romfs (rewrite_variants, variant_overlays). test_kits_tools.py holds this list to the packer's
+     */
+    static final List<String> KEYED_ROWS = Arrays.asList("build", "fps_decouple", "variant", "variant_romfs");
+
+    /**
+     * The part of a module's rewrite key that a kit decides, SHA-256 hex (null when it cannot be made): its patches.tsv and game.tsv's KEYED_ROWS, each cell
+     * stripped as build_rows strips it. The APK's parts (patches.py, sdk_patches.tsv) are not the kit's. The variant rows' modules have keys of their own
+     * (PackCheck.codeNow): a change only this sees costs a code step that keeps every module
+     */
+    static String codeKey(Map<String, byte[]> files, String gameDir) {
+        StringBuilder keyed = new StringBuilder();
+        for (String l : new String(files.get(gameDir + "game.tsv"), StandardCharsets.UTF_8).split("\n")) {
+            String[] c = l.split("\t", -1);
+            for (int i = 0; i < c.length; i++) c[i] = c[i].replaceAll("^[ \r\u000b\u000c]+|[ \r\u000b\u000c]+$", "");   // Python's bytes.strip(b' \r\x0b\x0c')
+            if (KEYED_ROWS.contains(c[0])) keyed.append(String.join("\t", c)).append('\n');
+        }
+        byte[] tables = files.get(gameDir + "patches.tsv");
+        try { return sha256((keyed + "\0" + (tables == null ? "none" : sha256(tables))).getBytes(StandardCharsets.UTF_8)); }
+        catch (IOException e) { return null; }
+    }
+
+    /** A record's or kit.tsv's rows, key then value; empty when it has none */
+    static Map<String, String> rows(byte[] b) {
+        Map<String, String> out = new HashMap<>();
+        for (String l : new String(b, StandardCharsets.UTF_8).split("\n")) {
+            int t = l.indexOf('\t');
+            if (t > 0 && !l.startsWith("#")) out.putIfAbsent(l.substring(0, t), l.substring(t + 1).trim());
+        }
+        return out;
+    }
+
+    /** The shader inputs digest the pack's library was built from: its stamp, shaders/v-&lt;this app's chain&gt;/inputs.tsv (dmsh_chain.py write_stamp); null without one */
+    static String libraryInputs(File pack) {
+        File f = pack == null ? null : new File(pack, "shaders/v-" + dev.nxnative.android.BuildConfig.NX_DMSH_VK_CHAIN + "/inputs.tsv");
+        try { return f != null && f.isFile() ? rows(Files.readAllBytes(f.toPath())).get("inputs") : null; }
+        catch (IOException e) { return null; }
     }
 
     /** A kit's play files by the names a pack keeps them (PROFILE, SEED, PROGRAMS): those it holds (keep; GenericProfile for a game a kit added) */
@@ -1273,26 +1400,43 @@ public final class Kits {
         return f != null && f.isFile() ? f : null;
     }
 
-    public static final String FIX_PLAY = "play", FIX_BUILD = "build";
+    public static final String FIX_PLAY = "play", FIX_BUILD = "build", FIX_CODE = "code", FIX_SHADERS = "shaders", FIX_PENDING = "pending";
+
+    /** Whether a fix asks for a step of a build (FIX_BUILD, FIX_CODE, FIX_SHADERS: the cover asks); FIX_PLAY is applied without asking (KitsAhead) */
+    public static boolean asks(String fix) { return FIX_BUILD.equals(fix) || FIX_CODE.equals(fix) || FIX_SHADERS.equals(fix); }
+
+    /** The fix question's button and its sentence (Library.askKitFix): the step the fix names, Rebuild now for both steps */
+    public static String[] fixStep(String fix) {
+        return FIX_SHADERS.equals(fix) ? new String[] {"Update shaders", "Update shaders makes its shaders again and keeps its code."}
+                : FIX_CODE.equals(fix) ? new String[] {"Rebuild code", "Rebuild code rewrites its code and keeps its shaders."}
+                : new String[] {"Rebuild now", "Rebuild now keeps what did not change."};
+    }
 
     /**
-     * Whether the manifest in hand has a newer kit for the game than the one its pack was built with: {@link #FIX_BUILD} when what a build reads changed (the
-     * cover asks to rebuild), {@link #FIX_PLAY} when only the play files did (applied without a rebuild), null when none or the pack keeps no record
+     * Whether the manifest in hand has a newer kit for the game than the one its pack was built with, and what it needs: {@link #FIX_PLAY} when no step of a build
+     * would come out different (only the play files changed, or files no step's key covers: applied without asking); {@link #FIX_CODE} when only the code's key
+     * changed (the newer kit's codeKey against the one the pack's record names); {@link #FIX_SHADERS} when only the shader inputs did (its digest against the
+     * stamp of the pack's library); {@link #FIX_BUILD} when both did or either cannot be told (no stamp, a record or kit from before these keys): both steps, as
+     * before; {@link #FIX_PENDING} when only the newer kit is not on the phone yet and downloads are allowed (KitsAhead.judged brings it; the cover does not ask
+     * meanwhile), FIX_BUILD for that while they are not, so a fix is never hidden. null when none or the pack keeps no record
      */
     public static String fix(Context c, String titleId, File pack) {
         if (!remote()) return null;
         File f = kept(pack, RECORD);
         Kit k = f == null ? null : manifest(c).get(titleId);
         if (k == null) return null;
-        Map<String, String> was = new HashMap<>();
-        try {
-            for (String l : new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\n")) {
-                int t = l.indexOf('\t');
-                if (t > 0) was.put(l.substring(0, t), l.substring(t + 1));
-            }
-        } catch (IOException e) { return null; }
+        Map<String, String> was;
+        try { was = rows(Files.readAllBytes(f.toPath())); } catch (IOException e) { return null; }
         if (isUnsigned(c, titleId) || isUnchecked(c, titleId) || k.sha256.equals(was.get("sha256")) || KitNotes.compare(k.version, was.get("version")) <= 0 && !was.containsKey("unchecked")) return null;
-        return !k.build.isEmpty() && k.build.equals(was.get("build")) && !was.containsKey(UNSIGNED_ROW) ? FIX_PLAY : FIX_BUILD;
+        if (was.containsKey(UNSIGNED_ROW)) return FIX_BUILD;
+        if (!k.build.isEmpty() && k.build.equals(was.get("build"))) return FIX_PLAY;
+        String lib = libraryInputs(pack);
+        if (was.get(CODE_ROW) == null || lib == null) return FIX_BUILD;
+        if (!cached(c, k).isFile()) return allowed(c) ? FIX_PENDING : FIX_BUILD;
+        String[] now = stepKeys(cached(c, k), titleId);
+        if (now == null || now[0] == null || now[1] == null) return FIX_BUILD;
+        boolean code = !now[0].equals(was.get(CODE_ROW)), shaders = !now[1].equals(lib);
+        return code && shaders ? FIX_BUILD : code ? FIX_CODE : shaders ? FIX_SHADERS : FIX_PLAY;
     }
 
     /** The version of the game's kit in this app version's manifest, "" when it has none */
