@@ -1235,7 +1235,30 @@ uint64_t vka_mem_sink(void) {
 }
 
 // The placed segments in address order (raw global memory's table, vka_draw.c gmem_map): at most max, the count returned
+// The list changes only with the segment table (holes included: g_sg_gen) or the virtual pools' maps (nvn_sparse_gen), and the draws and the write logs ask for it several
+// times a frame: the last answer is kept per generation pair and max. The generations are read before the walk, so a change during it leaves a stale key and the next call walks again
+static int chunks_walk(uint64_t *lo, uint64_t *hi, uint64_t *bda, int max);
 int vka_mem_chunks(uint64_t *lo, uint64_t *hi, uint64_t *bda, int max) {
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    static struct { uint64_t sg, sp, *v; size_t cap; int max, n; } c = {.max = -1};
+    uint64_t sg = atomic_load_explicit(&g_sg_gen, memory_order_acquire), sp = nvn_sparse_gen();
+    pthread_mutex_lock(&mu);
+    int n;
+    if (c.max == max && c.sg == sg && c.sp == sp) {
+        n = c.n; size_t k = n > 0 ? (size_t)n : 0;
+        if (k) { memcpy(lo, c.v, k * sizeof *lo); memcpy(hi, c.v + k, k * sizeof *hi); memcpy(bda, c.v + 2 * k, k * sizeof *bda); }
+    } else {
+        n = chunks_walk(lo, hi, bda, max); size_t k = n > 0 ? (size_t)n : 0;
+        if (3 * k > c.cap) { uint64_t *v = realloc(c.v, 3 * k * sizeof *v); if (v) { c.v = v; c.cap = 3 * k; } }
+        if (3 * k <= c.cap) {
+            if (k) { memcpy(c.v, lo, k * sizeof *lo); memcpy(c.v + k, hi, k * sizeof *hi); memcpy(c.v + 2 * k, bda, k * sizeof *bda); }
+            c.sg = sg; c.sp = sp; c.max = max; c.n = n;
+        } else c.max = -1;   // (no memory for the copy: the next call walks again)
+    }
+    pthread_mutex_unlock(&mu);
+    return n;
+}
+static int chunks_walk(uint64_t *lo, uint64_t *hi, uint64_t *bda, int max) {
     // PEANUTS begin: list already-placed NVN virtual-pool runs alongside direct segments and merge linearly (no mtl_pool_need here)
     int vcap = (max > 0 && nvn_sparse_has()) ? (max > 4096 ? 4096 : max) : 0;
     uint64_t *vbuf = vcap > 0 ? malloc((size_t)vcap * 3 * sizeof(uint64_t)) : NULL;
