@@ -1,7 +1,7 @@
 # Latest upstream sync marker for this fork.
 # Updated on every sync from igawa6/peanuts-native dev.
 upstream_repo	igawa6/peanuts-native
-upstream_branch	main
-upstream_commit	0aa7a8dbda9d9314033239b3be1ef3b5f0c78775
-upstream_date	2026-12-10 21:57:41 +0100
-upstream_subject	Peanuts Native 0.2.0 "Peanut Butter"
+upstream_branch	dev
+upstream_commit	d6c53de08f8dda2dc03c9f0591d92385039255c8
+upstream_date	2026-12-12 19:37:38 +0700
+upstream_subject	Texture cache: keep GPU-drawn images the game draws once under memory pressure (#2884)
