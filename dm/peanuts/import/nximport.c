@@ -71,6 +71,21 @@ int nximport_probe(const char *path, NxImportInfo *out, int max, int *count) {
     free(ts); nx_container_close(&c); return 0;
 }
 
+int nximport_probe_all(const char *path, NxImportInfo **out, int *count) {
+    NxContainer c; NxTitle *ts = NULL; int n = 0;
+    if (out) *out = NULL;
+    if (count) *count = 0;
+    if (!nx_keys.loaded) { nx_err("keys not loaded (nximport_keys)"); return -1; }
+    if (nx_container_open(&c, path)) return -1;
+    if (nx_container_titles(&c, &ts, &n)) { nx_container_close(&c); return -1; }
+    NxImportInfo *a = n > 0 ? calloc((size_t)n, sizeof *a) : NULL;
+    if (n > 0 && !a) { nx_err("out of memory"); free(ts); nx_container_close(&c); return -1; }
+    for (int i = 0; i < n; i++) fill_info(&a[i], &ts[i]);
+    if (out) *out = a; else free(a);
+    if (count) *count = n;
+    free(ts); nx_container_close(&c); return 0;
+}
+
 // ---------------------------------------------------------------- icon
 int nximport_icon(const char *path, const char *title_id, const char *out_png) {
     NxContainer c; NxTitle *ts = NULL; int n = 0, rc = -1; uint64_t want = 0; NxNca ctl; int have_ctl = 0; NxNode *root = NULL; uint8_t *jpg = NULL;

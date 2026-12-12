@@ -206,6 +206,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS, US release](0100D2D0190A4000/README.md) | `0100D2D0190A4000` | 1.70 (Android bring-up) | 14.3.0 | CyberConnect2 NUCC, Scaleform GFx on OpenGL | NVN, OpenGL UI <!-- PEANUTS: Peanuts-only profile --> |
 | [NBA 2K26](0100CBF022E18000/README.md) | `0100CBF022E18000` | 1.03 | 19.3.11 | Visual Concepts engine, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Need for Speed: Hot Pursuit Remastered](010029B0118E8000/README.md) | `010029B0118E8000` | 1.0.3 | 10.4.1 | Criterion's engine (Stellar Entertainment port) | NVN |
+| [NEO: The World Ends with You](010043B013C5C000/README.md) | `010043B013C5C000` | 1.03 (`v196608`) | 10.4.1 | Unity 2019.4.16f1 IL2CPP, CRIWARE, FMOD | NVN |
 | [New Pokemon Snap](0100F4300BF2C000/README.md) | `0100F4300BF2C000` | v0 | 10 | Bandai Namco nu/nv, Wwise | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [NieR:Automata The End of YoRHa Edition](010056B015FE8000/README.md) | `010056B015FE8000` | 1.0.3 | 12.3.9 | PlatinumGames' engine | NVN |
 | [NieR:Automata The End of YoRHa Edition, Asian release](0100B8E016F76000/README.md) | `0100B8E016F76000` | 1.0.3 | 12.3.9 | PlatinumGames' engine | NVN |
@@ -250,6 +251,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Pokémon Violet](01008F6008C5E000/README.md) | `01008F6008C5E000` | 1.0.0, 4.0.0 | 13.3.5, 13.3.13 | Game Freak's Trinity engine | NVN <!-- PEANUTS: Android bring-up on 4.0.0 --> |
 | [Portal](01007BB017812000/README.md) | `01007BB017812000` | 1.0.3 | 13.3.0 | Valve's Source engine (28 NROs) | NVN |
 | [Portal 2](0100ABD01785C000/README.md) | `0100ABD01785C000` | 1.0.3 | 13.3.0 | Valve's Source engine (21 NROs) | NVN |
+| [Prince of Persia: The Lost Crown](0100210019428000/README.md) | `0100210019428000` | 1.4.2 | 16.2.4 | Unity 2021.3.29f1 IL2CPP | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Professor Layton and the New World of Steam](01007E301AA90000/README.md) | `01007E301AA90000` | 1.0.1 | 21.4.2 | Unreal Engine 5.8.1 (IoStore) | NVN <!-- PEANUTS: Peanuts-only profile, not yet run on a phone --> |
 | [Raging Loop](010020400E1C2000/README.md) | `010020400E1C2000` | 1.0.0 (base) | 7.3.2 | Unity 2018.3.10f1 IL2CPP | NVN |
 | [Red Dead Redemption](01007820196A6000/README.md) | `01007820196A6000` | v458752 | 15.3.2 | Rockstar RAGE | NVN <!-- PEANUTS: Peanuts-only profile --> |

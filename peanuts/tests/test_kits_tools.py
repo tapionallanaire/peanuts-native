@@ -1473,6 +1473,18 @@ class ReleaseDryRun(unittest.TestCase):
         self.assertIn('is not as committed', r.stderr)
         self.assertIn(f'dm/games/{A}/README.md', r.stderr)
 
+    def test_mods_catalogue_must_be_committed(self):
+        """--mods publishes the catalogue's entry rows (kits.py mods build reads peanuts/catalog), so an entry must be as committed, as a recipe must"""
+        entry = self.t.root / 'peanuts/catalog/0100152000022000/example.tsv'
+        entry.parent.mkdir(parents=True)
+        entry.write_text('\n'.join([kits.CATALOG_HEAD, 'name\tExample kart', 'by\tExample author', 'license\tdownload-install',
+                                    'source\tpage\thttps://example.org/files/kart', 'status\t1.0.0\t4.0.1\tuntested\t2026-12-11\t-\t-']) + '\n', newline='\n')
+        r = self.run_script('--mods', version='')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('or the catalogue, are not as committed', r.stderr)
+        self.assertIn('peanuts/catalog/0100152000022000/example.tsv', r.stderr)
+        self.assertNotIn('would run', r.stdout)
+
     def published(self):
         old = {g: dict(r) for g, r in self.t.rows.items()}
         self.online({r['file']: None for r in old.values()} | {f'kits-{V}.tsv': None, 'kits-history.tsv': kits.history_text(self.t.root).encode()})
@@ -1502,6 +1514,19 @@ class ReleaseDryRun(unittest.TestCase):
         r = self.run_script()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn('no tag', r.stderr)
+        self.assertIn('1 uploaded', r.stdout)
+
+    def test_fix_of_a_version_tagged_again(self):
+        """A version tagged again for a re-release (v0.2.0-2 on a later commit): a fix compares with the highest -N, numerically (-10 above -9)"""
+        (self.t.root / 'dm/tools/tool.py').write_text('# a tool the re-release brought\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'the re-release')
+        self.git('tag', f'v{V}-10')
+        self.git('tag', f'v{V}-9', f'v{V}-1')
+        self.published()
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn('dm/tools/tool.py', r.stderr)
         self.assertIn('1 uploaded', r.stdout)
 
     def test_fix_outside_the_profiles(self):

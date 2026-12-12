@@ -123,10 +123,11 @@ Checks (paste the result lines)
 - `python3 dm/tools/docs_patches.py`, and commit its output.
 - For a profile with `shader_files.tsv`: the full and targeted split times, and that their tables match.
 - `python3 -m unittest discover -s dm/tools/tests`: give the failure count at your head and at its merge-base. A pull request adds none.
+- On a JDK newer than 17, run the Python tests with `JDK_JAVAC_OPTIONS='--release 17'`. The tests that run the app's Java on the JVM compile it with `-Xlint:all -Werror`, and the app is built for Java 17: JDK 20 and later call `URL(String)` deprecated, so without the option five tests of `peanuts/tests` fail on that warning (`test_amiibo`, `test_app_update`, `test_nextendo_account`, `test_nextendo_session`, `test_nextendo_social`).
 - `check-profiles.sh <title ID>`, `gen_runtime_profile.py check-all`. A new scalar profile key also needs `gen_runtime_profile.py c-regions --write` (the key in `game.py`, one `SCALAR` and one `LAYOUT` row in the generator first; see "Adding a key" under Keys in `dm/games/README.md`), then `sh peanuts/scripts/check-runtime-profile.sh`.
 
 Device evidence, in two tiers
-- Tier A, to land as a profile (source only): a named phone (model, chip, RAM, Android version), the driver and its exact version, a log attached (Settings > Share log), and what you played.
+- Tier A, to land as a profile (source only): a named phone (model, chip, RAM, Android version), the driver and its exact version, a log attached (Settings > Help > Share log), and what you played.
 - Tier B, to be considered for the release list: an Adreno phone (12 GB of RAM recommended; less is fine when the game runs fine on it, with no low-memory kill in the run), and a run on a named Turnip build (not 27.0.0-R3). At least 10 minutes of play past the first scene, with its log. The median and slowest frame times and the game speed at each cap the profile offers (10 game seconds should take 10 s). The memory peak. Runs on Mali, Xclipse or PowerVR phones, or only in menus, do not count.
 - A run on Qualcomm's own driver as well, with its log, counts as a bonus at either tier.
 - Say what you did not check.
@@ -389,8 +390,8 @@ Say what was not checked too.
   you're done with it rather than letting it accumulate — this is a disk-budget practice, not a licensing one, but it
   also makes "did I accidentally stage game data" much easier to answer by inspection (there's nothing there to
   stage).
-- **One change per branch**, based on the stable `dev` branch and rebased on it, never merged in. `dev` follows each
-  release cycle's line (today `dev-0.1.10`); `main` moves only at a release, so a pull request never targets `main`.
+- **One change per branch**, based on the stable `dev` branch and rebased on it, never merged in. `dev` carries the
+  next release; `main` moves only at a release, so a pull request never targets `main`.
 - **Commit messages** say what changed and why: the symptom, the cause, the fix, what was measured or checked on the
   device. No secrets, no local paths, no device serials, no personal identifiers in a committed file.
 - **No binaries.** No `.so`, no APK, no GPU driver, no shader library, no prewarm seed, no pack. Everything is built
@@ -428,6 +429,9 @@ Say what was not checked too.
   `--body` for its description). `--logs <log, folder or zip>` (repeatable; `--fetch` with `--body` also reads the attachments the body links to) checks the
   device runs against the evidence tiers (Device evidence, above): a new game's run log, no Turnip 27.0.0-R3, the build against the head, for Tier B a Turnip
   run of 10 minutes, and a `.keys` per driver.
+- **Answer the `pr_ready.py` warnings too**, not only what it exits 1 on: a missing docs entry, C logic with no test
+  touched and an every-game change without its regression run are what review sends back. Independent changes go in
+  separate pull requests even when they share a game or a file, each with its own docs entry and evidence.
 
 ### Publishing rules (strict, checked before every push)
 
@@ -501,6 +505,16 @@ and signs before it uploads anything, and a remote APK takes no manifest, index 
 `peanuts/kits/signing-key.pub`. A fix of a game's tables is the same commands from the release's tree with the fixed profile, the script with
 `--only <title ID>`; a fix that changes the tools or a `patches.py` needs an app release, and the script refuses it. The private key stays with whoever publishes the kits, never in the repository; a remote APK is not built without the public key
 (`-PnxKitsKey=<file>` takes a test key).
+
+### The catalogue
+
+A mod for **Get mods** is a file in `peanuts/catalog/<title ID>/` ([BUILD-KITS.md](peanuts-docs/development/BUILD-KITS.md#the-catalogue)), checked by `kits.py mods verify`:
+
+1. Only mods whose makers allow players to download and install them. No paid mods, no copies of other games' content.
+2. The source is the makers' own download page. No upload of a mod elsewhere, no mirror by someone else.
+3. A `works` or a `port` is played on a real device with the versions its row names, said in one sentence. Without a test it is `untested`.
+4. A mod with code (`build`) only with a test run, and the pull request says what its code does.
+5. Makers may have their entry taken out at any time with an issue; it is taken out.
 
 ## Using AI agents
 

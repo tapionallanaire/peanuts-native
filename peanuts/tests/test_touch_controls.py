@@ -97,6 +97,19 @@ class Wiring(unittest.TestCase):
         # there, Try (the first button without a game) lights the controls instead of moving them; a game keeps This game / All games there
         self.assertIn('String label = k != T_SCOPE ? TOOL[k] : !host ? "Try" : forGame ? "This game" : "All games";', t)
         self.assertIn('if (trying) {   // Try:', t)
+    def test_pnc_keeps_and_nearest_screen(self):
+        t = VIEW.read_text(encoding='utf-8')
+        page = (VIEW.parent / 'TouchPage.java').read_text(encoding='utf-8')
+        # a screen shape with no layout of its own draws the nearest one (another device's file) before the default, after the exact and the moved-in-groups ones
+        self.assertIn('cs = GameLayouts.near(game, doc, prof, gameKey != null && !(editing && !forGame));', t)
+        self.assertLess(t.index('if (legacy != null) {'), t.index('cs = GameLayouts.near('))
+        self.assertLess(t.index('cs = GameLayouts.near('), t.index('placed = false; source = "the default";'))
+        # a new look keeps a newer Peanuts' parts of the look, in the editor and on the Colors page
+        self.assertIn('d.look = Colors.replace(d.look, look);', t)
+        self.assertIn('d.look = Colors.replace(d.look, look);', (VIEW.parent / 'TouchColors.java').read_text(encoding='utf-8'))
+        # a file of a later revision says what happens to what this version does not use
+        self.assertIn('if (b.revision > Pnc.REVISION) m.append(" Made by a newer Peanuts: what this version does not use is kept and goes out again with Export.");', page)
+
     def test_look_and_colours(self):
         t = VIEW.read_text(encoding='utf-8')
         # every control drawn by the painter in its colour from the layout's look; the editor's Colors button picks a preset or a saved design
@@ -104,17 +117,69 @@ class Wiring(unittest.TestCase):
         self.assertIn('"Buttons", "Colors", "Top"', t)
         self.assertIn('else if (k == T_COLORS) colorsDialog();', t)
         self.assertNotIn('Color.argb(alpha(0.35f), 0, 0, 0)', t)   # the fill before is gone
-        page = (VIEW.parent / 'TouchColors.java').read_text(encoding='utf-8')
-        # the look stays in the layout for all games, its size and opacity in their own prefs; an import is read and checked before anything is kept
-        self.assertIn('prefs().edit().putString(GameLayouts.ALL, d.write()).commit();', page)
-        self.assertLess(page.index('d = ControlsDoc.read('), page.index('e.putString(GameLayouts.ALL, file.write()).commit();'))
-        # Export always writes our format as .pnc; Import takes a .pnc (or an earlier .json) or a RetroArch overlay, turned into our controls before anything is kept
-        self.assertIn('.putExtra(Intent.EXTRA_TITLE, layout(this).name + ".pnc"), EXPORT)', page)
+        colors = (VIEW.parent / 'TouchColors.java').read_text(encoding='utf-8')
+        # the look stays in the layout for all games, its size and opacity in their own prefs
+        self.assertIn('prefs().edit().putString(GameLayouts.ALL, d.write()).commit();', colors)
+        # the file is on the page itself, for all games (not on a game's page), and no longer under Colors
+        page = (VIEW.parent / 'TouchPage.java').read_text(encoding='utf-8')
+        self.assertNotIn('EXPORT', colors)
+        self.assertNotIn('"Share"', colors)
+        self.assertLess(page.index("if (titleId == null) {   // the editor's grid"), page.index('card(content, "Share")'))
+        self.assertLess(page.index('card(content, "Share")'), page.index('card(content, "Show")'))
+        self.assertIn('"On-screen controller", "For all games", null)', page)
+        self.assertIn('"Colors", "For all games", null)', colors)
+        # an import (Pnc: a .pnc, an ARMSX2 profile or skin, a RetroArch overlay, a skin) is read and its skins checked before the question, the prefs are
+        # written only after yes, and the rows read their values again after it
+        read, ask, keep = page.index('b = Pnc.read(in, screen, wh[0], wh[1]);'), page.index('Ui.confirmDanger(this, title, m.toString(), yes, () -> keep(b));'), page.index('Pnc.edits(b, now, all, folders)')
+        self.assertLess(read, page.index('SkinZip.Skin k = skin(root, s.getKey(), s.getValue());   // checked as the skin page checks one'))
+        self.assertLess(read, ask)
+        self.assertLess(ask, keep)
+        self.assertIn('for (Runnable s : sliders) s.run();', page)
+        # Export always writes our format as .pnc, everything of the controller; Import takes several files at once (a profile and its skin)
+        self.assertIn('.putExtra(Intent.EXTRA_TITLE, TouchColors.layout(this).name + ".pnc"), EXPORT)', page)
+        self.assertIn('Pnc.write(Pnc.collect(all, p, Skins.root(this)), out);', page)
+        self.assertIn('.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), IMPORT)', page)
         self.assertNotIn('".json"', page)
-        self.assertIn('if (dev.peanuts.touch.OverlayImport.looksLike(text)) { overlay(text); return; }', page)
-        self.assertIn('ControlsDoc file = ControlsDoc.read(d.write());   // checked as a file of ours is', page)
-        self.assertLess(page.index('ControlsDoc file = ControlsDoc.read(d.write());'), page.index('prefs().edit().putString(GameLayouts.ALL, file.write()).commit();'))
+        self.assertNotIn('OverlayImport', page)   # read into our format by Pnc, never kept as it came
+        # the editor says which layout a change goes to, in Settings and in a game
+        self.assertIn("forGame ? \"Editing this game's own layout\" : \"Editing the layout for all games\"", t)
+        self.assertIn('setTitle("Colors for all games")', t)
         self.assertIn('android:name=".TouchColors"', (ROOT / 'android/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8'))
+
+    def test_skins(self):
+        t = VIEW.read_text(encoding='utf-8')
+        android = VIEW.parent
+        painter = (android / 'ControlsPainter.java').read_text(encoding='utf-8')
+        skins = (android / 'Skins.java').read_text(encoding='utf-8')
+        page = (android / 'TouchSkins.java').read_text(encoding='utf-8')
+        zipsrc = (TOUCH / 'SkinZip.java').read_text(encoding='utf-8')
+        # a skin is a setting for all games or a game's own, read as the others are; one that cannot be read draws as none
+        self.assertIn('painter.skin = Skins.load(getContext(), p.getString(own(p, "skin"), ""));', t)
+        self.assertIn('"swipe", "skin"};', (TOUCH / 'ControllerSettings.java').read_text(encoding='utf-8'))
+        self.assertIn('painter.button(c, list.get(src[i]).id,', t)
+        self.assertIn('painter.stick(c, list.get(src[i]).id,', t)
+        # the painter draws a control's own picture, else the shared one with the label on it, else as without a skin
+        self.assertIn('Bitmap own = pic(id), shared = own == null ? pic(shoulder ? "shoulder" : "button") : null;', painter)
+        self.assertIn('if (own != null) { if (!own) label(c, x, y,', painter)
+        # the zip: flat (no entry leaves the skin), names in skin.json plain, limits while it is read
+        self.assertIn("String n = new File(e.getName().replace('\\\\', '/')).getName()", zipsrc)
+        self.assertIn('if (!plain(file)) throw new Refused(', zipsrc)
+        self.assertIn('public static final long MAX_ZIP = 32L << 20, MAX_PICTURE = 8L << 20, MAX_BYTES = 64L << 20;', zipsrc)
+        # a picture's size is read from its header before it is decoded, and decoded small
+        self.assertLess(skins.index('o.inJustDecodeBounds = true;'), skins.index('o.inSampleSize *= 2;'))
+        self.assertIn('if (wh[0] <= 0 || wh[1] <= 0 || wh[0] > MAX_SIDE || wh[1] > MAX_SIDE) return null;', skins)
+        # only from the device's storage: no addresses, no downloads
+        self.assertIn('new Intent(Intent.ACTION_OPEN_DOCUMENT)', page)
+        for src in (page, skins, zipsrc):
+            self.assertNotIn('http', src)
+            self.assertNotIn('URL', src)
+        # checked before anything is kept, and a skin of the same name replaced only after a question
+        self.assertLess(page.index('s = SkinZip.unpack(in, root, file);'), page.index('Skins.check(new File(root, SkinZip.INSTALLING), s);'))
+        self.assertIn('SkinZip.Skin old = SkinZip.installed(root, s.folder) ? SkinZip.load(root, s.folder) : null;', page)
+        self.assertIn('.setPositiveButton("Replace", (d, b) -> keep(s))', page)
+        # the row on the page for all games and on a game's page, and the page itself
+        self.assertIn('skinRow = row("picture", "Skin", null, v -> TouchSkins.open(this, titleId, name))', (android / 'TouchPage.java').read_text(encoding='utf-8'))
+        self.assertIn('android:name=".TouchSkins"', (ROOT / 'android/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8'))
 
     def test_hide_like_the_settings_say(self):
         t = VIEW.read_text(encoding='utf-8')
@@ -161,7 +226,7 @@ class TouchJvm(unittest.TestCase):
             src = [str(p) for p in sorted(TOUCH.glob('*.java'))] + [str(JSON)] + [str(p) for p in sorted(TESTS.glob('*.java'))]
             c = subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, *src], capture_output=True, text=True)
             self.assertEqual(c.returncode, 0, c.stderr)
-            for name, args in (('ControlsDocJvmTest', []), ('LegacyLayoutJvmTest', [str(SNAPSHOTS)]), ('EditorModelJvmTest', []), ('ControllerSettingsJvmTest', []), ('GameLayoutsJvmTest', []), ('ColorsJvmTest', []), ('AutoHideJvmTest', []), ('OverlayImportJvmTest', [])):
+            for name, args in (('ControlsDocJvmTest', []), ('LegacyLayoutJvmTest', [str(SNAPSHOTS)]), ('EditorModelJvmTest', []), ('ControllerSettingsJvmTest', []), ('GameLayoutsJvmTest', []), ('ColorsJvmTest', []), ('AutoHideJvmTest', []), ('OverlayImportJvmTest', []), ('Armsx2ImportJvmTest', []), ('PncJvmTest', []), ('PncRoundTripJvmTest', []), ('SkinZipJvmTest', [])):
                 with self.subTest(name):
                     r = subprocess.run(['java', '-cp', d, 'dev.peanuts.touch.' + name, *args], capture_output=True, text=True)
                     self.assertEqual(r.returncode, 0, r.stderr)

@@ -1074,6 +1074,29 @@ int main(void) {
             CHECK(hit && !cs && ns == 0, "cs img ubo refuses a subtrahend other than the slot's base (cs=%p ns=%d)", (void *)cs, ns);
             free(cs);
         }
+        {   // the first site's subtrahend the base aligned down, base & 0xffffffc0 (aligned + ((base + 36) - aligned) reads base + 36): rewritten; another word aligned
+            // down (the constant 72) or the base under a mask that is no alignment (0x000fffff): refused. %38 = 0xffffffc0 after the constants, %39 = src & mask after the base's load
+            static const uint32_t and_src[3] = {0x27, 0x22, 0x27}, and_mask[3] = {0x38, 0x38, 0x23};
+            for (int t = 0; t < 3; t++) {
+                uint32_t m[345]; size_t k = 0;
+                for (size_t i = 0; i < 5; i++) m[k++] = CS_IMG_UBO_OK[i];
+                m[3] = 0x3a;
+                for (size_t i = 5; i < 336 && (CS_IMG_UBO_OK[i] >> 16); i += CS_IMG_UBO_OK[i] >> 16) {
+                    const uint32_t *in = CS_IMG_UBO_OK + i; uint32_t op = in[0] & 0xffff, len = in[0] >> 16;
+                    for (uint32_t j = 0; j < len; j++) m[k++] = in[j];
+                    if (op == 43 && in[2] == 0x23) { m[k++] = 0x0004002b; m[k++] = 0x0e; m[k++] = 0x38; m[k++] = 0xffffffc0; }
+                    if (op == 61 && in[2] == 0x27) { m[k++] = 0x000500c7; m[k++] = 0x0e; m[k++] = 0x39; m[k++] = and_src[t]; m[k++] = and_mask[t]; }
+                    if (op == 130 && in[2] == 0x29) m[k - 1] = 0x39;
+                }
+                ns = 0; cn = 0; cerr[0] = 0;
+                uint32_t *ca = vka_spv_cs_img_ubo(m, k, ub_binds, ub_regs, 1, 0u, ns_binds, 1, (1ull << 0) | (1ull << 1) | (1ull << 4), sites, 8, &ns, &cn, cerr, sizeof cerr);
+                if (t == 0) {
+                    CHECK(k == 345 && ca && ns == 2 && sites[0].ubo_reg == 3 && sites[0].ubo_off == 36, "cs img ubo takes the base aligned down as the subtrahend (ns=%d err=%s)", ns, cerr);
+                    if (ca && val) CHECK(validate(ca, cn, "cs img ubo aligned base"), "cs img ubo aligned-base module valid");
+                } else CHECK(k == 345 && !ca && ns == 0, "cs img ubo refuses %s (ca=%p ns=%d)", t == 1 ? "another word aligned down" : "a mask that is no alignment", (void *)ca, ns);
+                free(ca);
+            }
+        }
         {   // SPIR-V 1.4: the entry point keeps its model, id and name and lists the new variables as its interface
             uint32_t m[336]; memcpy(m, CS_IMG_UBO_OK, sizeof m); m[1] = 0x00010400;
             ns = 0; cn = 0; cerr[0] = 0;
