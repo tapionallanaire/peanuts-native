@@ -422,7 +422,7 @@ final class LibraryScanner {
             }
             return out;
         }
-        String key = f.getPath() + PROBE_SCHEMA + f.length() + "|" + f.lastModified() + PROBE_CACHE_VER;
+        String key = f.getPath() + "|" + f.length() + "|" + f.lastModified() + PROBE_CACHE_VER;
         JSONArray a = cache.get(key);
         if (a == null && importer.available() && ImporterPort.ensureKeys(ctx)) {
             String json = importer.probe(f.getPath());
@@ -602,8 +602,6 @@ final class LibraryScanner {
 
     private File cacheFile() { return new File(ctx.getFilesDir(), "library-cache.json"); }
 
-    private static final String PROBE_SCHEMA = "|programs-sizes|";
-
     private void loadCache() {
         cache.clear(); cacheDirty = false;
         File f = cacheFile();
@@ -623,10 +621,7 @@ final class LibraryScanner {
         if (!cacheDirty) return;
         try {
             JSONObject o = new JSONObject();
-            for (Map.Entry<String, JSONArray> e : cache.entrySet()) {
-                int end = e.getKey().lastIndexOf(PROBE_SCHEMA);
-                if (end >= 0 && new File(e.getKey().substring(0, end)).isFile()) o.put(e.getKey(), e.getValue());
-            }
+            for (Map.Entry<String, JSONArray> e : cache.entrySet()) if (new File(e.getKey().substring(0, e.getKey().indexOf('|'))).isFile()) o.put(e.getKey(), e.getValue());   // entries of files that are gone fall out
             // a temp file of its own, then a rename over the cache: a scanner reading at the same time, another one saving, or a kill mid-write never sees half a file
             File tmp = File.createTempFile("library-cache", ".tmp", ctx.getFilesDir());
             try {

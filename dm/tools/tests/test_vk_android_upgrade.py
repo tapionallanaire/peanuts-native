@@ -29,7 +29,11 @@ OLD_ABI = '3d4e8bb1e1e8'
 TREE = U.committed('DMSH_VK_CHAIN')
 # The table's end: the one version no hop starts from. The upgrade tests run as a tree of that version, since this tree's DMSH_VK_CHAIN moves with every tools change
 # and the table follows only when a hop is written (none since 0.1.8: 0.1.9 rebuilt the translator, #572, and no older library upgrades in place)
-NEW, NEW_ABI = next((h[1], h[3]) for h in U.HOPS if h[1] not in {g[0] for g in U.HOPS})
+ENDS = {h[1]: h[3] for h in U.HOPS if h[1] not in {g[0] for g in U.HOPS}}
+# PEANUTS: the table holds two paths, upstream's from c679ddfbc5db and this fork's from OLD; the tests run as a tree at the end of this fork's
+NEW = OLD
+while any(h[0] == NEW for h in U.HOPS): NEW = next(h[1] for h in U.HOPS if h[0] == NEW)
+NEW_ABI = ENDS[NEW]
 T2 = 'fp_t_cb720898_2000005A'      # handle type 2: sampler ID in uniform slot 7, byte 0 (test_vk_android_type2_sampler.py)
 T3 = 'fp_t_cb65538_3041005C'       # handle type 3: left alone
 
@@ -271,7 +275,7 @@ class Table(unittest.TestCase):
             self.assertRegex(h[0] + h[1] + h[2] + h[3], r'^[0-9a-f]{48}$')
         self.assertEqual(len({h[0] for h in U.HOPS}), len(U.HOPS))
         hops = U.path_of(OLD, OLD_ABI, NEW)
-        self.assertEqual(len(hops), len(U.HOPS))
+        self.assertEqual(len(hops) + len(U.path_of('c679ddfbc5db', OLD_ABI, next(e for e in ENDS if e != NEW))), len(U.HOPS))   # PEANUTS: the two paths cover the table
         self.assertEqual((hops[-1][1], hops[-1][3]), (NEW, NEW_ABI))
         if TREE == NEW:
             self.assertEqual(NEW_ABI, delta.abi_digest()); self.assertEqual(NEW_ABI, U.committed('DMSH_VK_ABI'))
