@@ -28,8 +28,9 @@ folder only. This page is the target; the Levels section shows how far the repos
   (`peanuts/obs-gates.tsv`, checked by `peanuts/tests/test_obs_gates.py`).
 - **P5 Shared code never names a game.** No title ID, build ID or game-only branch in shared code. A game's difference is a key or a
   row in its profile. Code for one game's feature (a mod's cups and HUD, for example) is moving to a mod library loaded only for it.
-- **One-game changes in shared code** ship on for every game after the maintainer's multi-game check (the standard set: Hollow
-  Knight, Super Mario Odyssey, Mario Kart 8 Deluxe, Octopath Traveler 0, plus the games the change names). If a fix cannot pass, it is
+- **One-game changes in shared code** ship behind a [default gate](../development/development.md#default-gates) after the maintainer's multi-game check
+  (the standard set: Hollow Knight, Super Mario Odyssey, Mario Kart 8 Deluxe, Octopath Traveler 0, plus the games the change names), and
+  each game takes them with its own run. If a fix cannot pass, it is
   a ledgered core-gap key with the condition that removes it and the owner's OK, or it does not land.
 - **Profile data and code.** The rewriter's patch tables of a game's builds (cuts, observation gates, function-matched rules, capabilities, variants, frame-step stubs) are data rows in
   `patches.tsv` ([format](../../dm/games/README.md)), which a build kit can carry. **Profile code** (`patches.py`: a frame step the `step_*` rows cannot express; no release game has one, code written for other addresses is moved by the rewriter's relocator, `step_reloc_*` rows) ships with the app and uses only `nso_asm`, `struct` and the rewriter's `ctx` helpers (`here`, `emit`,

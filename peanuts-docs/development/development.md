@@ -588,10 +588,23 @@ Each game's notes are in its profile folder, `dm/games/<id>/README.md`: what the
 ### Default gates
 
 A new default for a `DM_VK_*` switch that can change how a game looks or its timing ships as a default gate, so it reaches a game only when that game's profile
-takes it. A proven core fix of the replay does not: a fix that replaces the per-game rows (options, recommends, `env` values) that worked around the same fault, with
-A/B runs on a phone across games, becomes the default for every game at once, without a gate, and the rows it replaces go in the same change. The PR text names
-the games and the runs. Nothing checks which of the two a flip is: the review decides by this rule, and `env_switches.py --check` checks only the default gates
-that exist. A default gate's row in [env_switches.tsv](../reference/env_switches.tsv) has three more columns: `epoch`, the next whole number after the newest epoch (`env_switches.py --epoch`),
+takes it. A core fix is no exception: a test set cannot show what a change does to a game that is not in it. A release game's rows that worked around the same fault
+(options, recommends, core-gap keys) stay until that game has a run of its own without them.
+
+The **Default gates** check (`peanuts/scripts/default_gates.py`, `.github/workflows/default-gates.yml`) holds every pull request to this, and `env_switches.py --check`
+checks the default gates themselves. It fails when a default moves or a new switch is on without a default gate, when a default gate goes away, and when a release
+game loses a repair row. Where a default gate cannot help (a default that depends on the driver, a row that is no longer needed), a verdict settles it: a line in an
+approving review by one of the reviewers the script names, who is not the author of the pull request. Re-run the check after the review.
+
+| Line in the review | When | Effect |
+|---|---|---|
+| `Verdict: shared <item>. Reason: ...` | the console does it for every game, and runs of the games that reach the code confirm it | the item is settled |
+| `Verdict: title <item>. Reason: ...` | the game is only worse without it, or works around a defect of its own | the game keeps it for good; the check stays red until the change leaves it alone |
+| `Verdict: temporary <item>. Reason: ... Exit: ...` | none of these: it hides a gap in the core | the game keeps it until the exit condition; the check stays red as above |
+
+The check does not see shared code that changes with no switch. The pull request says whether any game behaves differently.
+
+A default gate's row in [env_switches.tsv](../reference/env_switches.tsv) has three more columns: `epoch`, the next whole number after the newest epoch (`env_switches.py --epoch`),
 `old_default`, the default before the change, and `retire_by`, the date 30 days after the change lands (YYYY-MM-DD). A game whose `baseline` in its
 `game.tsv` (0 without one) is below a default gate's epoch keeps the old default; at or above it, the new one.
 

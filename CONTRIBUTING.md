@@ -401,9 +401,9 @@ Say what was not checked too.
   it as a documented version bump.
 - **Switches.** A new environment switch gets its row in `peanuts-docs/reference/env_switches.tsv`. A new default for a `DM_VK_*` switch
   that can change a game's look or timing ships as a default gate in that row, so every game keeps the default it was
-  checked with until its profile's `baseline` takes the new one. A proven core fix of the replay, one that replaces the
-  per-game rows that worked around it, with A/B runs on a phone across games, becomes the default for every game
-  without a gate ([peanuts-docs/development/development.md, Default gates](peanuts-docs/development/development.md#default-gates)).
+  checked with until its profile's `baseline` takes the new one. The **Default gates** check (`.github/workflows/default-gates.yml`) fails a pull request
+  that moves a default without one, or that takes a repair row from a release game
+  ([peanuts-docs/development/development.md, Default gates](peanuts-docs/development/development.md#default-gates)).
 - **Where findings go.** A fact about one game goes in its note (`dm/games/<id>/README.md`). A general mechanism gets
   an entry in `peanuts-docs/reference/<subsystem>.md` (Symptom, Cause, Fix, Found on), followed by
   `python3 dm/tools/docs_symptoms.py`. A new game takes its profile, its note and its row in the games table
