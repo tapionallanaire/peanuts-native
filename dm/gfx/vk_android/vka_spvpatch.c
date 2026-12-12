@@ -2333,6 +2333,7 @@ static int c0_slot(const uint32_t *w, const uint32_t *def_at, const uint8_t *is_
     for (int step = 0; step < 8 && id < bound && def_at[id]; step++) {
         const uint32_t *d = w + def_at[id]; uint32_t op = d[0] & 0xffff, len = d[0] >> 16;
         if ((op == OpBitcast && len == 4) || (op == OpLoad && len >= 4)) { id = d[3]; continue; }
+        if (op == 199 /* OpBitwiseAnd */ && len == 5 && d[4] < bound && is_const[d[4]] && cval[d[4]] && (cval[d[4]] | (cval[d[4]] - 1)) == 0xffffffffu) { id = d[3]; continue; }   // base aligned down (base & ~(2^k-1)): the same word
         if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len == 7 && d[3] == c0_var && d[4] < bound && is_const[d[4]] && cval[d[4]] == 0 &&
             d[5] < bound && is_const[d[5]] && d[6] < bound && is_const[d[6]] && cval[d[6]] == 0) return (int)cval[d[5]];
         return -1;

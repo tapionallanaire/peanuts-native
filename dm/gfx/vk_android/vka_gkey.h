@@ -14,6 +14,6 @@ typedef struct {   // what a graphics pipeline is made from beyond its shaders a
     // PEANUTS: split the old little-endian 0/1 vin_static word. Nonpatch keys stay byte-identical; older readers reject new patch records as vin_static > 1.
     uint16_t vin_static, patch_points; // static vertex input below; input control points for PATCH_LIST only (0 otherwise)
     struct { uint32_t fmt, offset; uint8_t binding, used, pad[2]; } va[32];   // by location
-    struct { uint32_t stride, divisor; uint8_t used, pad[3]; } vb[33];         // by binding (stream; 32 = the zero buffer of inputs no attribute feeds)
+    struct { uint32_t stride, divisor; uint8_t used, pad[3]; } vb[33];         // by binding (stream; the last = the default attribute (0, 0, 0, 1) of inputs no attribute feeds)
 } vka_gkey;
 #endif

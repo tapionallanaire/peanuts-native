@@ -205,6 +205,13 @@ class Source(unittest.TestCase):
         self.assertIn('Method buildMap = profileClass.getDeclaredMethod("buildMap");', s)
         self.assertIn('Map<Long, Map<String, String>> buildMap() {', (REPO / 'android/app/src/main/java/dev/nxnative/android/Profile.java').read_text(encoding='utf-8'))
 
+    def test_probe_cache_versioned(self):
+        """Probe cache keys carry a version suffix so stale pre-v2 (64-title truncated) caches re-probe once after an update"""
+        s = (UI / 'LibraryScanner.java').read_text(encoding='utf-8')
+        self.assertIn('private static final String PROBE_CACHE_VER = "|v2";', s)
+        self.assertIn('String key = f.getPath() + "|" + f.length() + "|" + f.lastModified() + PROBE_CACHE_VER;', s)
+        self.assertIn('if (!k.endsWith(PROBE_CACHE_VER)) { cacheDirty = true; continue; }', s)
+
 
 if __name__ == '__main__':
     unittest.main()

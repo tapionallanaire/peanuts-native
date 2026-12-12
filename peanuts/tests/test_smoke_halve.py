@@ -15,6 +15,9 @@ import smoke_halve as sh  # noqa: E402
 BEFORE = Path(__file__).resolve().parent / 'fixtures/smoke_halve_before.tsv'
 DROPPED = {'01003DC0144B6000': 7, '01003F00163CE000': 43, '0100D2D009028000': 74, '0100DBF01000A000': 31, '0100E870163CA000': 13}   # recorded stick sweeps
 
+# routes halved with the tool after the 19 (a contributor's phone recording from before the fix, halved when the game landed): not in the fixture, which holds the 19 only
+HALVED_LATER = {'010043B013C5C000'}
+
 
 def route(keys, key='keys'):
     return f'# A route.\nsave\tnew\n{key}\t{keys}\nsecs\t90\nreach\t2400@60\nwindow\t45\t15\n'
@@ -38,10 +41,10 @@ class Committed(unittest.TestCase):
                 self.assertEqual(sum(n.startswith('dropped') for n in notes), DROPPED.get(gid, 0))
                 with self.assertRaises(sh.Refused): sh.halve_route(now)   # never twice
 
-    def test_marked_routes_are_only_the_19(self):
+    def test_marked_routes_are_only_the_19_and_those_halved_later(self):
         rows = {ln.split('\t', 1)[0] for ln in BEFORE.read_text(encoding='utf-8').splitlines()}
         marked = {p.parent.name for p in (REPO / 'dm/games').glob('*/smoke.tsv') if sh.MARK in p.read_text(encoding='utf-8')}
-        self.assertEqual(marked, rows)
+        self.assertEqual(marked, rows | HALVED_LATER)
 
 
 class Rules(unittest.TestCase):

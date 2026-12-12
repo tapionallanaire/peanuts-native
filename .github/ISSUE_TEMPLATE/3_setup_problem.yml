@@ -103,7 +103,8 @@ body:
       label: "Peanuts Native version"
       description: "Settings › About shows it. In an older version, please try the newest first: many problems are fixed there."
       options:
-        - "0.2.0 (the newest)"
+        - "0.2.1 (the newest)"
+        - "0.2.0"
         - "0.1.x or older"
         - "A test or development build (say which in \"Anything else\")"
     validations:
@@ -223,7 +224,7 @@ body:
     attributes:
       label: "Log or screenshots"
       description: |
-        Settings › **Share log**, or a screenshot of the screen with the message. For storage problems, the folder's path as the app shows it. For the library, the folder tree as text (names only, never the files).
+        Settings › Help › **Share log**, or a screenshot of the screen with the message. For storage problems, the folder's path as the app shows it. For the library, the folder tree as text (names only, never the files).
       placeholder: "Drag the log or screenshots here"
   - type: textarea
     id: save

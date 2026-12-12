@@ -330,7 +330,8 @@ body:
       label: "Peanuts Native version"
       description: "Settings › About shows it. In an older version, please try the newest first: many problems are fixed there."
       options:
-        - "0.2.0 (the newest)"
+        - "0.2.1 (the newest)"
+        - "0.2.0"
         - "0.1.x or older"
         - "A test or development build (say which in \"Anything else\")"
     validations:
@@ -491,7 +492,7 @@ body:
     attributes:
       label: "Log of the run"
       description: |
-        Right after the problem, before you start the game again: hold the game's cover › **Help** › **Share log…** and pick **Newest game run** when it asks, or Settings › **Share log**. After "The game stopped unexpectedly", the dialog's **Share log** works too. Its file name starts with the game's title ID.
+        Right after the problem, before you start the game again: hold the game's cover › **Help** › **Share log…** and pick **Newest game run** when it asks, or Settings › Help › **Share log**. After "The game stopped unexpectedly", the dialog's **Share log** works too. Its file name starts with the game's title ID.
         Best: save the file, zip it and drag the .zip into this box. Or paste the whole log into the block below (it is collapsed in the issue), and keep the `<details>` lines.
       value: |
         <details>

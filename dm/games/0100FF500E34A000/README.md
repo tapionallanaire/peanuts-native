@@ -57,6 +57,14 @@ first fights, the road into Colony 9 and the Commercial District, day to evening
   slows the boot's main thread. A cut of the read on core 2 would replace it.
 - **Open: save thumbnails are black.** `bfsgame00.tmb` (240x180 RGBA) holds 12 non-zero bytes.
 - **60 fps (Odin 2, 2026-12-03 and 2026-12-07):** 30 fps by default, 60 selectable (the reviewed 1.1.2 `fpslocker` rows in `game.tsv`). 60 fps is Turnip only on this device: on Turnip 27.0.0-R2 Colony 9 at the 60 cap holds 60 (median 60.0, p10 59.8 fps), while the Qualcomm system driver (676.0) holds about 48 (median 47.7, p10 39.5 fps; command recording bound, GPU busy 12 ms). The 30 cap is steady on both. Game speed is the same at both caps (minimap clock), audio had 0 underruns, PSS peaked at 3.83 GB.
+- **GPU hang on the Adreno 840 (Turnip Gen8 V39-patched, driverVersion 0x06863063, 2026-12-12):** in the Colony 9 field
+  the GPU stops in a late part of a normal frame (`GPU stall: ... 7 of 9 parts have a result; the first without one is part 8`,
+  then `the present's submission returned -4 (the device is lost)`) and the game closes with "the GPU driver stopped
+  responding". Two phones with that GPU and driver: a player's at 60 fps after about 8 min, a Galaxy Z Fold 8 at 60 fps after
+  36 min and at 30 fps after about 2 min of play. No heat, no new pipeline and no GPU time climb before it on the Fold;
+  1,300-1,700 draws, as every frame there. With `TU_DEBUG=flushall` (`DM_VK_TU_FLUSHALL`) the Fold played the same save
+  for 44 min at 30 fps without a hang, at the same GPU time. The option is recommended on that GPU and driver build only;
+  the cause in the driver is not found.
 <!-- PEANUTS end -->
 
 ## Memory
@@ -90,6 +98,16 @@ finds 15,129 keys: 5,147 vertex, 9,966 pixel, three geometry and 13 compute,
 with 10,681 variation pairs. Sources contribute 8,109 map keys, 3,506 character
 keys, 2,732 shared shader keys, 776 effect keys and six from `main`.
 All 199 shader keys absent during the first title run match this inventory.
+
+**Targeted split (#2644):** without `shader_files.tsv` the targeted scan of the 850
+files the map names lacked 14 of the 10,681 pairs, which come from files no map row
+names, so every Prepare fell back to the full scan of all 18,539 files. That scan
+also reads 18 `.wimdo` files (17 under `/chr/obj/`, plus
+`/monolib/shader/mirror_ball.wimdo`) whose standalone SLCTs stop with "HCPS: shader
+exceeds program range"; they hold none of the profile's shaders. `shader_files.tsv`
+is a full split's `DM_SPLIT_FILES` output (3,456 files) for 1.1.2. With it the
+targeted scan's four tables are the profile's byte for byte and none of the 18 is read
+(PC split of a 1.1.2 dump, 2026-12-12).
 
 ## Rendering
 
