@@ -51,7 +51,7 @@ every-game scope (the title and body say so), size over about 1,000 lines, a gam
 mem_alias, mem_stack, app_pool; of an existing profile, one the pull request adds or changes) left under a "# guess" line (the NSP script's provisional profile marks the
 memory rows it sizes by rule), the same characters in data files, C logic without a test, a runtime change without a docs entry, a shader_split.py change beside a
 profile, a commit author or committer not on a users.noreply.github.com address (GitHub's web-flow committer, GitHub <noreply@github.com>, is fine), a switch row of
-peanuts-docs/reference/env_switches.tsv whose meaning or default changes without an epoch (a default gate, or a proven core fix: peanuts-docs/development/development.md, "Default gates"), a changed game.tsv
+peanuts-docs/reference/env_switches.tsv whose meaning or default changes without an epoch (a default gate, or a reviewer's verdict: peanuts-docs/development/development.md, "Default gates"), a changed game.tsv
 without a baseline row while a default gate has an epoch above 0 (the gate lag, target 0); with --logs, a run built from a commit other than the head (docs aside) or from
 an unnamed one, a game build not in the profile's build rows, and for a new game: no run on a Turnip build, or a longest Turnip run under 10 minutes in the frame loop
 (Tier B, the release list: CONTRIBUTING.md, Device evidence; menus and scenes count: the log cannot tell them from play), fewer .keys files than drivers run (the Qualcomm
@@ -990,7 +990,7 @@ def default_gate_findings(base, head):
             if not o or r.get('class') != 'switch' or r.get('epoch') or o.get('epoch'): continue   # a new row, or a default gate (one retiring among them)
             texts = (o.get('meaning', ''), r.get('meaning', ''), o.get('old_default', ''), r.get('old_default', ''))
             if (texts[0] != texts[1] or texts[2] != texts[3]) and 'default' in ' '.join(texts).lower():
-                warn.append(('gate', f'{SWITCH_TABLE}: {n}: its meaning or default changes and it has no epoch: a default gate, or a proven core fix? Name the'
+                warn.append(('gate', f'{SWITCH_TABLE}: {n}: its meaning or default changes and it has no epoch: a default gate, or a reviewer\'s verdict? Name the'
                                      ' games and the A/B runs in the PR (peanuts-docs/development/development.md, "Default gates")'))
     profiles = [p for p in paths if PROFILE_GAME_TSV.match(p)]
     if profiles:

@@ -1,0 +1,45 @@
+# PEANUTS: one question on every pull request: can it move a released game onto behaviour nobody checked that game with? (peanuts/scripts/default_gates.py;
+# peanuts-docs/development/development.md, "Default gates"). It has a check of its own, apart from pr_ready.py, so a failure here is never about paperwork.
+# No path filter: as a required check it must answer on every pull request, or one it skips waits for it for ever.
+# The script runs from the base branch, so a pull request cannot change the rules it is held to; of the pull request only its commits are read, as data.
+# A reviewer's "Verdict:" line settles what a default gate cannot: after the review, re-run this check, which reads the reviews again. It is not triggered by
+# the review itself: that run would be a second check of the same name beside the failed one.
+name: default-gates
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]   # edited: the base branch changes
+
+permissions: {}
+
+jobs:
+  default-gates:
+    name: Default gates
+    if: github.event.pull_request.base.ref == 'main' || github.event.pull_request.base.ref == 'dev' || startsWith(github.event.pull_request.base.ref, 'dev-0.')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Defaults, default gates and repair rows
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          git fetch -q origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          if ! git show "origin/$BASE_REF:peanuts/scripts/default_gates.py" > "$RUNNER_TEMP/default_gates.py" 2>/dev/null; then
+            echo "the base branch has no default_gates.py yet"; exit 0
+          fi
+          gh api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" --jq '.[]' | jq -s . > "$RUNNER_TEMP/reviews.json"
+          python3 "$RUNNER_TEMP/default_gates.py" --base "origin/$BASE_REF" --author "$AUTHOR" --reviews "$RUNNER_TEMP/reviews.json" HEAD

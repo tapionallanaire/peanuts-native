@@ -87,7 +87,7 @@ profile is made again.
 
 Only a default gate moves a baseline. Raising a game's baseline takes the newer default of each default gate in between, and is a new version of its kit,
 published without an app release: `kits.py next` drafts its `changed` row. `env_switches.py` prints the gate lag, the games still below E; each one's raise is
-such a version. A proven core fix of the replay becomes every game's default without a gate, so it comes with the app release and moves no baseline.
+such a version. A change settled by a reviewer's verdict instead of a default gate comes with the app release and moves no baseline.
 
 ## Minimum app version
 

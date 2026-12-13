@@ -129,7 +129,7 @@ class PrImpactTest(unittest.TestCase):
                                                    'DM_VK_PLAIN\tswitch\ta plain switch (default 1)\n')
         self.commit('DM_VK_PLAIN defaults to 1')
         w = self.warnings()
-        self.assertIn('DM_VK_PLAIN: its meaning or default changes and it has no epoch: a default gate, or a proven core fix? Name the games and the A/B runs', w)
+        self.assertIn('DM_VK_PLAIN: its meaning or default changes and it has no epoch: a default gate, or a reviewer\'s verdict? Name the games and the A/B runs', w)
         self.assertNotIn('DM_VK_IMG_DECL', w)
 
     def test_switch_edit_that_is_no_default(self):
@@ -138,7 +138,7 @@ class PrImpactTest(unittest.TestCase):
                                             'DM_VK_IMG_DECL\tswitch\tdeclared image formats (default 1, now also depth)\t1\t0\t2027-01-01\n'
                                             'DM_VK_PLAIN\tswitch\ta plain switch, reworded\n')
         self.commit('reword two rows')
-        self.assertNotIn('a default gate, or a proven core fix', self.warnings())
+        self.assertNotIn('a default gate, or a reviewer', self.warnings())
 
     def test_profile_without_baseline_while_gates_exist(self):
         self.write(f'dm/games/{BAT}/game.tsv', 'name\tBatman\n')
