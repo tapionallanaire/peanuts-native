@@ -72,6 +72,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private String fpsShown;   // the text the top-right view has (Overlay.key): set again only when it changes
     private static Boolean overlayEnv;   // DM_OVERLAY in env.txt: overrides the setting for this run (static: a screen created again keeps it)
     private TouchControls controls;
+    private SurfaceView gameSurface;   // its last frame is kept when the game pauses (GameCapture.keepFrame)
     private SidePanel panel;
     private final HashSet<Integer> pads = new HashSet<>();   // the gamepads with a player: the on-screen controls hide while there is one
     private PadOrder order;   // which gamepad gets a player, and which is player 1 (hostSetup)
@@ -157,6 +158,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         FrameLayout root = new FrameLayout(this);
         rootView = root;
         SurfaceView surface = new SurfaceView(this);
+        gameSurface = surface;
         surface.getHolder().addCallback(this);
         root.addView(surface);
         // The log's last lines (tail()): bottom left, one block only as high as its text, so it stays clear of the build tag in the corner above
@@ -789,6 +791,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // PEANUTS: DM_VK_TU_FLUSHALL=1 (a game option) is TU_DEBUG=flushall, added here with the option's line: Turnip reads TU_DEBUG once, at the process's first Vulkan
         // device (the readiness check's), so a setenv in the host comes too late; a TU_DEBUG line of env.txt or the game's settings comes later and wins
         if (env.contains("DM_VK_TU_FLUSHALL=1")) env.add("TU_DEBUG=flushall");
+        // PEANUTS: DM_VK_BAR_SPLIT=1 (a game option; an option can only say 1) is DM_VK_BAR_KEEP=0: the replay ends the draw pass at every game barrier. A DM_VK_BAR_KEEP
+        // line of env.txt or the game's settings comes later and wins
+        if (env.contains("DM_VK_BAR_SPLIT=1")) env.add("DM_VK_BAR_KEEP=0");
         Lsfg.env(this, id, env);   // frame generation: the user's Lossless.dll and the settings (on / off: the game's own, else Settings')
         GameUpscaler.env(this, id, env);   // the Upscaler (Game settings, the in-game panel): the game's own upscaler and the present's scaling
         env.add(CrtFilter.line(this, id));   // PEANUTS: the CRT filter (Settings › Display, Game settings, the in-game panel; CrtFilter)
@@ -2111,6 +2116,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         resumedNow = false;
         rotationWatch.pause();   // PEANUTS: #811
         if (started) { Native.motionStop(); if (padMotion != null) padMotion.pause(); Native.lifecycle(0); }
+        if (started && !isChangingConfigurations() && controls != null) GameCapture.keepFrame(this, gameSurface, controls.pictureRect(), titleId());   // the layout editor's background
         super.onPause();
     }
     @Override protected void onStop() {

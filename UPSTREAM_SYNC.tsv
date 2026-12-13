@@ -2,6 +2,6 @@
 # Updated on every sync from igawa6/peanuts-native dev.
 upstream_repo	igawa6/peanuts-native
 upstream_branch	dev
-upstream_commit	d6c53de08f8dda2dc03c9f0591d92385039255c8
-upstream_date	2026-12-12 19:37:38 +0700
-upstream_subject	Texture cache: keep GPU-drawn images the game draws once under memory pressure (#2884)
+upstream_commit	ee8e05f1e253309d863c6744b281f77c16dda67b
+upstream_date	2026-12-13 00:22:53 +0100
+upstream_subject	Add-on roots as (index, root) pairs: vk_impact passes them where split_shaders takes them, and test_pack_dlc_shaders checks the new argument (#2857)

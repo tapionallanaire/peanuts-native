@@ -33,7 +33,8 @@ Generations) keeps every program in one `.nup`. Program N's base and update are 
 whose title ID is the application's (or its update's) plus N, as the console numbers them; the format is unchanged. The
 importer (`nximport_cli nup`) takes each program index the CNMTs list (a content record's id offset, byte 0x37) and writes
 its packages beside program 0's, each update's RomFS patched over its own program's base, and leaves a program's base out
-when its update carries the whole program, as for program 0.
+when its update carries the whole program, as for program 0. When an update patches a program whose base is not among the
+inputs, that program's update is left out, with a line on the importer's standard error saying so.
 
 | selector | package |
 |---|---|

@@ -18,7 +18,8 @@ import dev.peanuts.touch.SkinZip;
 
 /**
  * The on-screen controls' look, flat and bold: full fills without a white ring, a soft shadow that lifts them off a bright picture, bold labels, − and +
- * drawn as bars. A pressed button turns white with a dark label and sinks a little; the D-pad's pressed direction gets a white dot under its arrow; a
+ * drawn as bars. A pressed button turns white with a dark label and sinks a little; the D-pad's pressed direction gets a white dot under its arrow (a
+ * cross D-pad's arm turns white instead); a
  * stick's knob has light from above and turns white while held. Each control's fill comes from Colors (NONE: the dark default, more see-through than a
  * colour), its label white or dark by contrast. Opacity makes the fills more see-through; labels, arrows and the faint edge stay clear down to 40 %.
  * A skin (Skins, SkinZip) gives a control a picture instead: its own (label included), else the shared button / shoulder picture with the label drawn on
@@ -133,8 +134,9 @@ final class ControlsPainter {
         return any;
     }
 
-    /** The D-pad: a disc with four bold arrows; held: up, right, down, left as pressed now (a diagonal lights two) */
-    void dpad(Canvas c, float x, float y, float r, boolean[] held, int rgb) {
+    /** The D-pad: a disc with four bold arrows, or (cross) a "+" of four arms reaching r, an arrow in each; held: up, right, down, left as pressed now (a
+     *  diagonal lights two). A skin's pictures go before either */
+    void dpad(Canvas c, float x, float y, float r, boolean[] held, int rgb, boolean cross) {
         Bitmap pad = pic("dpad");
         if (pad == null && arrows(c, x, y, r, held)) return;
         if (pad != null) {   // a skin's D-pad, and over it each pressed direction's picture (or the white dot)
@@ -150,6 +152,7 @@ final class ControlsPainter {
             }
             return;
         }
+        if (cross) { cross(c, x, y, r, held, rgb); return; }
         base(rgb, false);
         c.drawCircle(x, y, r, fill);
         c.drawCircle(x, y, r, edge);
@@ -167,6 +170,36 @@ final class ControlsPainter {
             path.moveTo(x + a[0], y + a[1]); path.lineTo(x + b[0], y + b[1]); path.lineTo(x + d[0], y + d[1]);
             bar.setColor(held[k] ? argb(0.95f * clear(), DARK_INK) : inkFor(rgb, false));
             c.drawPath(path, bar);
+        }
+    }
+
+    private final Path arm = new Path();
+
+    /** The cross D-pad: two rounded bars 0.72r wide and 2r long as one shape, its fill and edge as a button's; a pressed arm white with a dark arrow */
+    private void cross(Canvas c, float x, float y, float r, boolean[] held, int rgb) {
+        float a = r * 0.36f, k = r * 0.14f;
+        path.reset(); arm.reset();
+        rect.set(x - a, y - r, x + a, y + r); path.addRoundRect(rect, k, k, Path.Direction.CW);
+        rect.set(x - r, y - a, x + r, y + a); arm.addRoundRect(rect, k, k, Path.Direction.CW);
+        path.op(arm, Path.Op.UNION);
+        base(rgb, false);
+        c.drawPath(path, fill);
+        c.drawPath(path, edge);
+        fill.setShadowLayer(0, 0, 0, 0);
+        float s = r * 0.15f, m = r * 0.64f;
+        bar.setStrokeWidth(Math.max(2.6f, r * 0.09f));
+        for (int d = 0; d < 4; d++) {
+            if (held[d]) {   // the arm from past the middle to its end, white
+                float[] p = rot(-a, -r, d), q = rot(a, -a * 0.9f, d);
+                rect.set(x + Math.min(p[0], q[0]), y + Math.min(p[1], q[1]), x + Math.max(p[0], q[0]), y + Math.max(p[1], q[1]));
+                fill.setColor(argb(0.93f * clear(), 0xFFFFFF));
+                c.drawRoundRect(rect, k, k, fill);
+            }
+            float[] p = rot(-s, -m + s * 0.5f, d), b = rot(0, -m - s * 0.5f, d), q = rot(s, -m + s * 0.5f, d);
+            arm.reset();
+            arm.moveTo(x + p[0], y + p[1]); arm.lineTo(x + b[0], y + b[1]); arm.lineTo(x + q[0], y + q[1]);
+            bar.setColor(held[d] ? argb(0.95f * clear(), DARK_INK) : inkFor(rgb, false));
+            c.drawPath(arm, bar);
         }
     }
 
