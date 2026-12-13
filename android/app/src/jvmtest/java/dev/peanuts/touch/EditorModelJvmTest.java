@@ -108,6 +108,28 @@ public final class EditorModelJvmTest {
         check(sm.get(sa).mode == null, "a button has no mode");
         sm.openBar(sr); sm.nextMode(sr); sm.cancelBar();
         check("fixed".equals(sm.get(sr).mode), "Cancel puts the mode back");
+        // the D-pad's Round / Cross in its bar: a tap gives the other; Cancel and Reset put it back; a button and a stick have none
+        int sd = sm.index("dpad");
+        check(ControlsDoc.ROUND.equals(sm.get(sd).style), "the default D-pad is round");
+        sm.nextStyle(sd); check(ControlsDoc.CROSS.equals(sm.get(sd).style), "round to cross");
+        sm.nextStyle(sd); check(ControlsDoc.ROUND.equals(sm.get(sd).style), "cross to round");
+        sm.openBar(sd); sm.nextStyle(sd); sm.cancelBar();
+        check(ControlsDoc.ROUND.equals(sm.get(sd).style), "Cancel puts the style back");
+        sm.nextStyle(sd); sm.reset(sd, true);
+        check(ControlsDoc.ROUND.equals(sm.get(sd).style), "Reset: round again");
+        sm.nextStyle(sa); sm.nextStyle(sl);
+        check(sm.get(sa).style == null && sm.get(sl).style == null, "a button and a stick have no style");
+        // a control's own look (its bar's Look): a colour or none, an opacity 10 to 100 % in steps of 5 or none; Cancel and Reset put them back
+        sm.setColor(sa, "#2EB88A"); sm.setOpacity(sa, 0.33f);
+        check("#2EB88A".equals(sm.get(sa).color) && sm.get(sa).opacity == 0.35f, "its own color, its opacity in steps of 5 %: " + sm.get(sa).opacity);
+        sm.setColor(sa, "green"); sm.setOpacity(sa, 0.01f);
+        check("#2EB88A".equals(sm.get(sa).color) && sm.get(sa).opacity == 0.1f, "not a colour: unchanged; the opacity at least 10 %");
+        sm.setColor(sa, null); sm.setOpacity(sa, Float.NaN);
+        check(sm.get(sa).color == null && Float.isNaN(sm.get(sa).opacity), "as the others again");
+        sm.openBar(sa); sm.setColor(sa, "#CD2D2D"); sm.setOpacity(sa, 0.5f); sm.cancelBar();
+        check(sm.get(sa).color == null && Float.isNaN(sm.get(sa).opacity), "Cancel puts the look back");
+        sm.setColor(sa, "#CD2D2D"); sm.setOpacity(sa, 0.5f); sm.reset(sa, true);
+        check(sm.get(sa).color == null && Float.isNaN(sm.get(sa).opacity), "Reset: as the others");
         // ---- buttons of your own and what a button presses (several ORed: R9); at most 24 controls for the host
         EditorModel x = new EditorModel(Defaults.controls(true), false);
         check(x.hostCount() == 15, "15 for the host (Home and Capture stay in the launcher): " + x.hostCount());

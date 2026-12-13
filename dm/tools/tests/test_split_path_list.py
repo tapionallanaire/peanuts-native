@@ -86,6 +86,19 @@ class PathList(unittest.TestCase):
         self.assertTrue(any(s.startswith('/v65536, update/Shader/s2.bnsh') for s in src), src)
         self.assertTrue(any(s.startswith('/aoc/1/Shader/s3.bnsh') for s in src), src)
 
+    def test_dlc_named_by_its_index(self):   # pack_android.py's <index>=<root>: every root it has ends in romfs (a .nup's addon/<title ID>/romfs, a dump's dlc/<title ID>/0/romfs)
+        r0, m0 = self.dump('game', 1)
+        a, b = self.tmp / 'dlc, [3001]' / '0' / 'romfs', self.tmp / 'dlc' / '3002' / '0' / 'romfs'
+        for n, d in ((3, a), (4, b)): (d / 'Shader').mkdir(parents=True); (d / 'Shader' / f's{n}.bnsh').write_bytes(bnsh(n))
+        self.assertEqual(ss.dlc_roots(f'1={a}{ss.LIST_SEP}2={b}'), [('1', str(a)), ('2', str(b))])
+        self.assertEqual(ss.dlc_roots(f'1={a}'), [('1', str(a))], 'one entry: not parted at its comma')
+        self.assertEqual(ss.dlc_roots(f'{b},x/2'), [(None, str(b)), (None, 'x/2')], 'plain roots as before: named by themselves')
+        src = self.split('indexed', r0, m0, f'1={a}{ss.LIST_SEP}2={b}')
+        self.assertTrue(any(s.startswith('/aoc/1/Shader/s3.bnsh') for s in src), src)
+        self.assertTrue(any(s.startswith('/aoc/2/Shader/s4.bnsh') for s in src), src)
+        self.assertFalse(any(s.startswith('/aoc/romfs/') for s in src), src)
+        self.assertEqual(self.split('one', r0, m0, f'1={a}'), [s for s in src if not s.startswith('/aoc/2/')], 'one add-on whose path holds a comma')
+
 
 if __name__ == '__main__':
     unittest.main()

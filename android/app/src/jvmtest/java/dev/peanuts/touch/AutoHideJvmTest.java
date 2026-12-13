@@ -12,9 +12,21 @@ public final class AutoHideJvmTest {
         a.padInput();
         check(!a.shown(AutoHide.AUTO) && a.shown(AutoHide.ON) && a.padUsed(), "a controller used: Auto hides, On stays");
         a.down(100); a.up(150);
-        check(!a.shown(AutoHide.AUTO), "a touch does not bring Auto back while the controller is there");
+        check(!a.shown(AutoHide.AUTO), "a finger's down alone does not bring Auto back (the view asks touchAfterPad first)");
         a.padsGone();
         check(a.shown(AutoHide.AUTO), "the last controller gone: back");
+        // ---- Auto after a controller: a touch brings them back at once and counts (the AYN Thor's own controller never disconnects)
+        AutoHide t = new AutoHide();
+        t.padInput();
+        check(!t.shown(AutoHide.AUTO), "a controller's press hides them");
+        check(t.touchAfterPad(AutoHide.AUTO) && t.shown(AutoHide.AUTO) && !t.padUsed(), "a touch brings them back: true, and they show");
+        check(!t.down(200), "and the same touch goes on as any (down: not only a waking touch)");
+        check(!t.touchAfterPad(AutoHide.AUTO), "shown already: a touch changes nothing");
+        t.up(300); t.padInput();
+        check(!t.shown(AutoHide.AUTO), "the controller's next press hides them again");
+        AutoHide on = new AutoHide();
+        on.padInput();
+        check(!on.touchAfterPad(AutoHide.ON) && on.shown(AutoHide.ON) && !on.touchAfterPad(AutoHide.OFF) && !on.shown(AutoHide.OFF), "On and Off: a touch never changes them");
 
         // ---- Hide after no touch (5 s): never while a finger is down; the next touch only brings them back
         AutoHide h = new AutoHide();

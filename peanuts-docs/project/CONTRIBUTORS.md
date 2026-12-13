@@ -91,7 +91,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Project:** Reviews of pull requests and answers to issues, the publishing checks in CI and for a contributor's clone, the pull request template, tests that never reach the real repository, the list of protected files, the launcher icon, and this list. (#102, #1111 to #1113, #1129, #1262, #1337)
 - **Games:** A fix for Hades on Android 15 and later, for Super Smash Bros. Ultimate's Adventure crash, and for the stall of games whose sound renderer has no effects. (#1905, #1917, #2016)
 - **Get mods:** The mods tried in Peanuts Native, from their makers' own sites, in a game's Mods tab. (#2099)
-- **App:** Frame generation on for one game and off for another, Landscape (fixed) and Reverse landscape (fixed), skins for the on-screen controller with ARMSX2's layouts and skins taken as they are and one .pnc file that keeps everything, Home's buttons as one compact bar, and an icon for every new row. (#2527, #2534, #2567, #2568, #2700, #2702)
+- **App:** Frame generation on for one game and off for another, Landscape (fixed) and Reverse landscape (fixed), skins for the on-screen controller with ARMSX2's layouts and skins taken as they are and one .pnc file that keeps everything, a floating stick that starts under the thumb, a cross D-pad and each button's own opacity and color, Home's buttons as one compact bar, and an icon for every new row. (#2527, #2534, #2567, #2568, #2700, #2702)
 - **Builds:** The 0.2.1 fixes: a card that no longer asks to build again after a good build, a game with a second program made into one .nup, mods that reach the game, Luigi's Mansion 3 and Tears of the Kingdom with their settings of 0.1.11 again, Monster Hunter Rise at the merchant, run logs with only what the player changed, What's new only while a newer build kit waits, Settings' sidebar at full height on a wide screen, and touch on MediaTek phones. (#2655 to #2659, #2661, #2664, #2669, #2673, #2678, #2681, #2684, #2717, #2719, #2803)
 
 ### [@tapionallanaire](https://github.com/tapionallanaire) | Core team & backend developer
@@ -253,6 +253,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **App:** The library keeps its place, its cover and the controller's focus when you come back from a game's page. (#1912)
 - **Builds:** Needle shaders read from PACx405 archives.
 - **Graphics:** Pokémon Sword's opening crowd at 60 fps, and compressed render targets past 16 shapes. (#2209, #2382)
+- **Host:** RAM disks mount again after an unmount, so Paper Mario: The Thousand-Year Door goes on past the Glitz Pit. (#1871)
 
 ### [ddagent](https://github.com/ddagent)
 
@@ -273,6 +274,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Host:** Touch history as on the console, the window's origin, the .hvp shader reader (groundwork for Brotato), and a game's own error text that no longer keeps the log open. (#1062, #1274 to #1276)
 - **Tools:** The control interface asks a game to stop itself, and answers the in-game menus question. (#2304, #2305)
 - **Host:** A .nup that holds one program alone starts (Hotline Miami). (#2531)
+- **App:** A collection whose games' updates hold their whole program gets a card for each game (Hotline Miami Collection). (#2710)
 
 ### [raptaml](https://github.com/raptaml)
 
@@ -352,6 +354,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 - **Graphics:** Shader keys of copied programs and blending that keeps no NaN (Ori and the Will of the Wisps). (#914, #1211)
 - **Tools:** bananative.ps1 hands a whole word to the tool. (#1633)
 - **Games:** Ori and the Will of the Wisps starts on Qualcomm's driver and no longer crashes at the start, with a host lock a game's own code lacks. (#1212, #1213)
+- **Graphics:** Compute shaders that pin a subgroup size no longer crash Qualcomm's driver. (#2705)
 
 ### [trefeon](https://github.com/trefeon)
 
@@ -466,7 +469,7 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 ### [SeverusQT](https://github.com/SeverusQT)
 
 - **Mods:** CTGP Deluxe's 16 extra cups back in Mario Kart 8 Deluxe on every start. (#2625)
-- **Import:** Load NSP / XCI directly where the phone refuses to rename the import's folder. (#2547)
+- **Import:** Load NSP / XCI directly where the phone refuses to rename the import's folder, and Bayonetta 3 with its update imports again. (#2547, #2852)
 - **Project:** Tests that pass on Linux and Windows, and the FAQ's answer for the Thor's keyboard under the companion. (#2606 to #2610)
 
 ### [mooneyes299](https://github.com/mooneyes299)

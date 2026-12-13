@@ -748,7 +748,9 @@ int nximport_write_nup_take(const char *out_nup, const char **inputs, int n_inpu
             NxNca *pn = job_nca(j, t, t->program, t->program_sha, t->program_size); if (!pn) goto out;
             int ex = nx_nca_find_section(pn, NX_FS_PFS0), ro = nx_nca_find_section(pn, NX_FS_ROMFS);
             if (ro >= 0 && pn->sec[ro].crypt_type == 4) {
-                if (!pp) NX_FAIL("the update v%u patches program %d's RomFS: the base %s must be among the inputs", t->version, q, base_title_id);
+                // no base among the inputs has this program (#2632: an update that lists a program its base does not have): that program's update is left
+                // out with a line saying so, and the .nup is the one the inputs give without it
+                if (!pp) { fprintf(stderr, "nximport: the update v%u patches program %d's RomFS, and the base %s has no program %d among the inputs: program %d's update is left out\n", t->version, q, base_title_id, q, q); continue; }
                 if (nx_nca_set_base(pn, ro, pr >= 0 ? pp : NULL, pr)) goto out;
                 if (!j->ncz[j->nncas - 1]) { char what[320]; title_what(t, what, sizeof what); if (nx_sec_verify(pn, ro, what)) goto out; }
             }

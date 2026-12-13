@@ -76,8 +76,8 @@ public final class PncRoundTripJvmTest {
         screen.put("picture", Map.of("x", 0.5, "y", 0.0));
         for (Object o : (List<Object>) screen.get("controls")) {
             Map<String, Object> c = (Map<String, Object>) o;
-            if (c.get("id").equals("dpad")) c.put("style", "cross");
-            if (c.get("id").equals("a")) { c.put("color", "#2EB88A"); c.put("opacity", 0.35); }
+            if (c.get("id").equals("dpad")) c.put("glide", "slow");   // fields this version does not know (a newer Peanuts')
+            if (c.get("id").equals("a")) { c.put("tint", "#2EB88A"); c.put("fade", 0.35); }
         }
         return m;
     }
@@ -89,13 +89,13 @@ public final class PncRoundTripJvmTest {
         check(d.extra.containsKey("presets") && d.look.extra.get("glow").equals(0.25) && d.screenExtra.get(LAND).containsKey("picture"), "kept: the document's, the look's and the screen's");
         ControlsDoc.Control a = null, pad = null;
         for (ControlsDoc.Control c : d.screens.get(LAND)) { if (c.id.equals("a")) a = c; if (c.id.equals("dpad")) pad = c; }
-        check(a != null && "#2EB88A".equals(a.extra.get("color")) && a.extra.get("opacity").equals(0.35) && pad != null && "cross".equals(pad.extra.get("style")), "kept: each control's own");
+        check(a != null && "#2EB88A".equals(a.extra.get("tint")) && a.extra.get("fade").equals(0.35) && pad != null && "slow".equals(pad.extra.get("glide")), "kept: each control's own");
         check(Json.read(d.write()).equals(Json.read(text)), "written back where they were, the same document");
         // the editor: a moved control keeps its own; Reset gives the default, without them
         EditorModel ed = new EditorModel(d.screens.get(LAND), false);
         int ia = ed.index("a"), ip = ed.index("dpad");
         ed.begin(); ed.setSize(ia, 1.5f);
-        check("#2EB88A".equals(ed.get(ia).extra.get("color")) && ed.get(ia).size == 1.5f, "a changed control keeps its unknown fields");
+        check("#2EB88A".equals(ed.get(ia).extra.get("tint")) && ed.get(ia).size == 1.5f, "a changed control keeps its unknown fields");
         ed.reset(ip, true);
         check(ed.get(ip).extra.isEmpty(), "Reset: the default control, its unknown fields gone");
         // a new look keeps the newer Peanuts' parts of the one before
@@ -122,7 +122,10 @@ public final class PncRoundTripJvmTest {
             game.put("name", "Mario Kart 8 Deluxe");
             game.put("layout", newerLayout(0.6f));
             game.put("settings", new LinkedHashMap<>(Map.of("opacity", 0.9, "grid", true)));   // grid is not a game's own here: kept
-            game.put("presets", List.of("Racing", "Menus"));
+            Map<String, Object> racing = newerLayout(0.7f), menus = newerLayout(0.5f);   // the game's other named layouts, with a newer Peanuts' fields in them too
+            racing.put("name", "Racing"); menus.put("name", "Menus");
+            game.put("presets", List.of(racing, menus));
+            game.put("folders", List.of("Cups"));   // a newer Peanuts' field of a game: kept
             root.put("games", Map.of(GAME, game));
             root.put("designs", List.of(Map.of("name", "Night", "look", Map.of("preset", "custom", "base", "#202030", "colors", Map.of()))));
             root.put("editor", Map.of("backdrop", "own"));
@@ -130,11 +133,15 @@ public final class PncRoundTripJvmTest {
             String json = Json.write(root);
             Pnc.Bundle in = read("Newer.pnc", zip(Pnc.ENTRY, json));
             check(in.whole && in.revision == 7, "a later revision loads: " + in.revision);
-            check(in.keep.keySet().equals(java.util.Set.of("designs", "editor", "settings", "games")), "kept outside the layouts: " + in.keep.keySet());
+            check(in.presets.get(GAME).size() == 2 && in.presets.get(GAME).get(0).name.equals("Racing") && in.presets.get(GAME).get(0).extra.containsKey("presets"), "a game's named layouts, read as layouts");
+            check(in.keep.keySet().equals(java.util.Set.of("editor", "settings", "games")), "kept outside the layouts: " + in.keep.keySet());
+            check(in.designs.containsKey("Night"), "the saved designs are this version's own: applied, not kept");
             check(Map.of("vibration_strength", 3).equals(in.keep.get("settings")), "an unknown setting kept, not applied: " + in.keep.get("settings"));
             check(!in.settings.containsKey("vibration_strength") && in.settings.get("grid_size").equals(24), "the known settings applied");
             Map<String, Object> prefs = imported(in, new HashMap<>());
             check(prefs.get(Pnc.KEEP) instanceof String && !prefs.containsKey("vibration_strength") && !prefs.containsKey("grid@" + GAME), "kept in pnc_keep, never applied");
+            check(Presets.read((String) prefs.get(Presets.key(GAME))).size() == 2, "the game's named layouts in their pref");
+            check(Colors.readDesigns((String) prefs.get("designs")).containsKey("Night"), "the design in its pref");
             check(ControlsDoc.read((String) prefs.get(GameLayouts.ALL)).extra.containsKey("presets"), "the layout keeps its own in its pref");
             byte[] out = export(prefs, new File(tmp, "skins"));
             Map<?, ?> back = controls(out);

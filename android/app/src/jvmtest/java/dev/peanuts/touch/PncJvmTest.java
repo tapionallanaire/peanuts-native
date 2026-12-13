@@ -84,11 +84,27 @@ public final class PncJvmTest {
             prefs.put("grid_size", 24);
             prefs.put("skin", "frost");
             prefs.put("spacing_x@landscape", 0.05f);
-            prefs.put(GameLayouts.key(GAME), layout(0.6f).write());
+            ControlsDoc own = layout(0.6f);   // a game's layout with a button's own look and a cross D-pad: both carried
+            for (ControlsDoc.Control c : own.screens.get(LAND)) {
+                if (c.id.equals("a")) { c.color = "#2EB88A"; c.opacity = 0.35f; }
+                if (c.id.equals("dpad")) c.style = ControlsDoc.CROSS;
+            }
+            prefs.put(GameLayouts.key(GAME), own.write());
             prefs.put("skin@" + GAME, "ice");
             prefs.put("opacity@" + GAME, 0.9f);
             prefs.put("mode@" + OTHER, 2);
             prefs.put("pair", 50);   // the feel: not the page's, not carried
+            prefs.put("picture@" + LAND, "0.5 0.0");   // the picture's place per screen, as TouchControls writes it
+            prefs.put("picture@11x20", "0.5 0.25");
+            LinkedHashMap<String, ControlsDoc.Look> designs = new LinkedHashMap<>();
+            designs.put("Night", Colors.preset(Colors.FOUR));
+            ControlsDoc.Look sea = Colors.preset(Colors.DEFAULT); sea.preset = Colors.CUSTOM; sea.base = "#1E5A8C"; sea.colors.put("a", "#2EB88A");
+            designs.put("Sea", sea);
+            prefs.put("designs", Colors.writeDesigns(designs));
+            prefs.put("backdrop", "own");   // the editor's background: the player's own picture
+            ControlsDoc racing = layout(0.75f), menus = layout(0.55f);   // the game's other named layouts
+            racing.name = "Racing"; menus.name = "Menus";
+            prefs.put(Presets.key(GAME), Presets.write(List.of(racing, menus)));
             Map<String, Object> from = new LinkedHashMap<>();
             from.put("from", "ARMSX2");
             from.put("file", "Thumbs.touch.json");
@@ -107,6 +123,12 @@ public final class PncJvmTest {
             check(in.skins.keySet().equals(java.util.Set.of("frost", "ice")) && Arrays.equals(in.skins.get("frost").get("a.png"), PNG) && in.skins.get("frost").containsKey(SkinZip.MANIFEST),
                     "both skins in use, packed: " + in.skins.keySet());
             check("ARMSX2".equals(in.source.get("from")), "what it was converted from");
+            ControlsDoc.Control ga = null, gd = null;
+            for (ControlsDoc.Control c : in.games.get(GAME).screens.get(LAND)) { if (c.id.equals("a")) ga = c; if (c.id.equals("dpad")) gd = c; }
+            check(ga != null && "#2EB88A".equals(ga.color) && ga.opacity == 0.35f && gd != null && ControlsDoc.CROSS.equals(gd.style), "a button's own color and opacity, and the cross D-pad, carried");
+            check(in.pictures.keySet().equals(java.util.Set.of(LAND, "11x20")) && in.pictures.get("11x20")[1] == 0.25f, "the picture's place on each screen");
+            check(in.designs.keySet().equals(designs.keySet()) && "#2EB88A".equals(in.designs.get("Sea").colors.get("a")), "the saved designs");
+            check(json.contains("\"pictures\"") && json.contains("\"designs\"") && !json.contains("0.25000"), "written with short numbers");
 
             Map<String, Object> changed = new HashMap<>(prefs);
             changed.put("layout", layout(0.5f).write());   // one button moved
@@ -114,10 +136,43 @@ public final class PncJvmTest {
             changed.put("haptics", false);   // set after the export: back to its default
             changed.put("hide_after@" + GAME, 5);
             changed.put("skin", "");
+            changed.put("picture@" + LAND, "0.5 1.0");   // moved since: back as exported
+            changed.put("designs", Colors.writeDesigns(java.util.Map.of("Sea", Colors.preset(Colors.LIGHT))));   // a design of the same name: the file's again
             Map<String, String> folders = new HashMap<>();
             for (String k : in.skins.keySet()) folders.put(k, k);   // installed under the same names
             Map<String, Object> back = apply(changed, Pnc.edits(in, changed, ControlsDoc.read((String) changed.get("layout")), folders));
             check(back.equals(prefs), "imported back, the prefs are as exported: " + diff(prefs, back));
+            // the editor's own background picture goes with the file when the setting is own, and comes back as its bytes; anything else in its place is named
+            byte[] jpeg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 16, 'J', 'F', 'I', 'F'};
+            File ownPic = new File(tmp, "own.jpg");
+            Files.write(ownPic.toPath(), jpeg);
+            ByteArrayOutputStream withPic = new ByteArrayOutputStream();
+            Pnc.write(Pnc.collect(drawn, prefs, skins, ownPic), withPic);
+            Pnc.Bundle bp = read("Pic.pnc", withPic.toByteArray());
+            check(Arrays.equals(bp.backdrop, jpeg) && "own".equals(bp.settings.get("backdrop")), "the editor's own background carried, its setting own");
+            Map<String, Object> notOwn = new HashMap<>(prefs);
+            notOwn.put("backdrop", "game");
+            ByteArrayOutputStream noPic = new ByteArrayOutputStream();
+            Pnc.write(Pnc.collect(drawn, notOwn, skins, ownPic), noPic);
+            check(read("NoPic.pnc", noPic.toByteArray()).backdrop == null, "no picture when the background is the last game played");
+            Pnc.Bundle junk = read("Junk.pnc", zip(Pnc.ENTRY, "{\"format\": \"peanuts-controls\", \"version\": 2, \"settings\": {\"opacity\": 0.5}}", Pnc.BACKDROP, "not a picture"));
+            check(junk.backdrop == null && junk.left.stream().anyMatch(s -> s.contains("editor background")), "a background that is not a picture: named, not kept");
+            check(Pnc.replacedDesigns(in, changed).equals(List.of("Sea")), "the question names the design the file replaces");
+            check(in.presets.get(GAME).size() == 2 && in.presets.get(GAME).get(1).name.equals("Menus"), "a game's named layouts");
+            try { read("Bad.pnc", zip(Pnc.ENTRY, "{\"format\": \"peanuts-controls\", \"version\": 2, \"games\": {\"" + GAME + "\": {\"presets\": [\"Racing\"]}}}")); throw new AssertionError("a named layout that is not one read"); }
+            catch (IllegalArgumentException x) { check(x.getMessage().contains("named layout is not a layout"), "refused: " + x.getMessage()); }
+            Map<String, Object> mine = new HashMap<>(changed);
+            mine.put("designs", Colors.writeDesigns(java.util.Map.of("Dusk", Colors.preset(Colors.RED_BLUE))));
+            check(Colors.readDesigns((String) Pnc.edits(in, mine, drawn, folders).get("designs")).keySet().equals(java.util.Set.of("Night", "Sea", "Dusk")), "a design of the player's own stays");
+            for (String[] bad : new String[][] {
+                    {"{\"20x11\": {\"x\": 0.5, \"y\": 1.5}}", "designs", "[]", "outside the screen"},
+                    {"{\"wide\": {\"x\": 0.5, \"y\": 0.5}}", "designs", "[]", "is not one"},
+                    {"{}", "designs", "[{\"name\": \"Bad\", \"look\": {\"base\": \"red\"}}]", "colour"},
+                    {"{}", "designs", "[{\"look\": {}}]", "no name"}}) {
+                String cj = "{\"format\": \"peanuts-controls\", \"version\": 2, \"pictures\": " + bad[0] + ", \"" + bad[1] + "\": " + bad[2] + "}";
+                try { read("Bad.pnc", zip(Pnc.ENTRY, cj)); throw new AssertionError("read: " + cj); }
+                catch (IllegalArgumentException x) { check(x.getMessage().startsWith("This layout cannot be used") && x.getMessage().contains(bad[3]), "refused: " + x.getMessage()); }
+            }
 
             // ---- a skin installed under another folder: its settings name that folder
             Map<String, String> moved = new HashMap<>(folders);
