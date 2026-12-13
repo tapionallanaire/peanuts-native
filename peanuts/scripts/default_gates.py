@@ -10,7 +10,8 @@ pull request's author, as a line in an approving review that names the item:
   Verdict: shared DM_VK_EXAMPLE. Reason: ...     every game may take it
   Verdict: temporary tex_flush_upload. Reason: ... Exit: ...     the game keeps it until the exit condition; the finding stands
   Verdict: title tex_flush_upload. Reason: ...     the game keeps it for good; the finding stands
-Not seen: shared code that changes with no switch (a note says so), a default set by anything but a VKA_ENV call or the switch table's "default <n>".
+Not seen: shared code that changes with no switch (a note says so), a default set by anything but a VKA_ENV call or the switch table's "default <n>", a
+recommend row that keeps its setting and matches other phones.
   default_gates.py [--base origin/dev] [<head>]   [--author <login> --reviews <file>: GitHub's reviews of the pull request, as JSON]
 Exit 0 when nothing is open, 1 when something is, 2 on a usage or git error."""
 import argparse
@@ -27,6 +28,8 @@ RELEASE = 'peanuts/release-titles.txt'
 RUNTIME = ('dm/host', 'dm/gfx/nvn', 'dm/gfx/vk_android')
 NUMBER = re.compile(r'-?[0-9]+(\.[0-9]+)?')
 READ = re.compile(r'VKA_ENVF?\(\s*"(DM_\w+)"\s*,\s*((?:[^()]|\([^()]*\))*)\)')
+
+COMMENT = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*.*?\*/', re.S)   # a string too, so that one with /* in it opens no comment
 
 
 def git(*a, ok=(0,)):
@@ -45,8 +48,9 @@ def blob(ref, path):
 def defaults(ref):
     """{switch: the defaults its VKA_ENV reads name}"""
     out = {}
-    for l in git('grep', '-hE', r'VKA_ENVF?\(', ref, '--', *RUNTIME, ':(exclude)*/tests/*', ok=(0, 1)).splitlines():
-        for n, d in READ.findall(re.sub(r'//.*', '', l)): out.setdefault(n, set()).add(d.strip())
+    for p in git('grep', '-lE', r'VKA_ENVF?\(', ref, '--', *RUNTIME, ':(exclude)*/tests/*', ok=(0, 1)).splitlines():
+        text = COMMENT.sub(lambda m: m[0] if m[0][0] in '"\'' else ' ', git('show', p))   # p is <ref>:<path>
+        for n, d in READ.findall(text): out.setdefault(n, set()).add(' '.join(d.split()))
     return out
 
 
@@ -75,15 +79,16 @@ def show(d):
 def switch_findings(base, head):
     """[(item names, text)] for the switches whose default reaches released games without a default gate"""
     out = []
-    old, new, (told, _), (tnew, other) = defaults(base), defaults(head), table(base), table(head)
-    for n in sorted((set(new) | set(tnew) | {n for n, t in told.items() if t[1]}) - other):
+    old, new, (told, wasother), (tnew, other) = defaults(base), defaults(head), table(base), table(head)
+    for n in sorted((set(new) | set(tnew) | {n for n, t in told.items() if t[1]}) - (other - set(told))):   # a switch relabelled as a log is still looked at
         was, now = told.get(n, ('', '')), tnew.get(n, ('', ''))
         if was[1] and not now[1]:
             out.append(((n,), f'gate: {n}: its default gate (epoch {was[1]}) goes away, so every game with a baseline below {was[1]} takes the new default now'))
             continue
         if now[1] and now[1] != was[1]: continue   # gated by this change
         a, b = old.get(n, set()), new.get(n, set())
-        if n not in old and n not in told:
+        if n not in old and n not in told and n not in wasother:
+            b = b | {now[0]} - {''}   # a switch read by anything but VKA_ENV has its default in the table only
             if any(float(x) != 0 if NUMBER.fullmatch(x) else not re.fullmatch(r'DM_GAME_\w+', x) for x in b):   # DM_GAME_*: a profile key, so a game asks for it
                 out.append(((n,), f'default: {n}: a new switch, on by default ({show(b)}): make 0 the default, or give it a default gate'))
         elif a and b and a != b or was[0] and now[0] and was[0] != now[0]:
@@ -107,12 +112,13 @@ def repair_keys(ref):
 
 
 def rows(text, keys):
-    """{(key, what identifies the row)}: an option and a recommend by the switch they name, so rewording one is no loss; any other key by its values"""
+    """{(key, what identifies the row)}: an option by the switch it names, so rewording one is no loss; a recommend by each setting and value it recommends
+    (option.DM_X=on as DM_X=on, pso_async=off, driver=18), whatever phones it matches; any other key by its values"""
     out = set()
     for l in text.splitlines():
         f = [x.strip() for x in l.split('\t')]
         if f[0] == 'option' and len(f) > 1: out.add(('option', f[1]))
-        elif f[0] == 'recommend': out |= {('recommend', m) for m in re.findall(r'\boption\.(\w+)=', l)}
+        elif f[0] == 'recommend': out |= {('recommend', s.removeprefix('option.')) for c in f[2:] for s in c.split() if '=' in s}
         elif f[0] in keys: out.add((f[0], ' '.join(f[1:])))
     return out
 
@@ -127,7 +133,7 @@ def row_findings(base, head):
         for r in rows(blob(base, p), keys) - rows(blob(head, p), keys): lost.setdefault(r, []).append(m[1])
     out = []
     for (key, what), games in sorted(lost.items()):
-        name = what if key in ('option', 'recommend') else key
+        name = what.split('=')[0] if key in ('option', 'recommend') else key
         out.append(((name,), f'row: {key} {what}: {len(games)} release game{"s" if len(games) > 1 else ""} lose{"" if len(games) > 1 else "s"} it'
                              f' ({", ".join(games)}): keep the row until each game has its own run without it, or get a verdict'))
     return out

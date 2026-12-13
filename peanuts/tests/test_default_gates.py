@@ -106,10 +106,47 @@ class DefaultGates(unittest.TestCase):
         self.table('DM_VK_A\tswitch\tdoes a, in other words (default 0)\nDM_VK_LOG\tdiagnostic\tlogs (default 1)\n')
         self.assertEqual(self.check()[0], 0)
 
+    def test_new_switch_only_the_table_tells_of(self):
+        a = 'DM_VK_A\tswitch\tdoes a (default 0)\n'
+        for default, code in (('0', 0), ('1', 1)):
+            self.table(a + f'DM_HOST_B\tswitch\tread by the host (default {default})\n')
+            self.assertEqual(self.check()[0], code, default)
+
+    def test_class_of_a_switch(self):
+        self.flip('DM_VK_A\tdiagnostic\tdoes a (default 1)\n')   # relabelled as a log while its default moves
+        self.assertIn('DM_VK_A: 0 becomes 1', self.check()[1])
+        self.git('checkout', '-q', 'base')
+        self.table('DM_VK_A\tswitch\tdoes a (default 0)\nDM_HOST_B\tdiagnostic\tlogs (default 1)\n')
+        self.commit()
+        self.git('checkout', '-q', '-B', 'pr')
+        self.table('DM_VK_A\tswitch\tdoes a (default 0)\nDM_HOST_B\tswitch\tlogs (default 1)\n')   # a corrected class moves no default
+        self.assertEqual(self.check()[0], 0)
+
+    def test_calls_over_lines_and_comments(self):
+        for code, text in ((1, 'int a = VKA_ENV("DM_VK_A",\n    1);\n'), (1, 'int a = VKA_ENV("DM_VK_A", /* was 0 */ 1);\n'),
+                           (0, 'int a = VKA_ENV("DM_VK_A",\n    0 /* not 1 */);   // VKA_ENV("DM_VK_A", 1)\n/* VKA_ENV("DM_VK_A", 1) */\n'),
+                           (1, 'const char *p = "dm/*";\nint a = VKA_ENV("DM_VK_A", 1); /* x */\n')):
+            self.write(DRAW, text)
+            self.assertEqual(self.check()[0], code, text)
+
     def test_release_game_loses_repair_rows(self):
         self.write(f'dm/games/{OUT}/game.tsv', 'name\tA Game\nfps_limit\t30\n')
         out = self.check()[1]
-        for want in ('row: tex_up on', 'row: option DM_VK_OPT', 'row: recommend DM_VK_OPT'): self.assertIn(want, out)
+        for want in ('row: tex_up on', 'row: option DM_VK_OPT', 'row: recommend DM_VK_OPT=on'): self.assertIn(want, out)
+
+    def test_release_game_loses_a_recommended_setting(self):
+        rec = 'recommend\tany\tpso_async=off option.DM_VK_OPT=on\nrecommend\tdriver.id=8\tdriver=18\n'
+        self.git('checkout', '-q', 'base')
+        self.write(f'dm/games/{OUT}/game.tsv', 'name\tA Game\n' + rec)
+        self.commit()
+        self.git('checkout', '-q', '-B', 'pr')
+        for new, want in ((rec.replace('pso_async=off ', ''), 'recommend pso_async=off'), (rec.replace('=off', '=on'), 'recommend pso_async=off'),
+                          (rec.replace('driver=18', 'driver=8'), 'recommend driver=18'), (rec.replace('option.DM_VK_OPT=on', ''), 'recommend DM_VK_OPT=on')):
+            self.write(f'dm/games/{OUT}/game.tsv', 'name\tA Game\n' + new)
+            code, out = self.check()
+            self.assertEqual((code, out.count('OPEN')), (1, 1), out)
+            self.assertIn(want, out)
+        self.assertEqual(self.check_again([review('igawa6', 'Verdict: shared DM_VK_OPT. Reason: x')]), 0)   # a verdict names the setting without its value
 
     def test_rows_that_are_no_loss(self):
         self.write(f'dm/games/{OUT}/game.tsv', PROFILE.replace('Label', 'A better label').replace('fps_limit\t30\n', ''))   # a reworded option; a key that repairs nothing
