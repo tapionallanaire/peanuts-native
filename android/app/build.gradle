@@ -673,13 +673,13 @@ def toolsZip
 if (nxPackEngine == 'native') {
     toolsZip = tasks.register('nxPackTools', Zip) {
         // Hogwarts 1.0.5 has two reviewed omissions. A strict build ignores a stale
-        // reference, so shipping one makes Prepare fail only after all 65,047 shaders.
+        // reference, so shipping one makes Prepare fail only after all 65,047 shaders. Only a warning: leaving the game out also takes away packs that still play.
         if ('0100F7E00C70E000' in nxGames) doFirst {
             def game = '0100F7E00C70E000'
             def rows = new File(repo, "dm/games/$game/vk_delta.tsv").readLines()
             if (!deltaCurrent(game, rows) || !rows.contains("game\t$game".toString()) ||
                     !rows.contains("inputs\t${shaderInputsOf(game)}".toString())) {
-                throw new GradleException('Regenerate the full Hogwarts Vulkan reference for this compiler and shader profile before packaging.')
+                logger.warn('Hogwarts Legacy: vk_delta.tsv is of another shader chain, so Prepare ignores it. Packs with a library of this ABI play as they are; a full shader build ends with the two known omissions and Try anyway.')
             }
         }
         from(repo) {
