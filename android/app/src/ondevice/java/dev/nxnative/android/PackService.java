@@ -765,8 +765,10 @@ public final class PackService extends Service {
                 return;
             }
             dropOtherSplitScans(j);
-            if (j.apkChanged()) {
-                stepLog(j, "the job's shaders are from another app version: translating them again");
+            boolean staleSplit = j.staleSplit();
+            if (staleSplit || j.apkChanged()) {
+                stepLog(j, staleSplit ? "the saved split predates DLC discovery for this input: scanning again"
+                        : "the job's shaders are from another app version: translating them again");
                 j.resetChainSteps();
                 j.deleteResults(this);
                 Job.deleteTree(new File(j.dir(), "lib"));
@@ -1402,12 +1404,16 @@ public final class PackService extends Service {
                         argv = java.util.Arrays.copyOf(argv, argv.length + 1);
                         argv[argv.length - 1] = String.join("\u001f", aocPaths);
                     }
+                } else {
+                    argv = java.util.Arrays.copyOf(argv, argv.length + 2);
+                    argv[argv.length - 2] = "--dump";
+                    argv[argv.length - 1] = dump.getPath();
                 }
                 // PEANUTS end
                 break;
             case "shaders": {
                 // the split went (a finished job deletes it; an APK update then translates again), or it is not complete (no marker; also an older build's split/): split first
-                if (!Outputs.complete(split)) {
+                if (!j.splitComplete()) {
                     if (checking) return "no split to check with";   // PEANUTS: the check changes nothing of the job (checkKept)
                     j.stepState("split", "pending");
                     return "interrupted";

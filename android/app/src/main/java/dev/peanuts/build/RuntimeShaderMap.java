@@ -29,9 +29,10 @@ public final class RuntimeShaderMap {
     private static Set<Long> runtimeKeys(InputStream tools, String titleId) throws IOException {
         Set<Long> keys = new HashSet<>();
         String name = "dm/games/" + titleId + "/shader_map.tsv";
+        String kitName = "dm/games/" + titleId + "/shader_map.tsv";   // kit format
         try (ZipInputStream zip = new ZipInputStream(tools)) {
             for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
-                if (!name.equals(e.getName())) continue;
+                if (!name.equals(e.getName()) && !kitName.equals(e.getName())) continue;
                 BufferedReader r = new BufferedReader(new InputStreamReader(zip, StandardCharsets.UTF_8));
                 for (String line; (line = r.readLine()) != null; ) {
                     if (line.startsWith("#")) continue;
@@ -54,9 +55,10 @@ public final class RuntimeShaderMap {
      */
     static String captureKeys(InputStream tools, String titleId) throws IOException {
         String name = "dm/games/" + titleId + "/game.tsv";
+        String kitName = "dm/games/" + titleId + "/game.tsv";   // kit format
         try (ZipInputStream zip = new ZipInputStream(tools)) {
             for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
-                if (!name.equals(e.getName())) continue;
+                if (!name.equals(e.getName()) && !kitName.equals(e.getName())) continue;
                 BufferedReader r = new BufferedReader(new InputStreamReader(zip, StandardCharsets.UTF_8));
                 for (String line; (line = r.readLine()) != null; ) {
                     String[] cols = line.split("\t");

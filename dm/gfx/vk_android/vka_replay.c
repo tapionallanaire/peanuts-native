@@ -104,6 +104,7 @@ static void read_submit(uint32_t s, int expect_patch, rp_submit *sub) {
             if (h.size < 8 || (h.size & 7) || h.size > len - o || ((h.op == OP_END || h.op == OP_JUMP) != (h.size == len - o)))
                 RFAIL("submit %u segment %u: corrupt record at %u", s, i, o);
             if (!cap_rec_fields(h.op, p + o + 8, h.size, &rp_dec, NULL) || rp_bad) RFAIL("submit %u segment %u: op %u at %u does not decode", s, i, h.op, o);
+            if (h.op == OP_FENCE_SYNC || h.op == OP_WAIT_SYNC || h.op == OP_WAIT_EVENT) nvn_note_recorded_cmd_sync();   // capture replay submits decoded lists without calling the NVN command recorders
             o += h.size;
         }
     }

@@ -33,9 +33,10 @@ public final class RunningDisplayPolicy {
         catch (NumberFormatException e) { return 0; }
     }
 
-    /** hz is a whole multiple of fps (within 1 %) */
+    /** hz is a whole multiple of fps (within 1 %); for a limit above 60, hz is at least fps: a slower panel drops frames the game still draws */
     static boolean evenFor(float hz, int fps) {
         if (fps <= 0) return false;
+        if (fps > 60) return hz >= 0.99f * fps;
         float m = hz / fps;
         return m >= 0.99f && Math.abs(m - Math.round(m)) < 0.01f;
     }
@@ -53,15 +54,15 @@ public final class RunningDisplayPolicy {
     }
 
     /**
-     * A rate of at most 60 (a held 30 cap has mode below first) that does not fall on whole refreshes of the display's rate: the fastest mode at this resolution it
+     * A rate (a held 30 cap has mode below first) that does not fall on whole refreshes of the display's rate: the fastest mode at this resolution it
      * does fall on, below maxHz when that is set (0: none; RunningDisplayMode sets it when the display did not take the request, so the next slower even mode is
      * asked). The system's peak refresh rate is not a ceiling. A request already made (this rule's or the 30 fps rule's) that the rate falls on stays, so a cap change
      * whose rate the current mode suits switches nothing (cap 30 then 60 keeps the 60 Hz of the 30 rule). A game's own 30 (interval 2) is a rate like any other
-     * (30 fps on 144 Hz asks 120 or 60). Frame limits above 60 ask nothing. Zero: no request. Why and what was measured: docs/reference/frame-rate.md, "A frame rate
+     * (30 fps on 144 Hz asks 120 or 60). A frame limit above 60 asks only when the display is slower than it. Zero: no request. Why and what was measured: docs/reference/frame-rate.md, "A frame rate
      * the panel's refresh does not divide is shown unevenly"
      */
     public static int evenMode(int rate, int frameGenerationEnabled, int width, int height, float hz, int requested, float maxHz, Mode[] modes) {
-        if (rate <= 0 || rate > 60 || frameGenerationEnabled != 0) return 0;
+        if (rate <= 0 || frameGenerationEnabled != 0) return 0;
         if (requested != 0) for (Mode mode : modes) if (mode.id == requested && mode.width == width && mode.height == height && evenFor(mode.hz, rate) && (maxHz <= 0 || mode.hz < maxHz)) return requested;
         if (evenFor(hz, rate)) return 0;
         int id = 0; float best = 0;

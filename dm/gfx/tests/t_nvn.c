@@ -320,6 +320,9 @@ int main(void) {
     P(nvnCommandBufferSetMemoryCallback)(&cb, mem_cb); P(nvnCommandBufferSetMemoryCallbackData)(&cb, NULL);
     NVNeventBuilder eb; NVNevent ev; P(nvnEventBuilderSetDefaults)(&eb); P(nvnEventBuilderSetStorage)(&eb, &pool, 0x1000);
     P(nvnEventInitialize)(&ev, &eb);
+    // the event's storage, as the game reads it back (Assassin's Creed Revelations calls both at start; no prototype in nvn.h, so through proc)
+    EXPECT("event memory pool is the builder's", (long long)(uintptr_t)&pool, (long long)(uintptr_t)((const NVNmemoryPool *(*)(const NVNevent *))proc("nvnEventGetMemoryPool"))(&ev));
+    EXPECT("event memory offset is the builder's", 0x1000, ((int64_t (*)(const NVNevent *))proc("nvnEventGetMemoryOffset"))(&ev));
     uint8_t *ub = poolmem + 0x2000, *cnt = poolmem + 0x3000, *src = poolmem + 0x4000, *dst = poolmem + 0x5000;
     for (int i = 0; i < 64; i++) src[i] = (uint8_t)(i * 3 + 1);
     uint32_t data[16];
@@ -344,6 +347,8 @@ int main(void) {
     EXPECT("command memory callback at least twice (multi-segment)", 1, g_cb_calls >= 2);
     EXPECT("event value still 0 before submit", 0, P(nvnEventGetValue)(&ev));
 
+    EXPECT("signals alone need no submit-time sync scan", 0, nvn_recorded_cmd_sync());
+
     NVNqueueBuilder qb; NVNqueue q; static uint8_t qmem[1 << 19];
     P(nvnQueueBuilderSetDevice)(&qb, &dev); P(nvnQueueBuilderSetDefaults)(&qb);
     size_t qsz = P(nvnQueueBuilderGetQueueMemorySize)(&qb);
@@ -357,6 +362,17 @@ int main(void) {
     int wr = P(nvnSyncWait)(&sf, 5000000000ull);
     uint64_t counter_after = now_ns();
     EXPECT("fence wait after submit succeeds (0 or 1)", 1, wr == 0 || wr == 1);
+    // Each of the dependency commands must enable the scan even when it is the first.
+    const char *scan_cases[] = {"a recorded fence needs the sync scan", "a sync wait needs the sync scan", "an event wait needs the sync scan"};
+    for (int i = 0; i < 3; i++) {
+        atomic_store(&g_recorded_cmd_sync, 0);   // isolate the three first-use cases in one test process
+        P(nvnCommandBufferBeginRecording)(&cb);
+        if (i == 0) P(nvnCommandBufferFenceSync)(&cb, &sf, NVN_SYNC_CONDITION_ALL_GPU_COMMANDS_COMPLETE, 0);
+        else if (i == 1) P(nvnCommandBufferWaitSync)(&cb, &sf);
+        else P(nvnCommandBufferWaitEvent)(&cb, &ev, NVN_EVENT_WAIT_MODE_EQUAL, 12);
+        P(nvnCommandBufferEndRecording)(&cb);
+        EXPECT(scan_cases[i], 1, nvn_recorded_cmd_sync());
+    }
     int ub_ok = 1;
     for (int k = 0; k < 20; k++) for (int i = 0; i < 16; i++) { uint32_t w; memcpy(&w, ub + k * 64 + i * 4, 4); ub_ok &= w == (uint32_t)(k * 100 + i); }
     EXPECT("uniform buffer 20×16 words equal the recorded values", 1, ub_ok);
@@ -384,8 +400,15 @@ int main(void) {
         P(nvnCommandBufferAddControlMemory)(&c2, ctl, sizeof ctl);
         EXPECT("control block size after grant", sizeof ctl, P(nvnCommandBufferGetControlMemorySize)(&c2));
         EXPECT("control block free after grant", sizeof ctl, P(nvnCommandBufferGetControlMemoryFree)(&c2));
-        P(nvnCommandBufferAddCommandMemory)(&c2, &mp, 0, sizeof m); P(nvnCommandBufferBeginRecording)(&c2);
+        P(nvnCommandBufferAddCommandMemory)(&c2, &mp, 0, sizeof m);
+        // GetCommandMemorySize is the memory last added, fixed while commands are recorded (a stored value, as on NVN: Super Smash Bros. Ultimate sorts
+        // command buffers by it while other threads record into them), and still used + free
+        EXPECT("command memory size: the block added", sizeof m, P(nvnCommandBufferGetCommandMemorySize)(&c2));
+        P(nvnCommandBufferBeginRecording)(&c2);
         P(nvnCommandBufferDrawElementsBaseVertex)(&c2, NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_SHORT, 36, 0x10000, 5);
+        EXPECT("command memory size unchanged by recording", sizeof m, P(nvnCommandBufferGetCommandMemorySize)(&c2));
+        EXPECT("command memory size = used + free", P(nvnCommandBufferGetCommandMemorySize)(&c2),
+               P(nvnCommandBufferGetCommandMemoryUsed)(&c2) + P(nvnCommandBufferGetCommandMemoryFree)(&c2));
         NVNcommandHandle hd = P(nvnCommandBufferEndRecording)(&c2);
         EXPECT("plain indexed draw recording: 0x28 + END", 0x30, P(nvnCommandBufferGetCommandMemoryUsed)(&c2));
         EXPECT("recording uses no control memory", 0, P(nvnCommandBufferGetControlMemoryUsed)(&c2));
@@ -689,6 +712,17 @@ int main(void) {
     EXPECT("wait on an unfenced sync = already signaled (0)", 0, P(nvnSyncWait)(&s1, 0));   // PEANUTS(upstream-candidate)
     P(nvnQueueFenceSync)(&q, &s1, NVN_SYNC_CONDITION_ALL_GPU_COMMANDS_COMPLETE, 0);
     EXPECT("wait after fence = already signaled (0)", 0, P(nvnSyncWait)(&s1, 0));
+    // PEANUTS(upstream-candidate): a sync pointer below 0x10000 is no sync object (a NULL sync): the three sync calls pass without reading or writing it, each is counted, and a real sync is not
+    {
+        uint64_t n0 = atomic_load(&nvn_sync_low_n);
+        EXPECT("wait on a NULL sync = already signaled (0)", 0, P(nvnSyncWait)(NULL, 0));
+        EXPECT("QueueWaitSync on a NULL sync passes (1)", 1, P(nvnQueueWaitSync)(&q, NULL));
+        P(nvnQueueFenceSync)(&q, NULL, NVN_SYNC_CONDITION_ALL_GPU_COMMANDS_COMPLETE, 0);
+        EXPECT("wait on a sync at 0xfff8 = already signaled (0)", 0, P(nvnSyncWait)((const NVNsync *)(uintptr_t)0xfff8, 0));
+        EXPECT("the four low-pointer calls are counted", 4, atomic_load(&nvn_sync_low_n) - n0);
+        EXPECT("a real fenced sync still waits as before (0)", 0, P(nvnSyncWait)(&s1, 0));
+        EXPECT("a real sync is not counted", 4, atomic_load(&nvn_sync_low_n) - n0);
+    }
     NVNtexture sc[2]; NVNtextureBuilder tb; P(nvnTextureBuilderSetDevice)(&tb, &dev); P(nvnTextureBuilderSetDefaults)(&tb);
     P(nvnTextureBuilderSetWidth)(&tb, 1280); P(nvnTextureBuilderSetHeight)(&tb, 720); P(nvnTextureBuilderSetFormat)(&tb, NVN_FORMAT_RGBA8);
     P(nvnTextureBuilderSetStorage)(&tb, &pool, 0); P(nvnTextureInitialize)(&sc[0], &tb); P(nvnTextureInitialize)(&sc[1], &tb);
