@@ -2369,14 +2369,14 @@ static void *pf_main(void *a) {
         pthread_mutex_lock(&g_pf_mu);
         while (!g_pf_head) {
             pthread_mutex_lock(&g_pl_mu); size_t nl = g_nlearn; pthread_mutex_unlock(&g_pl_mu);
-            int do_prep = V.dev && gpl_on() && g_pcl && !vka_classic_rp() && VKA_ENV("DM_VK_PSO_PREFETCH", 1);
+            int do_prep = V.dev && gpl_on() && g_pcl && !vka_classic_rp() && VKA_ENV("DM_VK_PSO_PREFETCH", 1);   // PEANUTS: no parts under classic render passes (#3127)
             if (do_prep && atomic_load(&g_learn_done) < nl) break;
             pthread_cond_wait(&g_pf_cv, &g_pf_mu);
         }
         pthread_mutex_unlock(&g_pf_mu);
         pf_drain();
         int pf_mode = VKA_ENV("DM_VK_PSO_PREFETCH", 1);
-        if (!V.dev || !gpl_on() || !g_pcl || vka_classic_rp() || !pf_mode) continue;   // (classic render passes: recorded, not prepared)
+        if (!V.dev || !gpl_on() || !g_pcl || vka_classic_rp() || !pf_mode) continue;   // PEANUTS: drained into the learned list above, compiled only with dynamic rendering (#3127)
         pthread_mutex_lock(&g_pl_mu); size_t nl = g_nlearn; pthread_mutex_unlock(&g_pl_mu);
         if (atomic_load(&g_learn_done) >= nl) continue;
         // Yield to frame misses, linked->optimized upgrades, and startup prewarm while continuing to drain nvnProgramSetShaders bursts
