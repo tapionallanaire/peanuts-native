@@ -108,6 +108,8 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	$(B)/t_android_imgdecl   # PEANUTS: the declared-format scan (vka_imgdecl.h)
 	$(B)/t_android_dynsrc
 	$(B)/t_android_tbstatic   # static texel buffers (vka_tbuf.h vktb_static_step)
+	$(B)/t_android_spanix   # PEANUTS: the address index over the pending GPU writes (vka_spanix.h)
+	$(B)/t_nvn_ftix   # the registered textures' address index (hle_nvn.c ft_flush)
 	$(B)/t_android_imgfam   # image families (vka_imgfam.h)
 	$(B)/t_nvn_dpool
 	$(B)/t_nvn_shpcache
@@ -777,6 +779,23 @@ $(B)/t_android_tbstatic: t_android_tbstatic.c $(VKA)/vka_tbuf.h | $(B)
 .PHONY: android-tbstatic
 android-tbstatic: $(B)/t_android_tbstatic
 	$(B)/t_android_tbstatic
+# PEANUTS begin: the address index over the pending GPU writes (vka_spanix.h; vka_tex.c g_gw): its lookups against the linear scans they replace, over random runs of
+# the list's changes. Built with run; android-spanix builds and runs it
+run: $(B)/t_android_spanix
+$(B)/t_android_spanix: t_android_spanix.c $(VKA)/vka_spanix.h $(VKA)/vka_tbuf.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_spanix.c
+.PHONY: android-spanix
+android-spanix: $(B)/t_android_spanix
+	$(B)/t_android_spanix
+# PEANUTS end
+# The registered textures' address index (hle_nvn.c g_ft, g_ftix through vka_spanix.h): its flushes against the linear one they replace, over random adds,
+# deletes and removals. Built with run; nvn-ftix builds and runs it
+run: $(B)/t_nvn_ftix
+$(B)/t_nvn_ftix: t_nvn_ftix.c $(VKA)/vka_spanix.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_nvn_ftix.c
+.PHONY: nvn-ftix
+nvn-ftix: $(B)/t_nvn_ftix
+	$(B)/t_nvn_ftix
 # Image families (vka_imgfam.h; vka_tex.c img_create_, DM_VK_IMG_FAMILY): live resolution variants share one allocation, sized by the largest live description.
 # Built with run; android-imgfam builds and runs it
 run: $(B)/t_android_imgfam
