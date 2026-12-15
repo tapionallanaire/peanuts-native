@@ -66,14 +66,17 @@ static uint64_t fnv(const void *p, size_t n, uint64_t h) {
 
 typedef struct { uint8_t md[6][8]; uint8_t n, fs_variant, alpha_func, a2c, samples, depth_clamp, poly_mode, pad; uint32_t vin_u, vin_s; } prec;
 _Static_assert(sizeof(prec) == 64, "prec is a file record");
+typedef struct { prec p; uint64_t tex_u[5], tex_s[5]; } lrec;
+typedef struct { uint64_t magic, rec_size; } plearn_hdr;
+#define PLEARN_MAGIC 0x3350524750544e50ull
 
-static prec *g_learn = NULL;
+static lrec *g_learn = NULL;
 static size_t g_nlearn = 0, g_learn_cap = 0;
 static uint64_t *g_pl_set = NULL;
 static size_t g_pl_cap = 0, g_pl_n = 0;
 static pthread_mutex_t g_pl_mu = PTHREAD_MUTEX_INITIALIZER;
 
-static int prog_parts(const prec *r) {
+static int prog_parts(const lrec *r) {
     (void)r;
     atomic_fetch_add(&g_prog_parts_calls, 1);
     return 1;
@@ -92,11 +95,11 @@ static int test_usleep(useconds_t usec) {
 
 PF_CODE
 
-static prec make_rec(uint64_t id) {
-    prec r;
+static lrec make_rec(uint64_t id) {
+    lrec r;
     memset(&r, 0, sizeof r);
-    r.n = 2; r.samples = 1;
-    memcpy(r.md[0], &id, 8);
+    r.p.n = 2; r.p.samples = 1;
+    memcpy(r.p.md[0], &id, 8);
     return r;
 }
 
@@ -134,11 +137,11 @@ int main(void) {
     /* 2. SeverusQT #2: two bursts while g_pw_running == 1 both drain into g_learn immediately */
     atomic_store(&g_pw_running, 1);
     atomic_store(&g_prefetch_mode, 1);
-    for (uint64_t i = 1; i <= 3; i++) { prec r = make_rec(i); pf_push(&r, 1); }
+    for (uint64_t i = 1; i <= 3; i++) { lrec r = make_rec(i); pf_push(&r, 1); }
     assert(wait_eq_size(NULL, 3, 1000));
     assert(atomic_load(&g_prog_parts_calls) == 0);
 
-    for (uint64_t i = 4; i <= 6; i++) { prec r = make_rec(i); pf_push(&r, 1); }
+    for (uint64_t i = 4; i <= 6; i++) { lrec r = make_rec(i); pf_push(&r, 1); }
     assert(wait_eq_size(NULL, 6, 1000));
     assert(atomic_load(&g_prog_parts_calls) == 0);
 
@@ -149,7 +152,7 @@ int main(void) {
 
     /* 3. Yielding to g_opt_waiting and g_as_depth */
     atomic_store(&g_opt_waiting, 1);
-    for (uint64_t i = 7; i <= 8; i++) { prec r = make_rec(i); pf_push(&r, 1); }
+    for (uint64_t i = 7; i <= 8; i++) { lrec r = make_rec(i); pf_push(&r, 1); }
     assert(wait_eq_size(NULL, 8, 1000));
     assert(atomic_load(&g_prog_parts_calls) == 6);
     atomic_store(&g_opt_waiting, 0);
@@ -157,7 +160,7 @@ int main(void) {
     assert(atomic_load(&g_prog_parts_calls) == 8);
 
     atomic_store(&g_as_depth, 1);
-    { prec r = make_rec(9); pf_push(&r, 1); }
+    { lrec r = make_rec(9); pf_push(&r, 1); }
     assert(wait_eq_size(NULL, 9, 1000));
     assert(atomic_load(&g_prog_parts_calls) == 8);
     atomic_store(&g_as_depth, 0);
@@ -166,7 +169,7 @@ int main(void) {
 
     /* 4. DM_VK_PSO_PREFETCH=0 records without compiling; =2 compiles without pacing sleep */
     atomic_store(&g_prefetch_mode, 0);
-    { prec r = make_rec(10); pf_push(&r, 1); }
+    { lrec r = make_rec(10); pf_push(&r, 1); }
     assert(wait_eq_size(NULL, 10, 1000));
     struct timespec ts = { 0, 20000000 };
     nanosleep(&ts, NULL);
@@ -174,7 +177,7 @@ int main(void) {
 
     atomic_store(&g_usleep_total_us, 0);
     atomic_store(&g_prefetch_mode, 2);
-    for (uint64_t i = 11; i <= 14; i++) { prec r = make_rec(i); pf_push(&r, 1); }
+    for (uint64_t i = 11; i <= 14; i++) { lrec r = make_rec(i); pf_push(&r, 1); }
     assert(wait_eq_u32(&g_learn_done, 14, 2000));
     assert(atomic_load(&g_prog_parts_calls) == 14);
     assert(atomic_load(&g_usleep_total_us) == 0);
@@ -204,7 +207,7 @@ class PsoPfPacingTests(unittest.TestCase):
             src, exe = path / 'test.c', path / 'test'
             src.write_text(c_src)
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                            '-Wno-parentheses', '-pthread', '-fsanitize=address,undefined',
+                            '-Wno-parentheses', '-Wno-unused-function', '-pthread', '-fsanitize=address,undefined',
                             str(src), '-o', str(exe)], check=True)
             subprocess.run([str(exe)], cwd=td, check=True)
 

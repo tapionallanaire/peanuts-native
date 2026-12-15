@@ -17,13 +17,15 @@ HARNESS = r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "vka_pwquiesce.h"
 
 #define VKA_NSTAGE 8
 #define PP_MAXT 8
 
 typedef struct { uint64_t key; } vka_shader;
 typedef struct {
-    uint8_t fs_variant, alpha_func, a2c, samples, depth_clamp, poly_mode, gl_depth, gs_fx, patch_cp;
+    uint8_t fs_variant, alpha_func, a2c, samples, depth_clamp, poly_mode, gl_depth, gs_fx;
+    uint16_t patch_points;
     uint32_t vin_u, vin_s;
     uint64_t tex_u[5], tex_s[5];
 } vka_gkey;
@@ -60,6 +62,9 @@ static uint64_t fnv(const void *p, size_t n, uint64_t h) {
 
 typedef struct { uint8_t md[6][8]; uint8_t n, fs_variant, alpha_func, a2c, samples, depth_clamp, poly_mode, pad; uint32_t vin_u, vin_s; } prec;
 _Static_assert(sizeof(prec) == 64, "prec is a file record");
+typedef struct { prec p; uint64_t tex_u[5], tex_s[5]; } lrec;
+typedef struct { uint64_t magic, rec_size; } plearn_hdr;
+#define PLEARN_MAGIC 0x3350524750544e50ull
 
 static size_t g_npairs = 0, g_nlearn = 0;
 static uint64_t *g_pl_set = NULL;
@@ -70,8 +75,10 @@ static void *g_pcl = (void *)(uintptr_t)1;
 static char g_pcl_path[64] = "parts.cache";
 static _Atomic uint64_t g_pp_next = 0, g_pp_made = 0, g_pp_quick = 0, g_pp_none = 0, g_pp_ns = 0;
 static _Atomic uint32_t g_pp_cur[PP_MAXT];
-static _Atomic uint32_t g_pp_left = UINT32_MAX, g_pp_skip = 0, g_pg_skipped = 0;
-static _Atomic int g_pw_running = 0, g_pw_processed = 0, g_pw_start_total = 0;
+static _Atomic uint32_t g_pp_left = UINT32_MAX, g_pg_skipped = 0;
+static _Atomic int g_pp_skip = 0;
+static vka_pwq g_pw_quiesce = VKA_PWQ_INIT;
+static _Atomic int g_pw_processed = 0, g_pw_start_total = 0;
 static uint32_t g_pp_total = 999, g_pp_base_pairs = 0, g_pp_base_learn = 0;
 static _Atomic uint64_t g_ln_unready = 0, g_mr_unlisted = 0, g_mr_state = 0, g_mr_listed = 0;
 static pthread_mutex_t g_save_mu = PTHREAD_MUTEX_INITIALIZER, g_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -209,7 +216,7 @@ int main(void) {
     }
     memset(&k, 0, sizeof k);
     k.samples = 1;
-    k.patch_cp = 4;
+    k.patch_points = 4;
     uint64_t before_state = atomic_load(&g_mr_state);
     ln_miss_note(sh, &k);
     assert(atomic_load(&g_mr_state) == before_state + 1);
@@ -257,7 +264,7 @@ class ClassicRpPrepTests(unittest.TestCase):
             src, exe = path / 'test.c', path / 'test'
             src.write_text(c_src)
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                            '-Wno-parentheses',
+                            '-Wno-parentheses', '-Wno-unused-function', '-I' + str(ROOT / 'dm/gfx/vk_android'),
                             '-pthread', '-fsanitize=address,undefined', str(src), '-o', str(exe)], check=True)
             subprocess.run([str(exe)], cwd=td, check=True)
 
