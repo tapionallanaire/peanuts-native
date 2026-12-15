@@ -369,7 +369,13 @@ int main(void) {
       CHECK(!vktl_dead_kind(f, recent, 1, 0, 0, 1, 1), "used within VKTL_GPU_FRAMES: live");
       CHECK(!vktl_dead_kind(f, old, 0, 0, 0, 1, 1), "an image that can be uploaded again is the limit's business, not this rule's");
       CHECK(!vktl_dead_kind(f, old, 1, 1, 0, 1, 1) && !vktl_dead_kind(f, old, 1, 0, 1, 1, 1), "held / busy or still in flight: live");
-      CHECK(!vktl_dead_kind(f, 0, 1, 0, 0, 1, 1) && !vktl_dead_kind(5, 9, 1, 0, 0, 1, 1), "never used, or a frame counter behind it: live"); }
+      CHECK(!vktl_dead_kind(f, 0, 1, 0, 0, 1, 1) && !vktl_dead_kind(5, 9, 1, 0, 0, 1, 1), "never used, or a frame counter behind it: live");
+      CHECK(!vktl_dead_evict(0, 0, 1, 1, 0, VKTL_DEAD_POOL_CAP), "live image never evicted");
+      CHECK(vktl_dead_evict(1, 1, 0, 0, 0, VKTL_DEAD_POOL_CAP) && vktl_dead_evict(1, 0, 0, 0, 0, VKTL_DEAD_POOL_CAP), "orphaned always evicted, pool-registered or not");
+      CHECK(vktl_dead_evict(2, 0, 0, 0, 0, VKTL_DEAD_POOL_CAP), "non-pool superseded evicted unconditionally");
+      CHECK(!vktl_dead_evict(2, 1, 0, 0, VKTL_DEAD_POOL_CAP, VKTL_DEAD_POOL_CAP), "pool-registered superseded kept while within cap, limit, and not pressed");
+      CHECK(vktl_dead_evict(2, 1, 0, 0, VKTL_DEAD_POOL_CAP + 1, VKTL_DEAD_POOL_CAP), "pool-registered superseded evicted once past cap");
+      CHECK(vktl_dead_evict(2, 1, 1, 0, 0, VKTL_DEAD_POOL_CAP) && vktl_dead_evict(2, 1, 0, 1, 0, VKTL_DEAD_POOL_CAP), "pool-registered superseded evicted when over limit or under pressure"); }
     if (!fails) printf("t_android_texlimit: ok\n");
     return fails != 0;
 }

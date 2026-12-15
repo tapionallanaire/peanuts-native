@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#define FPW_MAX_ROWS 16
+#define FPW_MAX_ROWS 24
 #define FPW_SPEC_SIZE 4096
 struct fpw_row {
   uint64_t offset, chain[4]; // Four offsets after the module-relative pointer.
@@ -91,7 +91,8 @@ static inline int fpw_parse(const char *spec, const char *build,
                            "target_offset_f32", "frame_offset_ms_f32", // PEANUTS: (fps + a) * b and b * 1000 / (fps + a)
                            "vsync_index_u32", // PEANUTS: 60 / fps - 1, a vsync count's index (Kirby Star Allies: 0 for 60, 1 for 30, 3 for 15)
                            "vsync_floor_u32", // PEANUTS: Use a 60 Hz integer engine interval of at least one.
-                           "zero_u8"}; // PEANUTS: one byte cleared, at any alignment (fpw_apply_bytes): INAZUMA ELEVEN: Victory Road's FPS lock flag
+                           "zero_u8", // PEANUTS: one byte cleared, at any alignment (fpw_apply_bytes): INAZUMA ELEVEN: Victory Road's FPS lock flag
+                           "constant_f32"}; // PEANUTS: constant float a / b independent of target FPS
     for (unsigned i = 0; i < sizeof kinds / sizeof *kinds; i++)
       if (!strcmp(f[1], kinds[i]))
         r.kind = i + 1;
@@ -141,7 +142,7 @@ static inline int fpw_parse(const char *spec, const char *build,
       r.ticks_max = (uint32_t)ceiling;
     } else if ((r.kind >= 6 && r.kind <= 10) || (r.kind >= 13 && r.kind != 20 && r.kind != 21 && r.kind != 22)) { // PEANUTS: Integer vsync rows take no factors
       if (!fpw_factors(f[4], &r.a, &r.b) ||
-          (r.kind != 10 && r.kind != 14 && r.kind != 16 && r.a == 0))
+          (r.kind != 10 && r.kind != 14 && r.kind != 16 && r.kind != 23 && r.a == 0))
         return -1;
       if ((r.kind == 14 || r.kind == 16) &&
           (r.a > 16777215 || truncf(r.a) != r.a))
@@ -374,6 +375,8 @@ static inline unsigned fpw_apply_context_storage(const struct fpw_rows *rows,
         double seconds = fpw_clamp_step(elapsed, r->a / fps, r->b); // PEANUTS
         f = (float)(r->a / seconds);
       }
+      if (r->kind == 23) // PEANUTS: constant_f32 (a / b, independent of target FPS)
+        f = r->a / r->b;
       memcpy(&value, &f, 4);
     }
     for (unsigned c = 0; c < r->copies; c++)

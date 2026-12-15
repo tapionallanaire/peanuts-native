@@ -259,6 +259,17 @@ public final class ProfileOptionsJvmTest {
         check(!two.filling(v160, false), "the 1.6.0 card without Fill stored (none, or a fixed shape such as 4:3): not filling");
         check(two.filling(null, true), "a card whose pack cannot be read: as the profile has it");
 
+        // PEANUTS: option_fpslocker rows survive serialization and emit DM_OPTION_FPSLOCKER only when enabled
+        List<Profile.Option> optFl = Profile.parseOptions(
+                "DM_DOOM_HANDHELD_30|Handheld 30 fps|Desc|restart||||fpslocker=3aaa4d3e5a1a0f88aebdb473568ed36d,constant_f32,0x7659f98/0xc,1,56:1~3aaa4d3e5a1a0f88aebdb473568ed36d,zero_i32,0x788c200/0x8,1,0");
+        check(optFl.size() == 1 && optFl.get(0).fpsLocker.contains("constant_f32"), "option_fpslocker parsed from token");
+        List<String> flOn = Profile.buildOptionsEnv(optFl, e -> "DM_DOOM_HANDHELD_30".equals(e));
+        check(flOn.contains("DM_DOOM_HANDHELD_30=1"), "option env emitted");
+        check(flOn.contains("DM_OPTION_FPSLOCKER=3aaa4d3e5a1a0f88aebdb473568ed36d,constant_f32,0x7659f98/0xc,1,56:1;3aaa4d3e5a1a0f88aebdb473568ed36d,zero_i32,0x788c200/0x8,1,0"),
+                "DM_OPTION_FPSLOCKER emitted with ';' separator");
+        List<String> flOff = Profile.buildOptionsEnv(optFl, e -> false);
+        check(flOff.isEmpty(), "disabled option emits no DM_OPTION_FPSLOCKER");
+
         System.out.println("ok");
     }
 }

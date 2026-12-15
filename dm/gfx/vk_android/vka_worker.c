@@ -36,12 +36,32 @@ void vka_worker_waits(uint64_t *room_ns, uint64_t *sub_ns) { if (room_ns) *room_
 uint64_t vka_worker_sub_cpu(void) { return atomic_load(&g_sub_cpu_all); }   // a recording time far above it: the replay thread was blocked in the submission, not busy
 static uint64_t thread_cpu_ns(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 
+typedef struct {
+    uint8_t kind;   // 0 = tex, 1 = image, 2 = samp
+    uint8_t has_t, has_v;
+    int id;
+    uint64_t pgen;
+    union { struct { tex_t t; view_t v; } tx; samp_par sp; };
+} reg_op;
+static pthread_mutex_t g_reg_mu = PTHREAD_MUTEX_INITIALIZER;
+static reg_op *g_reg_pend; static int g_nreg_pend, g_reg_cap;
+
+static void reg_apply_all(reg_op *ops, int n) {
+    for (int i = 0; i < n; i++) {
+        const reg_op *o = &ops[i];
+        if (o->kind == 2) vka_samp_reg_apply(o->id, &o->sp);
+        else vka_tex_reg_apply(o->id, o->has_t ? &o->tx.t : NULL, o->has_v ? &o->tx.v : NULL, o->kind, o->pgen);
+    }
+    free(ops);
+}
+
 enum { J_SUB = 1, J_PRESENT, J_FORGET, J_WAIT, J_PROG_FORGET, J_CAP_PATCH };   // PEANUTS
 typedef struct {
     int kind;
     uint64_t serial, fence, frame; int origin_ll;   // J_SUB: the queue, its window origin, the fence reserved for it, the game's frame when it submitted; J_WAIT: the queue, the fence it waits for
     uint64_t prog_serial;                        // J_PROG_FORGET: the serial the finalize retires, or 0 (mtl_prog_forget)
     const uint8_t **h; int nh;                   // J_SUB: the command handles, in order
+    reg_op *regs; int nregs;                     // PEANUTS: deferred pool registrations recorded before this job
     union { qs_wsnap *ws; cap_submit_patch *patch; }; int nws;   // J_SUB: WAIT_SYNC snapshots; PEANUTS: J_CAP_PATCH returns the queue's state
     int w0done, w0kind; volatile uint32_t *w0word; uint32_t w0mode, w0value; uint64_t w0fence;   // J_SUB: its first wait, when no event signal comes before it (qs_sub.w0kind)
     uint64_t ticket; tex_t t; double period; int has_crop, crop[4]; vka_img *pin;   // J_PRESENT (pin: PEANUTS(upstream-candidate), vka_present_fill)
@@ -186,6 +206,7 @@ static void qs_note_cb(void *c, int what, const qs_sub *s) {
 }
 static int qs_run_cb(void *c, qs_sub *s) {
     (void)c;
+    if (s->regs) { reg_apply_all((reg_op *)s->regs, s->nregs); s->regs = NULL; s->nregs = 0; }
     vka_rp_queue_activate(s->serial); vka_rp_set_queue_origin(s->origin_ll);
     vka_gp_sub_frame(s->frame); vka_exec_sub_frame(s->frame); vka_rp_sub_cont(s->resumed || s->hi > 0); vka_rp_sub_begin(s->fence);   // PEANUTS: the texture prepare's GPU work belongs to this fence
     int parked = 0;
@@ -278,13 +299,15 @@ static void qs_stats(uint64_t ticket) {
              (unsigned long long)ticket, (unsigned long long)(g_qs.n_park - p0), (unsigned long long)(g_qs.n_whole - w0), (unsigned long long)(g_qs.n_release - r0),
              n ? b : " nothing", (unsigned long long)(g_qs.n_pass_queued - pq0 + g_qs.n_pass_old - po0 + g_qs.n_pass_mem - pm0), (unsigned long long)(g_qs.n_pass_queued - pq0),
              (unsigned long long)(g_qs.n_pass_old - po0), (unsigned long long)(g_qs.n_pass_mem - pm0), g_qs.evpeak);
-        { static uint64_t sw0, sc0; uint64_t sw, sc; vka_tex_slot_counts(&sw, &sc);
-          VLOG("texture pool table up to present %llu: %llu slots written, %llu of them changed the view a slot held (each a write under parts that may read it)", (unsigned long long)ticket,
-               (unsigned long long)(sw - sw0), (unsigned long long)(sc - sc0)); sw0 = sw; sc0 = sc; }
         if (g_qs.n_gate - g0) VLOG("GPU waits for the CPU up to present %llu: %llu gated (the replay went on, the GPU waited %.2f ms each); opened by their event %llu, by a CPU wait %llu, by their time %llu",
                                    (unsigned long long)ticket, (unsigned long long)(g_qs.n_gate - g0), (gw - gw0 + gc - gc0 + gt - gt0) ? (gn - gn0) / 1e6 / (double)(gw - gw0 + gc - gc0 + gt - gt0) : 0.0,
                                    (unsigned long long)(gw - gw0), (unsigned long long)(gc - gc0), (unsigned long long)(gt - gt0));
     }
+    { static uint64_t sw0, sc0, sr0, swa0; uint64_t sw, sc, sr, swa; int ns = 1; vka_tex_slot_counts(&sw, &sc); vka_tex_ring_stats(&sr, &swa, &ns);
+      if (any || sw != sw0 || sr != sr0)
+          VLOG("texture pool table up to present %llu: %llu slots written, %llu of them changed the view a slot held (ring %d sets, %llu rotations, %llu waits)", (unsigned long long)ticket,
+               (unsigned long long)(sw - sw0), (unsigned long long)(sc - sc0), ns, (unsigned long long)(sr - sr0), (unsigned long long)(swa - swa0));
+      sw0 = sw; sc0 = sc; sr0 = sr; swa0 = swa; }
     g0 = g_qs.n_gate; gw0 = gw; gc0 = gc; gt0 = gt; gn0 = gn;
     p0 = g_qs.n_park; w0 = g_qs.n_whole; r0 = g_qs.n_release; memcpy(f0, g_qs.n_force, sizeof f0);
     pq0 = g_qs.n_pass_queued; po0 = g_qs.n_pass_old; pm0 = g_qs.n_pass_mem;
@@ -315,30 +338,37 @@ static void *worker_main(void *arg) {
         if (j.kind == J_SUB && qon) {
             qs_sub *q = calloc(1, sizeof *q);
             q->serial = j.serial; q->fence = j.fence; q->frame = j.frame; q->origin_ll = j.origin_ll; q->h = j.h; q->nh = j.nh; q->ws = j.ws; q->nws = j.nws;
+            q->regs = j.regs; q->nregs = j.nregs;
             q->w0kind = j.w0kind; q->w0word = j.w0word; q->w0mode = j.w0mode; q->w0value = j.w0value; q->w0fence = j.w0fence;
             vka_qtrace(QT_SUB, j.serial, j.fence, j.frame, (uint32_t)j.w0kind, j.w0mode, j.w0value, 0, j.w0word);
             qs_submit(&g_qs, q); qs_poll(&g_qs); qs_publish();
         } else if (j.kind == J_SUB) {
+            if (j.regs) { reg_apply_all(j.regs, j.nregs); j.regs = NULL; j.nregs = 0; }
             vka_rp_queue_activate(j.serial); vka_rp_set_queue_origin(j.origin_ll);
             vka_gp_sub_frame(j.frame); vka_exec_sub_frame(j.frame); vka_rp_sub_begin(j.fence);   // PEANUTS: pass the reserved fence before any commands are recorded
             for (int i = 0; i < j.nh; i++) vka_rp_exec(j.h[i], j.fence);
             vka_rp_sub_commit(j.fence);
             free(j.h); free(j.ws);
         } else if (j.kind == J_WAIT) {
+            if (j.regs) { reg_apply_all(j.regs, j.nregs); j.regs = NULL; j.nregs = 0; }
             if (qon) { qs_sub *q = calloc(1, sizeof *q); q->serial = j.serial; q->wait_fence = j.fence; q->frame = j.frame; vka_qtrace(QT_SUB, j.serial, 0, j.frame, 3, 0, 0, 0, NULL); qs_submit(&g_qs, q); qs_publish(); }
         } else if (j.kind == J_PRESENT) {
             // Presented after every submission before it was handed to the queue and signalled (vka_present_fill waits for the last value signalled): a park still open here
             // is released first, so the frame holds the work the game submitted before the present
             if (qon) { qs_force_all(&g_qs, QS_WHY_PRESENT); qs_publish(); }
+            if (j.regs) { reg_apply_all(j.regs, j.nregs); j.regs = NULL; j.nregs = 0; }
             vka_qtrace(QT_PRESENT, 0, 0, j.ticket, 0, 0, 0, 0, NULL);
             vka_present_fill(j.ticket, &j.t, j.period, j.has_crop ? j.crop : NULL, j.pin);   // PEANUTS(upstream-candidate): j.pin
         } else if (j.kind == J_CAP_PATCH) {   // PEANUTS: after earlier queue switches and finalizations; do not switch the active queue.
+            if (j.regs) { reg_apply_all(j.regs, j.nregs); j.regs = NULL; j.nregs = 0; }
             j.patch->points = vka_rp_patch_points(j.serial);
         } else if (j.kind == J_FORGET) {
             if (qon) { qs_force_all(&g_qs, QS_WHY_FORGET); qs_publish(); }
+            if (j.regs) { reg_apply_all(j.regs, j.nregs); j.regs = NULL; j.nregs = 0; }
             vka_rp_queue_forget(j.serial);
         } else if (j.kind == J_PROG_FORGET) {   // the program's address (job_t.serial); a park still open is released first, as for a queue finalized
             if (qon) { qs_force_all(&g_qs, QS_WHY_PROG); qs_publish(); }
+            if (j.regs) { reg_apply_all(j.regs, j.nregs); j.regs = NULL; j.nregs = 0; }
             vka_rp_prog_forget((const prog_t *)(uintptr_t)j.serial, j.prog_serial);
         }
         uint64_t t2 = wns(); g_busy_ns += t2 - t1; if (j.kind == J_SUB) { g_sub_ns += t2 - t1; atomic_fetch_add_explicit(&g_sub_all, t2 - t1, memory_order_relaxed); atomic_fetch_add_explicit(&g_sub_cpu_all, thread_cpu_ns() - c1, memory_order_relaxed); }
@@ -363,12 +393,52 @@ static int up(void) {
     VLOG("replay worker: submissions and presents are replayed on their own thread, at most %d frame%s behind the game (DM_VK_WORKER=0: inline)", g_frames, g_frames == 1 ? "" : "s");
     return 1;
 }
+static void reg_take(job_t *j) {
+    pthread_mutex_lock(&g_reg_mu);
+    j->regs = g_reg_pend; j->nregs = g_nreg_pend;
+    g_reg_pend = NULL; g_nreg_pend = 0; g_reg_cap = 0;
+    pthread_mutex_unlock(&g_reg_mu);
+}
+int vka_worker_defer_tex(int id, const tex_t *t, const view_t *v, int img, uint64_t pgen) {
+    if (!g_up || g_up < 0 || t_worker || !VKA_ENV("DM_VK_REG_DEFER", 1)) return 0;
+    pthread_mutex_lock(&g_reg_mu);
+    if (g_nreg_pend == g_reg_cap) {
+        int nc = g_reg_cap ? g_reg_cap * 2 : 64;
+        reg_op *p = realloc(g_reg_pend, (size_t)nc * sizeof *p);
+        if (!p) { pthread_mutex_unlock(&g_reg_mu); return 0; }
+        g_reg_pend = p; g_reg_cap = nc;
+    }
+    reg_op *o = &g_reg_pend[g_nreg_pend++];
+    memset(o, 0, sizeof *o);
+    o->kind = (uint8_t)(img ? 1 : 0); o->id = id; o->pgen = pgen;
+    if (t) { o->has_t = 1; o->tx.t = *t; }
+    if (v) { o->has_v = 1; o->tx.v = *v; }
+    pthread_mutex_unlock(&g_reg_mu);
+    return 1;
+}
+int vka_worker_defer_samp(int id, const samp_par *p) {
+    if (!g_up || g_up < 0 || t_worker || !VKA_ENV("DM_VK_REG_DEFER", 1)) return 0;
+    pthread_mutex_lock(&g_reg_mu);
+    if (g_nreg_pend == g_reg_cap) {
+        int nc = g_reg_cap ? g_reg_cap * 2 : 64;
+        reg_op *a = realloc(g_reg_pend, (size_t)nc * sizeof *a);
+        if (!a) { pthread_mutex_unlock(&g_reg_mu); return 0; }
+        g_reg_pend = a; g_reg_cap = nc;
+    }
+    reg_op *o = &g_reg_pend[g_nreg_pend++];
+    memset(o, 0, sizeof *o);
+    o->kind = 2; o->id = id; o->sp = *p;
+    pthread_mutex_unlock(&g_reg_mu);
+    return 1;
+}
 static uint64_t push(const job_t *j) {   // PEANUTS: return this job's completion ticket for synchronous capture reads
+    job_t jj = *j;
+    reg_take(&jj);
     uint64_t t0 = wns();
     pthread_mutex_lock(&g_mu);
-    while (g_qin - g_qout >= NJOB || (j->kind == J_PRESENT && g_pres_in - g_pres_out >= (uint64_t)g_frames)) pthread_cond_wait(&g_cv, &g_mu);
+    while (g_qin - g_qout >= NJOB || (jj.kind == J_PRESENT && g_pres_in - g_pres_out >= (uint64_t)g_frames)) pthread_cond_wait(&g_cv, &g_mu);
     { uint64_t w = wns() - t0; g_room_ns += w; atomic_fetch_add_explicit(&g_room_all, w, memory_order_relaxed); }
-    g_q[g_qin % NJOB] = *j; uint64_t ticket = ++g_qin; if (j->kind == J_PRESENT) g_pres_in++;
+    g_q[g_qin % NJOB] = jj; uint64_t ticket = ++g_qin; if (jj.kind == J_PRESENT) g_pres_in++;
     pthread_cond_broadcast(&g_cv);
     pthread_mutex_unlock(&g_mu);
     return ticket;

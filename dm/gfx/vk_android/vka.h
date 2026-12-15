@@ -44,7 +44,7 @@ static inline int vka_red_repeat(void) { static int n = -1; if (n < 0) { const c
     X(vkCmdPipelineBarrier) X(vkCmdCopyBuffer) X(vkCmdUpdateBuffer) X(vkCmdFillBuffer) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) \
     X(vkCmdCopyImage) X(vkCmdBlitImage) X(vkCmdResolveImage) X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) X(vkCmdClearAttachments) \
     X(vkCmdBeginRendering) X(vkCmdEndRendering) X(vkCmdBeginRenderPass) X(vkCmdEndRenderPass) X(vkCreateRenderPass) X(vkCreateFramebuffer) \
-    X(vkCreateDescriptorSetLayout) X(vkCreateDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
+    X(vkCreateDescriptorSetLayout) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool) X(vkAllocateDescriptorSets) X(vkUpdateDescriptorSets) \
     X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR) \
     X(vkGetRefreshCycleDurationGOOGLE) X(vkGetPastPresentationTimingGOOGLE) \
     X(vkCreateShaderModule) X(vkDestroyShaderModule) X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout) X(vkDestroyDescriptorSetLayout) X(vkDestroyPipeline) X(vkCreatePipelineCache) X(vkGetPipelineCacheData) X(vkMergePipelineCaches) X(vkDestroyPipelineCache) /* PEANUTS: the in-game parts cache (vka_pso.c pcl_open) */ \
@@ -202,6 +202,11 @@ void vka_rp_queue_forget(uint64_t serial);
 void vka_rp_prog_forget(const prog_t *p, uint64_t serial);   // a finalized program leaves every queue's bindings (replay thread)
 void vka_rp_set_queue_origin(int on);
 int vka_worker_on(void);                              // DM_VK_WORKER (default 1): submissions are replayed on the replay worker thread
+int vka_worker_defer_tex(int id, const tex_t *t, const view_t *v, int img, uint64_t pgen);   // PEANUTS: order pool registrations with replay worker
+int vka_worker_defer_samp(int id, const samp_par *p);
+void vka_tex_reg_apply(int id, const tex_t *t, const view_t *v, int img, uint64_t pgen);
+void vka_samp_reg_apply(int id, const samp_par *p);
+void vka_tex_ring_stats(uint64_t *rotations, uint64_t *waits, int *nsets);
 uint64_t vka_present_reserve(void);
 struct vka_img;   // PEANUTS(upstream-candidate): for vka_present_fill's pin (defined below)
 void vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const int crop[4], struct vka_img *pin);   // PEANUTS(upstream-candidate): the window texture held from the game's present to its copy (a game that finalizes it right after presenting: AO Tennis 2)

@@ -189,6 +189,14 @@ int main(void) {
     assert(!fpw_apply_bytes(&r,base,0,60,read_guest,NULL));
     assert(fpw_parse("9fe60a212cff9b9a3656ab63d4f882e5,zero_u8,@0xa17,1,1:1",bid,&r)==-1);   // no factors
     assert(fpw_parse("9fe60a212cff9b9a3656ab63d4f882e5,zero_i32,@0xa17,1,0",bid,&r)==-1);   // the word kinds keep their alignment
+    // PEANUTS: constant_f32 writes exact a / b independent of target FPS (and accepts 0:1).
+    assert(fpw_parse("9fe60a212cff9b9a3656ab63d4f882e5,constant_f32,@0xa20,1,36:100;9fe60a212cff9b9a3656ab63d4f882e5,constant_f32,@0xa24,1,0:1",bid,&r)==2 && r.row[0].kind==23);
+    memset(mem+0xa20,0x7f,8);
+    assert(fpw_apply(&r,base,30,read_guest,write_guest)==2);
+    assert(fabsf(val(0xa20)-0.36f)<1e-6f && val(0xa24)==0.0f);
+    assert(fpw_apply(&r,base,60,read_guest,write_guest)==0);
+    assert(fabsf(val(0xa20)-0.36f)<1e-6f && val(0xa24)==0.0f);
+    assert(fpw_parse("9fe60a212cff9b9a3656ab63d4f882e5,constant_f32,@0xa20,1,1:0",bid,&r)==-1);
     // One atomic pair publishes coherent ratio/seconds without touching its
     // neighbors. A fast elapsed sample must not be floored to the chosen cap.
     const char *pair = "9fe60a212cff9b9a3656ab63d4f882e5,time_step_pair_f32,%0x0,1,60:0.066666667";

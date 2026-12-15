@@ -201,6 +201,7 @@ final class Profile {
         public final String needs;   // fixup marker required by this option (e.g. "TEST_MARKER"), or ""
         public final String patches; // exact-build literal code words, '~' between rows
         public final String group;   // PEANUTS: the option_group it belongs to (one radio choice, at most one member on), or ""
+        public final String fpsLocker;   // PEANUTS: reviewed exact-build memory rows (option_fpslocker), '~' between rows
 
         public Option(String env, String label, String description, boolean live, String implies, String needs) {
             this(env, label, description, live, implies, needs, "");
@@ -211,7 +212,12 @@ final class Profile {
         }
 
         public Option(String env, String label, String description, boolean live, String implies, String needs, String patches, String group) {   // PEANUTS: group
+            this(env, label, description, live, implies, needs, patches, group, "");
+        }
+
+        public Option(String env, String label, String description, boolean live, String implies, String needs, String patches, String group, String fpsLocker) {   // PEANUTS: group, fpsLocker
             this.group = group != null ? group : "";
+            this.fpsLocker = fpsLocker != null ? fpsLocker : "";
             this.env = env != null ? env : "";
             this.label = label != null ? label : "";
             this.description = description != null ? description : "";
@@ -241,17 +247,19 @@ final class Profile {
             Option that = (Option) o;
             return live == that.live && env.equals(that.env) && label.equals(that.label)
                     && description.equals(that.description) && implies.equals(that.implies)
-                    && needs.equals(that.needs) && patches.equals(that.patches) && group.equals(that.group);   // PEANUTS: group
+                    && needs.equals(that.needs) && patches.equals(that.patches) && group.equals(that.group)
+                    && fpsLocker.equals(that.fpsLocker);   // PEANUTS: group, fpsLocker
         }
 
         @Override public int hashCode() {
-            return java.util.Objects.hash(env, label, description, live, implies, needs, patches, group);   // PEANUTS: group
+            return java.util.Objects.hash(env, label, description, live, implies, needs, patches, group, fpsLocker);   // PEANUTS: group, fpsLocker
         }
 
         @Override public String toString() {
             return env + "|" + label + "|" + description + "|" + (live ? "live" : "restart")
                     + (hasImplies() ? "|implies=" + implies : "") + (hasNeeds() ? "|needs=" + needs : "")
-                    + (patches.isEmpty() ? "" : "|patches=" + patches) + (group.isEmpty() ? "" : "|group=" + group);   // PEANUTS: group
+                    + (patches.isEmpty() ? "" : "|patches=" + patches) + (group.isEmpty() ? "" : "|group=" + group)
+                    + (fpsLocker.isEmpty() ? "" : "|fpslocker=" + fpsLocker);   // PEANUTS: group, fpsLocker
         }
     }
 
@@ -311,12 +319,14 @@ final class Profile {
                 String needs = f.length > 5 ? f[5].trim() : "";
                 String patches = f.length > 6 ? f[6].trim() : "";
                 String group = "";   // PEANUTS begin: fields from the 8th on are <key>=<value> tokens in any order (build.gradle optionsOf); a key this build does not know is ignored
+                String fpsLocker = "";
                 for (int k = 7; k < f.length; k++) {
                     String tok = f[k].trim();
                     if (tok.startsWith("group=")) group = tok.substring("group=".length()).trim();
+                    else if (tok.startsWith("fpslocker=")) fpsLocker = tok.substring("fpslocker=".length()).trim();
                 }
                 // PEANUTS end
-                out.add(new Option(f[0].trim(), f[1].trim(), f[2].trim(), live, implies, needs, patches, group));
+                out.add(new Option(f[0].trim(), f[1].trim(), f[2].trim(), live, implies, needs, patches, group, fpsLocker));
             }
         }
         return Collections.unmodifiableList(out);
@@ -338,15 +348,18 @@ final class Profile {
         List<String> env = new ArrayList<>();
         if (options == null || options.isEmpty()) return env;
         List<String> patches = new ArrayList<>();
+        List<String> optFps = new ArrayList<>();
         for (Option opt : options) {
             boolean on = isOptionOn.test(opt.env) || findImpliedBy(options, opt, isOptionOn) != null;
             if (!opt.group.isEmpty()) on = groupChoice(options, opt.group, isOptionOn) == opt;   // PEANUTS: one member of a group at most
             if (on) {
                 env.add(opt.envLine());
                 if (!opt.patches.isEmpty()) patches.add(opt.patches.replace('~', ';'));
+                if (!opt.fpsLocker.isEmpty()) optFps.add(opt.fpsLocker.replace('~', ';'));
             }
         }
         if (!patches.isEmpty()) env.add("DM_OPTION_PATCHES=" + String.join(";", patches));
+        if (!optFps.isEmpty()) env.add("DM_OPTION_FPSLOCKER=" + String.join(";", optFps));
         return env;
     }
 

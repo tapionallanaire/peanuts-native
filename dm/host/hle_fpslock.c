@@ -113,10 +113,18 @@ static int fpslocker_effective(int fps) { return g_fpw_main ? fpw_effective_cap(
 static int fpslocker_tick(void) {
     static int state,logged;
     if (!state) {
-        state=-1;const char *e=getenv("DM_FPSLOCKER");
-        if (!e || !*e) return dm_fpslocker_plan_active();
+        state=-1;const char *e=getenv("DM_FPSLOCKER"), *eo=getenv("DM_OPTION_FPSLOCKER");
+        char combined[FPW_SPEC_SIZE];
+        const char *spec=NULL;
+        if (e && *e && eo && *eo) {
+            int nw=snprintf(combined,sizeof combined,"%s;%s",e,eo);
+            if (nw>0 && (size_t)nw<sizeof combined) spec=combined;
+            else { LOG("[RED] reviewed FPS memory rows: combined spec exceeds %u bytes; using DM_FPSLOCKER only",(unsigned)sizeof combined); spec=e; }
+        } else if (e && *e) spec=e;
+        else if (eo && *eo) spec=eo;
+        if (!spec) return dm_fpslocker_plan_active();
         for (int i=0;i<g_nmod;i++) if (!strcmp(g_mod[i].name,"main")) {
-            int n=fpw_parse(e,g_mod[i].build_id,&g_fpw);
+            int n=fpw_parse(spec,g_mod[i].build_id,&g_fpw);
             if (n>0) {
                 for (unsigned r=0;r<g_fpw.n;r++) if (g_fpw.row[r].kind==13) g_fpw_pair=1;
                 g_fpw_main=g_mod[i].base;
