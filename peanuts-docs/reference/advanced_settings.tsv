@@ -183,6 +183,7 @@ DM_NVN_LOG	developer	Diagnostics			text			both
 DM_NVN_POOLS	developer	Diagnostics			text			both						
 DM_NVN_PROF	developer	Diagnostics			text			both						
 DM_NVN_PROGTRACE	developer	Diagnostics			text			both						
+DM_NVN_REPORT_VALUE_TS	developer	Graphics			text			both						
 DM_NVN_SHDUMP	developer	Diagnostics			text			both						
 DM_NVN_SHDUMP_DIR	developer	Diagnostics			text			both						
 DM_NVN_SHMAP	internal	Diagnostics			text			both						Mac or iOS only
@@ -405,7 +406,7 @@ DM_VK_FSR3_WAVE	developer	Diagnostics			text		1 (quad shuffles) with Turnip and 
 DM_VK_FSR_SHARP	developer	Graphics			text			both						
 DM_VK_GATE_EVENT	developer	Graphics			text			both						
 DM_VK_GIVEBACK_ASYNC	developer	Graphics			text			both						
-DM_VK_GMEM_BYPASS	developer	Memory			text			both						
+DM_VK_GMEM_BYPASS	developer	Memory			text		On	both						
 DM_VK_GMEM_REACH	developer	Diagnostics			text			both						
 DM_VK_GPL	developer	Graphics			text			both						
 DM_VK_GPL_GIVEUP	developer	Graphics			text			both						
@@ -452,6 +453,7 @@ DM_VK_IMG_RETYPE	developer	Memory			text			both
 DM_VK_IMG_SPV	internal	Diagnostics			text			both						test harness
 DM_VK_IMG_UPGRADE	developer	Memory			text			both						
 DM_VK_INSTANCE	advanced	Performance	Instanced draws		toggle			game		Game settings > Instanced draws				
+DM_VK_IR3_NOPREAMBLE	developer	Graphics			text			both						
 DM_VK_LC_GLOBAL	developer	Graphics			text			both						
 DM_VK_LOG_FROM	developer	Diagnostics			text			both						
 DM_VK_LOG_LINES	developer	Diagnostics			text			both						

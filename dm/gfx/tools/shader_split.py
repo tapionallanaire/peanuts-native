@@ -1385,87 +1385,6 @@ def ttdat_shaders(path, rel, ents, out):
             except ValueError as x: print(f'[RED] /{rel}/{e[0]}: {x}; not scanned', flush=True); continue
             scan_blob(d, f'/{rel}/{e[0]}', out)
 
-# id Tech 7 IDCL v12 .resources archives (DOOM Eternal: base/gameresources*.resources and level .resources).
-# Header (0x7c bytes, LE): 'IDCL', u32 version (12), ..., +0x20 {u32 nfiles, u32 ndep, u32 ndepidx, u32 nstridx},
-# +0x40 a_str, +0x50 a_files (0x7c), +0x58 a_deps, +0x60 a_depidx, +0x68 a_data.
-# File table: nfiles x 0x90 bytes; +0x20 u64 si -> type = strs[idx[si]], name = strs[idx[si + 1]]; +0x38 {u64 doff, u64 csz, u64 usz}.
-# When csz != usz, the entry is Oodle Kraken compressed. Only 'renderProgResource' entries hold NVN GLSLC outputs.
-IDCL = b'IDCL'   # job tag of a range of an IDCL archive's renderProgResource entries (idcl_jobs)
-IDCL_HDR_LEN = 0x7c
-IDCL_ENT_LEN = 0x90
-def _idcl_is(path):
-    """The file begins with an IDCL v12 archive header"""
-    try:
-        with open(path, 'rb') as f: h = f.read(8)
-        return len(h) == 8 and h[:4] == IDCL and struct.unpack_from('<I', h, 4)[0] == 12
-    except (OSError, ValueError): return False
-
-def _idcl_render_progs(path):
-    """The archive's renderProgResource entries -> [(name, data_offset, comp_size, uncomp_size)], in index order; None when path is not IDCL v12"""
-    with open(path, 'rb') as f:
-        hdr = f.read(IDCL_HDR_LEN)
-        if len(hdr) < IDCL_HDR_LEN or hdr[:4] != IDCL or struct.unpack_from('<I', hdr, 4)[0] != 12: return None
-        nfiles, _, ndepidx, nstridx = struct.unpack_from('<4I', hdr, 0x20)
-        a_str = struct.unpack_from('<Q', hdr, 0x40)[0]
-        a_files = struct.unpack_from('<Q', hdr, 0x50)[0]
-        a_deps = struct.unpack_from('<Q', hdr, 0x58)[0]
-        a_depidx = struct.unpack_from('<Q', hdr, 0x60)[0]
-        f.seek(0, 2); fsize = f.tell()
-        if a_str >= fsize or a_deps > fsize or a_files + nfiles * IDCL_ENT_LEN > fsize:
-            raise ValueError('IDCL header table extends past end of archive')
-        f.seek(a_str); ns = struct.unpack('<Q', f.read(8))[0]
-        offs = struct.unpack(f'<{ns}Q', f.read(8 * ns))
-        blob = f.read(a_deps - f.tell())
-        strs = [blob[o:blob.index(0, o)].decode('utf-8', 'replace') for o in offs]
-        a_sidx = a_depidx + ndepidx * 4
-        if a_sidx + nstridx * 8 > fsize: raise ValueError('IDCL string index table extends past end of archive')
-        f.seek(a_sidx); idx_arr = struct.unpack(f'<{nstridx}Q', f.read(8 * nstridx))
-        f.seek(a_files); ftbl = f.read(nfiles * IDCL_ENT_LEN)
-    out = []
-    for i in range(nfiles):
-        base = i * IDCL_ENT_LEN
-        si = struct.unpack_from('<Q', ftbl, base + 0x20)[0]
-        if si + 1 >= nstridx: continue
-        t_idx, n_idx = idx_arr[si], idx_arr[si + 1]
-        if t_idx >= ns or n_idx >= ns or strs[t_idx] != 'renderProgResource': continue
-        doff, csz, usz = struct.unpack_from('<3Q', ftbl, base + 0x38)
-        if doff + csz > fsize: raise ValueError(f'IDCL entry {strs[n_idx]} extends past end of archive')
-        out.append((strs[n_idx], doff, csz, usz))
-    return out
-
-def _idcl_read(f, doff, csz, usz, decode):
-    """Read and, when stored compressed, Oodle-decode one IDCL entry"""
-    f.seek(doff); raw = f.read(csz)
-    if len(raw) != csz: raise ValueError(f'short IDCL read ({len(raw)} of {csz} bytes)')
-    return raw if csz == usz else decode(raw, usz)
-
-def idcl_jobs(files, parts=64):
-    """Every renderProgResource entry of every IDCL v12 .resources archive in ranges of about equal stored length. All IDCL archives (including level archives with no
-    renderProgResource entries) are returned in the claimed set so the fallback blob scanner does not read gigabytes of non-shader resources."""
-    arcs, claimed = [], set()
-    for p, r in files:
-        if not _idcl_is(p): continue
-        claimed.add(p)
-        try: es = _idcl_render_progs(p)
-        except (ValueError, struct.error) as e: print(f'[RED] /{r}: the IDCL index cannot be read ({e}); skipped', flush=True); continue
-        if es: arcs.append((p, r, es))
-    jobs, step = [], max(sum(e[2] for _, _, es in arcs for e in es) / parts, 1)
-    for p, r, es in arcs:
-        cur, size = [], 0
-        for e in es:
-            cur.append(e); size += e[2]
-            if size >= step: jobs.append((p, r, (IDCL, tuple(cur)))); cur, size = [], 0
-        if cur: jobs.append((p, r, (IDCL, tuple(cur))))
-    return jobs, claimed
-
-def idcl_shaders(path, rel, ents, out):
-    """A range of an IDCL archive's renderProgResource entries (idcl_jobs), each Oodle-decoded when compressed and scanned for NVN GLSLC outputs"""
-    with open(path, 'rb') as f:
-        for name, doff, csz, usz in ents:
-            d = _idcl_read(f, doff, csz, usz, oodle)
-            if len(d) != usz: red(f'/{rel}/{name}: {len(d)} bytes decoded, the entry says {usz}')
-            glslc_shaders(d, f'/{rel}/{name}', need=False, sink=out, wide=True)
-
 # PEANUTS: Split Diablo III packages by byte range.
 D3CPK = b'D3CPK'   # job tag of a Diablo III package's byte range (d3cpk_jobs)
 def d3cpk_jobs(files, parts=64):
@@ -4730,9 +4649,6 @@ def scan_file_in(args):
     if ext in ('.data', '.patch', '.debug', '.nxpc') and os.path.exists(stem + '.dict'): return rel, {}, set(), {}   # read through its Next Level Games index (nlg_shaders)
     with open(path, 'rb') as f: head = f.read(16)
     found = Shaders(); trees = {}
-    if len(args) > 2 and args[2][0] == IDCL:   # renderProgResource entries of an id Tech 7 IDCL archive (idcl_jobs)
-        idcl_shaders(path, rel, args[2][1], found)
-        return rel, uniq_keys(found), var_pairs(found), trees
     # the archive and container readers, by their magics: shader_readers.py (one ssr_<name>.py each), in the order they had here
     if len(args) > 2 and args[2][0] == TTARCH2:   # chunks of a Telltale .ttarch2 (ttarch2_jobs)
         ttarch2_shaders(path, rel, args[2][1], args[2][2], args[2][3], found)
@@ -5813,14 +5729,14 @@ def scan_jobs(files, want=None, mains=(), nros=(), ue_archived=False):   # PEANU
     tt_jobs, tts = ttdat_jobs(by_head)   # PEANUTS: LEGO CITY UNDERCOVER's TT Games DAT archives
     t2_jobs, t2s = ttarch2_jobs(by_head)
     bl_jobs, bls = shader_readers.ssr_bl.jobs(files, mains)   # PEANUTS: Tactics Ogre: Reborn's scrambled BL Shader.dat archive
-    id_jobs, idcls = idcl_jobs(by_head)   # DOOM Eternal's id Tech 7 IDCL v12 .resources archives
     tg_jobs, tgs = shader_readers.ssr_tiger.jobs(_SS, by_head)   # Tomb Raider: Definitive Edition's TAFS .tiger sets
+    id_jobs, idcls = shader_readers.ssr_idcl.jobs(_SS, by_head)   # PEANUTS: DOOM Eternal's id Tech 7 IDCL v12 .resources archives
     # PEANUTS: Schedule package ranges alongside other split jobs.
-    big += pak_jobs + tr_jobs + ue_jobs + bd_jobs + arc_jobs + pz_jobs + ck_jobs + d3_jobs + cr_jobs + zp_jobs + ah_jobs + fb_jobs + pd_jobs + mv_jobs + tt_jobs + t2_jobs + bl_jobs + vc_jobs + tg_jobs + id_jobs   # PEANUTS: + mv_jobs, + tt_jobs
+    big += pak_jobs + tr_jobs + ue_jobs + bd_jobs + arc_jobs + pz_jobs + ck_jobs + d3_jobs + cr_jobs + zp_jobs + ah_jobs + fb_jobs + pd_jobs + mv_jobs + tt_jobs + t2_jobs + bl_jobs + vc_jobs + tg_jobs + id_jobs   # PEANUTS: + mv_jobs, + tt_jobs, + id_jobs
     ue_skip = ue_archived_files(files, uep) if ue_archived else set()   # PEANUTS
     if ue_skip and want is None:
         print(f'split: {len(ue_skip):,} Unreal paks and containers ({sum(os.path.getsize(p) for p in ue_skip) / 2**30:.1f} GB) are not read: their shaders are in the decoded shader code archives', flush=True)
-    files = [(p, r) for p, r in files if p not in ue_skip and not linkdata_jobs(p, r) and p not in vc2ks and p not in paks and p not in trp and p not in uep and p not in bdts and p not in arcs and p not in pkzs and p not in cpks and p not in d3s and p not in cras and p not in zips and p not in arhs and p not in fbs and p not in pdats and p not in mvgls and p not in tts and p not in t2s and p not in bls and p not in tgs and p not in idcls]   # PEANUTS: and mvgls, and tts
+    files = [(p, r) for p, r in files if p not in ue_skip and not linkdata_jobs(p, r) and p not in vc2ks and p not in paks and p not in trp and p not in uep and p not in bdts and p not in arcs and p not in pkzs and p not in cpks and p not in d3s and p not in cras and p not in zips and p not in arhs and p not in fbs and p not in pdats and p not in mvgls and p not in tts and p not in t2s and p not in bls and p not in tgs and p not in idcls]   # PEANUTS: and mvgls, and tts, and idcls
     if want is not None: big, files = [j for j in big if j[1] in want], [f for f in files if f[1] in want]
     return big, files
 

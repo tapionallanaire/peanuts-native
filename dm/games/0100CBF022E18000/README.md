@@ -1,10 +1,12 @@
 # NBA 2K26 (`0100CBF022E18000`)
 
-Update 1.03 (`v196608`) over the base game card (`v0`). Nintendo SDK 19.3.11, Visual Concepts engine on NVN with FMOD / `nn::audio` (`audren`). Modules `main`, `subsdk1` (`glslc.nss`, allocator hook only; no runtime `glslcCompile`), and `sdk` (`nnSdk`; `subsdk0` is `nnSdkEn`, identical `.text` and `.data` to `sdk`, left unloaded).
+Updates 1.03 (`v196608`) and 1.10 (`v655360`) over the base game card (`v0`). Nintendo SDK 19.3.11, Visual Concepts engine on NVN with FMOD / `nn::audio` (`audren`). Modules `main`, `subsdk1` (`glslc.nss`, allocator hook only; no runtime `glslcCompile`), and `sdk` (`nnSdk`; `subsdk0` is `nnSdkEn`, identical `.text` and `.data` to `sdk`, left unloaded).
 
 ## Status
 
 Playable on Android (Turnip 27.0.0-R2) at locked 30.0 fps (game-owned default) in both Docked and Handheld modes, and up to 60 fps (`DM_FPS_TARGET=60` / Frame rate cap 60) at 1.00x real-time game clock speed in both modes with synchronized audio and clean visuals.
+
+Update 1.10 (`v655360`) is registered from a comparison of its `main` with 1.03's on a computer (its `subsdk1` and `sdk` are 1.03's): the frame-limit rows and the Offline MyCAREER words are ported to 1.10's addresses. It has not been run on a device yet.
 
 ## Tested on
 
@@ -18,6 +20,7 @@ AYN Odin 2 (Snapdragon 8 Gen 2, Adreno 740, 14.9 GiB RAM, Android 13 / SDK 33):
 
 ## Builds
 
+- `v655360` (`1.10`): `main=bfcffdc00177da09e0170798facab8f9`, `subsdk1=754d6d2a8e06f3244984af42e1cca6c9`, `sdk=df7a3960c74c3a4803f826c587153252` (only `main` differs from 1.03). Its shaders are not the tables' (`shader_versions` stays `v196608`): read from the `.iff` ZIP directories on a computer, 1.10's `0A` index reaches 60,424 `.shader` members, 3,705 of them (most in the archives `0H` and `0D`) not in 1.03 and 2,637 of 1.03's no longer reached; the 488 members in `main` are the same. The members are Oodle LZNA, which only the game's own decoder reads, so the union tables need a split with that decoder (a phone or a Mac).
 - `v196608` (`1.03`): `main=e7d2cd194bd65809aeca4fa9cef26fed`, `subsdk1=754d6d2a8e06f3244984af42e1cca6c9`, `sdk=df7a3960c74c3a4803f826c587153252`.
 - Base XCI (`v0`) + Update NSP (`v196608`) loaded directly via NSP Direct (`0A`..`3P`, 55.46 GiB RomFS).
 - Offline shader pack (`shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`): 59,662 of 59,667 unique NVN shader blobs extracted from Visual Concepts `.iff` ZIP archives indexed by `0A` (Oodle LZNA-compressed `.shader` blobs), and from the ZIP archives in `main`; the split needs #2094 (LZNA streams to the game's own decoder, and the `main` reader).
@@ -26,8 +29,8 @@ AYN Odin 2 (Snapdragon 8 Gen 2, Adreno 740, 14.9 GiB RAM, Android 13 / SDK 33):
 
 - **Arena lighting**: the one-time arena light-probe bake samples bindless texture pool slots on their first frame; without `DM_VK_EAGER_TEX` they read empty black and players and crowd stay unlit. The profile offers it as an option and recommends it on every driver.
 - The host and Vulkan changes the runs used are #1872, #1873 and #1874. The game owns its 30 fps (`fps_target 30`, `present_interval display`) while the Frame rate cap is unset.
-- **Engine frame-limit rows** (`fps_lock`, 1.03 only): Visual Concepts' `g_FrameLockStruct` holds nine per-channel vsync locks (`main+0xbc9c5ac`, one `vsyncs_i32` row each) and the resolved lock (`main+0xbc9c5d4`), mirrored to `VCScreen`'s present interval at `[[main+0x9c745d8]+0]+0x8d1c`; all found by disassembly of `VCScreen_SetFrameLock`. Without them a cap above 30 leaves the game at present interval 2 (30 fps); with them a cap of 60 runs at 1.00x game speed, and the game's own 30 comes back at the game-owned cap.
-- **Offline MyCAREER** (option `DM_NBA_MYCAREER_OFFLINE`, off by default, 1.03 only): without a network the game stops MyCAREER at five places, and a loaded career goes to the City (`TK_WORLD`), whose gateway waits for the world server for good. The option's 23 code words (the comment above the rows in `game.tsv` names each place) keep the career on the game's own offline code: the main menu tile, the offline career save type, the build editor and the save load go through, and the chapter that would enter the City plays the career's next scheduled game instead (`MyCareer_PlayNextGame`, what Play Next Game calls). Found by disassembly and `DM_PROBE` runs; `TK_WORLD::Information()` is null offline, so one word adds the null check the draft screen's leaderboard read lacks.
+- **Engine frame-limit rows** (`fps_lock`, 1.03 and 1.10): Visual Concepts' `g_FrameLockStruct` holds nine per-channel vsync locks (`main+0xbc9c5ac`, one `vsyncs_i32` row each) and the resolved lock (`main+0xbc9c5d4`), mirrored to `VCScreen`'s present interval at `[[main+0x9c745d8]+0]+0x8d1c`; all found by disassembly of `VCScreen_SetFrameLock`. On 1.10 the structure is at `main+0xbca47e8` (channels `main+0xbca480c`, lock `main+0xbca4834`) and the pointer at `main+0x9c7ca58`, with the same field offsets: `FrameLock_Request`, `FrameLock_GetFrameLock` and `VCScreen_SetFrameLock` are 1.03's code with other addresses. Without them a cap above 30 leaves the game at present interval 2 (30 fps); with them a cap of 60 runs at 1.00x game speed, and the game's own 30 comes back at the game-owned cap.
+- **Offline MyCAREER** (option `DM_NBA_MYCAREER_OFFLINE`, off by default, 1.03 and 1.10): without a network the game stops MyCAREER at five places, and a loaded career goes to the City (`TK_WORLD`), whose gateway waits for the world server for good. The option's 23 code words (the comment above the rows in `game.tsv` names each place) keep the career on the game's own offline code: the main menu tile, the offline career save type, the build editor and the save load go through, and the chapter that would enter the City plays the career's next scheduled game instead (`MyCareer_PlayNextGame`, what Play Next Game calls). Found by disassembly and `DM_PROBE` runs; `TK_WORLD::Information()` is null offline, so one word adds the null check the draft screen's leaderboard read lacks. On 1.10 each of the eight patched functions is 1.03's code with other addresses (the same instructions once branch targets and global addresses are left aside), so the rows are the same words at the moved places; three words are encoded again for 1.10's addresses (the build editor's request global and the tail call to `MyCareer_PlayNextGame`).
 
 ## Open
 
@@ -35,7 +38,8 @@ AYN Odin 2 (Snapdragon 8 Gen 2, Adreno 740, 14.9 GiB RAM, Android 13 / SDK 33):
 - **Qualcomm 676.0 system Vulkan driver**: Renders a blocky corrupted strip on the bottom-right broadcast scoreboard bar and runs ~7-10 ms heavier on GPU (~24-27 ms vs ~17 ms on Turnip). Turnip is recommended automatically via `recommend driver.id=8 driver=18`.
 - **Docked 60 fps GPU headroom**: Mildly GPU-bound on Adreno 740 at 1080p Docked (~54.6 fps median); Handheld 60 fps holds ~58.5-60 fps.
 - **Online modes**: Require Nintendo / 2K servers; offline Play Now / Quick Play modes were validated. With Offline MyCAREER on, the City, MyCAREER's story scenes in it, VC purchases and online rewards stay unavailable; MyTEAM stays refused.
-- **Other updates**: Only update 1.03 (`v196608`) is registered.
+- **Update 1.10 shader tables**: the profile's tables are 1.03's, so Prepare of a 1.10 dump finds shaders the tables lack and stops at the shader comparison. The union tables (`shader_versions v196608 v655360`) are to be written by `shader_split.py` with the game's decoder from both versions.
+- **Update 1.10 not run yet**: import and Prepare of the base card with 1.10, play at 30 and 60 fps (the frame-limit rows) and Offline MyCAREER on and off are unchecked on a device. Other updates than 1.03 and 1.10 are not registered.
 - **Untranslated shaders**: 5 of 59,667 shaders did not translate offline (none hit during Quick Play gameplay).
 
 On the release list from 0.2.0 (`peanuts/release-titles.txt`, so in the default APK); device runs by the author, owner decision 2026-12-10. <!-- PEANUTS: on the 0.2.0 release list -->
