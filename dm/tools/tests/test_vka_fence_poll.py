@@ -18,6 +18,7 @@ class FencePoll(unittest.TestCase):
         source = (ROOT / 'dm/gfx/vk_android/vka_dev.c').read_text()
         records = source[source.index('enum { POST_RING ='):source.index('// ---------- Gates ----------')]
         completion = source[source.index('static void *completion_main(void *arg) {'):source.index('// ---------- Scratch memory ----------')]
+        compwake = (ROOT / 'dm/gfx/vk_android/vka_compwake.h').read_text().replace('#pragma once', '')   # vka_dev.c's #include of it
         pre = r'''
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
@@ -160,7 +161,7 @@ int main(int argc, char **argv) {
 '''
         with tempfile.TemporaryDirectory() as td:
             src, exe = Path(td) / 'fences.c', Path(td) / 'fences'
-            src.write_text(pre + records + completion + cases)
+            src.write_text(pre + compwake + records + completion + cases)
             subprocess.run(['cc', '-std=gnu11', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
                             '-Wno-unused-function', '-Wno-unused-variable', '-pthread',
                             '-fsanitize=address,undefined', str(src), '-o', str(exe)], check=True)
