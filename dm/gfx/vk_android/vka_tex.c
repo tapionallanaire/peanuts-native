@@ -288,13 +288,13 @@ static void img_destroy(void *arg) {
     vka_img *im = arg;
     if (im->par) {   // a level child: its views only (the image and its memory are its parent's)
         for (view_ent *v = im->views, *n; v; v = n) { n = v->next; vk.vkDestroyImageView(V.dev, v->v, NULL); free(v); }
-        free(im->snap); free(im); return; }
+        free(im->snap); free(im->sb_ph); free(im); return; }
     if (im->zold) { img_destroy(im->zold); im->zold = NULL; }   // (the zero-shared image it left: no holder is left either)
     for (view_ent *v = im->views, *n; v; v = n) { n = v->next; vk.vkDestroyImageView(V.dev, v->v, NULL); free(v); }
     if (im->rs) { vks_free(im->rs); vks_va_give(im->va); }   // (its binds dropped or run first)
     if (im->img) vk.vkDestroyImage(V.dev, im->img, NULL);
     vka_imem_free(&im->m);   // after the image: its run or allocation (vka_after: the GPU is done with it)
-    free(im->snap); free(im);
+    free(im->snap); free(im->sb_ph); free(im);
 }
 static inline void im_unhold_locked(vka_img *im) {
     if (!im) return;
@@ -1339,6 +1339,7 @@ static uint8_t *gw_content(const uint8_t *mem, uint64_t n, uint64_t *seen) {
 int vka_tex_gw_overlay(uint64_t addr, uint64_t n, void *out) {
     if (!n || !atomic_load_explicit(&g_ngw_atom, memory_order_acquire) || !gwf_may_hit(out ? &g_gwf : &g_gwof, addr, n)) return 1;
     pthread_mutex_lock(&g_tmu);
+    { extern uint64_t g_ubs_ov_calls, g_ubs_ov_scan; g_ubs_ov_calls++; g_ubs_ov_scan += (uint64_t)g_ngw; }   // PEANUTS: DM_VK_UB_STATS (vka_draw.c)
     uint64_t a = addr, b = a + n, done = vka_done(); uint8_t *c = out; int ok = 1;
     for (int i = 0; i < g_ngw; i++) {
         const gw_t *w = &g_gw[i];
@@ -2993,6 +2994,7 @@ cut:;
 }
 static int img_own(vka_img *im, VkCommandBuffer cb);
 static void upload(vka_img *im, const tex_t *t, VkCommandBuffer cb) {   // (callers hold g_tmu)
+    im->sb_ok = 0;   // PEANUTS: DM_VK_REUP_SAME: the image's content is this upload's now (same_note sets the hashes again after a tracked one)
     // PEANUTS: the storage's texels are the texture's size: a scaled image is made 1x first (vka_resscale.inc); when that cannot be done now, the upload is left out
     if (im->rsc && rs_set_locked(im, cb, 0, RS_WHY_UPLOAD, 0) <= 0) { vka_rs_st.skip++; VRED_ONCE("res scale: an upload into scaled texture serial %llu was left out (it could not be made 1x then)", (unsigned long long)im->serial); return; }
     if (im->m.z) img_own(im, cb);   // a CPU write into a zero-shared image's storage (vka_tex_prepare): memory of its own before the upload
@@ -3787,6 +3789,7 @@ void mtl_tex_write_region(const tex_t *t, unsigned level, unsigned layer0, const
         };
         im->refs++;
         im->rw_pend++;   // PEANUTS: (not evicted while it waits: vka_tex_prune_locked)
+        im->sb_ok = 0;   // PEANUTS: DM_VK_REUP_SAME: a region write changes the image
     }
     pthread_mutex_unlock(&g_tmu);
 }
@@ -5233,6 +5236,126 @@ VkSampler vka_samp_default(void) {
     return s;
 }
 
+// PEANUTS: DM_VK_REUP_SAME (live, default 1; 0 = off): the written pages of a tracked texture that hold the same bytes as the image are not uploaded again. A game
+// can rewrite unchanged data into a texture's pages every frame: Batman: Arkham Asylum stores the same bytes into about 1 MB of two 2048x2048 BC textures' storage at
+// every frame (serials 3753 and 3756, 2.7 MB each with their levels; DM_VK_REUP_LOG: 100 % the same bytes), and in Killer Croc's lair into 1024x1024 textures whose storage
+// other texture objects of other formats overlap (the written range moves from frame to frame), so their bands were deswizzled and copied 40-50 times a second, 60-500 MB/s
+// and 2-6 ms of the replay's frame on the Retroid (2026-12-03). The image keeps a hash per 4 KiB page of its storage (sb_ph, 0 = not known): same_note sets those of the
+// pages a tracked re-upload read (the image then equals them), unless a write landed meanwhile. At the next re-upload the pages are protected again and the written ones
+// hashed: none changed (and no write meanwhile) and the texture is only re-stamped; some changed and only the range from the first to the last changed page is uploaded,
+// with the stamp taken before the hashes (a write to a page outside it after the check is seen at the next one). Any other upload of the image (upload, a region write)
+// drops the hashes. Not for GPU-written, video, sparse or unmapped storage, nor with GPU writes pending over it (gw_content), nor under DM_VK_NANSCAN, nor past 64 MiB of
+// storage. The hash is mem_hash (64-bit FNV-1a over 8-byte words); a changed page that hashes the same would keep the older content until its next write
+enum { SB_PG = 4096, SB_MAXPG = 16384 };
+static uint64_t g_same_skips, g_same_parts, g_same_bytes;
+static int same_ok(vka_img *im) {
+    if (!VKA_ENV("DM_VK_REUP_SAME", 1) || im->vpool || im->vbind || im->vtrack || im->is_video || im->gpu_owned || !im->mem || vka_nan_on()) return 0;
+    if (dm_guest_unmapped((uintptr_t)im->mem, im->L.size)) return 0;
+    uint64_t seen; uint8_t *gc = gw_content(im->mem, im->L.size, &seen); if (gc) { free(gc); return 0; }
+    return 1;
+}
+static uint32_t sb_pages(const vka_img *im, uintptr_t *pa0) { uintptr_t a = (uintptr_t)im->mem, e = a + im->L.size; *pa0 = a & ~(uintptr_t)(SB_PG - 1); return (uint32_t)((e - *pa0 + SB_PG - 1) / SB_PG); }
+// FNV-1a in four independent lanes of 8-byte words (a multiply chain each, so the core overlaps them: about four times mem_hash's speed), mixed at the end (murmur3's fmix64)
+static uint64_t sb_hash(const uint8_t *p, size_t n) {
+    const uint64_t P = 1099511628211ull; uint64_t h0 = 1469598103934665603ull, h1 = h0 ^ 0x9e3779b97f4a7c15ull, h2 = h0 ^ 0xc2b2ae3d27d4eb4full, h3 = h0 ^ 0x165667b19e3779f9ull, a, b, cc, d; size_t i = 0;
+    for (; i + 32 <= n; i += 32) { memcpy(&a, p + i, 8); memcpy(&b, p + i + 8, 8); memcpy(&cc, p + i + 16, 8); memcpy(&d, p + i + 24, 8); h0 = (h0 ^ a) * P; h1 = (h1 ^ b) * P; h2 = (h2 ^ cc) * P; h3 = (h3 ^ d) * P; }
+    for (; i + 8 <= n; i += 8) { memcpy(&a, p + i, 8); h0 = (h0 ^ a) * P; }
+    for (; i < n; i++) h1 = (h1 ^ p[i]) * P;
+    uint64_t h = h0 ^ (h1 << 17 | h1 >> 47) ^ (h2 << 31 | h2 >> 33) ^ (h3 << 47 | h3 >> 17) ^ n;
+    h ^= h >> 33; h *= 0xff51afd7ed558ccdull; h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53ull; h ^= h >> 33;
+    return h;
+}
+static uint64_t sb_hash_page(const vka_img *im, uintptr_t pa0, uint32_t k) {   // the texture's bytes in page k (its first and last pages in part); never 0
+    uintptr_t a = (uintptr_t)im->mem, e = a + im->L.size, p = pa0 + (uintptr_t)k * SB_PG, q = p + SB_PG; if (p < a) p = a; if (q > e) q = e;
+    uint64_t hsh = sb_hash((const uint8_t *)p, q - p); return hsh ? hsh : 1;
+}
+static int sb_page_written(const vka_img *im, uintptr_t pa0, uint32_t k, uint64_t since) {   // a write to page k (its part in the texture) since the stamp
+    uintptr_t a = (uintptr_t)im->mem, e = a + im->L.size, p = pa0 + (uintptr_t)k * SB_PG, q = p + SB_PG; if (p < a) p = a; if (q > e) q = e;
+    return nvn_dirty_since_span(im->span, (const void *)p, q - p, since);
+}
+static void sb_span(const vka_img *im, uintptr_t pa0, size_t lo, size_t hi, uint32_t *k0, uint32_t *k1) {
+    uintptr_t a = (uintptr_t)im->mem; *k0 = (uint32_t)((a + lo - pa0) / SB_PG); *k1 = (uint32_t)((a + hi - pa0 + SB_PG - 1) / SB_PG); if (*k1 > im->sb_np) *k1 = im->sb_np;
+}
+// 1 = every written page in [*lo, *hi) holds what the image holds: re-stamped, not uploaded. 0 = upload [*lo, *hi), narrowed to the changed pages when the hashes said
+// which (*st: the stamp taken before them, for same_note; 0 = none taken)
+static int same_skip(vka_img *im, size_t *lo, size_t *hi, uint64_t *st) {
+    *st = 0;
+    if (!im->sb_ok || !im->sb_ph) return 0;
+    if (!same_ok(im)) { im->sb_ok = 0; return 0; }
+    uintptr_t pa0; if (sb_pages(im, &pa0) != im->sb_np) { im->sb_ok = 0; return 0; }
+    uint32_t k0, k1; sb_span(im, pa0, *lo, *hi, &k0, &k1);
+    uint64_t t = nvn_dirty_now(); nvn_dirty_protect(im->mem, im->L.size);   // stamp, protect, then read (upload_tracked)
+    int64_t c0 = -1, c1 = -1;
+    for (uint32_t k = k0; k < k1; k++) if (sb_page_written(im, pa0, k, im->stamp) && sb_hash_page(im, pa0, k) != im->sb_ph[k]) { if (c0 < 0) c0 = k; c1 = k + 1; }   // (an unwritten page holds the image's bytes)
+    if (nvn_dirty_since_span(im->span, im->mem, im->L.size, t)) return 0;   // written while hashed: all of it
+    *st = t;
+    size_t was = *hi - *lo;
+    if (c0 < 0) {
+        im->stamp = t; img_edges_take(im);
+        uint64_t k = ++g_same_skips; g_same_bytes += was;
+        if (k <= 4 || !(k & (k - 1))) VLOG("texture serial %llu %ux%u format %#x: its written pages (%#zx-%#zx) hold the same bytes as the image, not uploaded again (%llu so far, %.1f MB; DM_VK_REUP_SAME=0 turns this off)",
+                                         (unsigned long long)im->serial, im->w, im->h, im->d.format, *lo, *hi, (unsigned long long)k, g_same_bytes / 1e6);
+        return 1;
+    }
+    uintptr_t a = (uintptr_t)im->mem, p0 = pa0 + (uintptr_t)c0 * SB_PG, p1 = pa0 + (uintptr_t)c1 * SB_PG;
+    size_t nlo = p0 > a ? p0 - a : 0, nhi = p1 - a; if (nhi > im->L.size) nhi = im->L.size;
+    if (nlo > *lo) *lo = nlo;
+    if (nhi < *hi) *hi = nhi;
+    if (*hi - *lo < was) { g_same_parts++; g_same_bytes += was - (*hi - *lo); }
+    return 0;
+}
+// After a tracked re-upload that read [lo, hi) (the written range, or the part of it same_skip found changed: the rest held the image's bytes, and its hashes stand): those pages' hashes
+static void same_note(vka_img *im, size_t lo, size_t hi, uint64_t st) {
+    if (!same_ok(im)) { im->sb_ok = 0; return; }
+    if (st && st < im->stamp) im->stamp = st;   // (a write after same_skip's check to a page the narrowed upload did not read: seen at the next check)
+    uintptr_t pa0; uint32_t np = sb_pages(im, &pa0);
+    if (np > SB_MAXPG) { im->sb_ok = 0; return; }
+    if (!im->sb_ph || im->sb_np != np) { free(im->sb_ph); im->sb_ph = calloc(np, sizeof *im->sb_ph); im->sb_np = im->sb_ph ? np : 0; im->sb_ok = 0; if (!im->sb_ph) return; }
+    if (!im->sb_ok) memset(im->sb_ph, 0, (size_t)np * sizeof *im->sb_ph);
+    im->sb_ok = 0;
+    uint32_t k0, k1; sb_span(im, pa0, lo, hi, &k0, &k1);
+    for (uint32_t k = k0; k < k1; k++) im->sb_ph[k] = sb_hash_page(im, pa0, k);
+    if (nvn_dirty_since_span(im->span, im->mem, im->L.size, im->stamp)) return;   // written while it was read: the image may hold either
+    im->sb_ok = 1;
+}
+// PEANUTS: DM_VK_REUP_LOG=<ms> (diagnostic, live; default 0 = off): which tracked textures vka_tex_prepare re-uploads because the CPU wrote their pages. Every that many ms one
+// line with the totals and one per texture for the 16 with the most bytes: serial, size, format, flags, its storage (guest address, bytes), re-uploads a second, the written range's
+// MB a second, and the share whose written range held the same bytes as at its previous re-upload (a game rewriting unchanged data, or a write beside the texture in a shared page).
+// Under g_tmu, on the replay thread. The hash reads the written range of the storage once per re-upload (skipped where the guest unmapped a page)
+static void reup_note(vka_img *im, size_t lo, size_t hi) {
+    if (VKA_ENV("DM_VK_REUP_LOG", 0) <= 0 || hi <= lo) return;
+    im->dg_n++; im->dg_bytes += hi - lo;
+    if (dm_guest_unmapped((uintptr_t)im->mem + lo, hi - lo)) { im->dg_hash = 0; return; }
+    uint64_t hsh = mem_hash(im->mem + lo, hi - lo) ^ ((uint64_t)lo << 20) ^ hi;
+    if (hsh == im->dg_hash) im->dg_same++;
+    im->dg_hash = hsh;
+}
+static int reup_cmp(const void *a, const void *b) { uint64_t x = (*(vka_img *const *)a)->dg_bytes, y = (*(vka_img *const *)b)->dg_bytes; return x < y ? 1 : x > y ? -1 : 0; }
+static void reup_print(void) {
+    int ms = VKA_ENV("DM_VK_REUP_LOG", 0); if (ms <= 0) return;
+    static uint64_t t0; uint64_t now = now_ns(); if (!t0) { t0 = now; return; }
+    if (now - t0 < (uint64_t)ms * 1000000ull) return;
+    double s = (now - t0) / 1e9; t0 = now;
+    enum { TOP = 16 }; vka_img *top[TOP]; int nt = 0, nimg = 0; uint64_t tn = 0, tb = 0, ts = 0;
+    for (int i = 0; i < g_nlive; i++) {
+        vka_img *im = g_live[i]; if (!im->dg_n) continue;
+        nimg++; tn += im->dg_n; tb += im->dg_bytes; ts += im->dg_same;
+        if (nt < TOP) { top[nt++] = im; continue; }
+        int m = 0; for (int k = 1; k < TOP; k++) if (top[k]->dg_bytes < top[m]->dg_bytes) m = k;
+        if (im->dg_bytes > top[m]->dg_bytes) top[m] = im;
+    }
+    qsort(top, (size_t)nt, sizeof *top, reup_cmp);
+    static uint64_t sk0, sp0, sb0; uint64_t sk = g_same_skips - sk0, sp = g_same_parts - sp0, sbb = g_same_bytes - sb0; sk0 = g_same_skips; sp0 = g_same_parts; sb0 = g_same_bytes;
+    VLOG("re-uploads (%.1f s, DM_VK_REUP_LOG): %d textures, %.0f a second, %.1f MB a second of written ranges, %.0f %% with the same bytes as the time before; DM_VK_REUP_SAME: %.0f a second skipped, %.0f narrowed, %.1f MB a second not uploaded",
+         s, nimg, tn / s, tb / s / 1e6, tn ? 100.0 * ts / tn : 0.0, sk / s, sp / s, sbb / s / 1e6);
+    for (int k = 0; k < nt; k++) {
+        vka_img *im = top[k];
+        VLOG("  re-upload serial %llu %ux%u x%u levels %u format %#x flags %#x target %d%s: storage %#llx+%#llx, %.1f a second, %.2f MB a second, same bytes %.0f %%",
+             (unsigned long long)im->serial, im->w, im->h, im->layers, im->levels, im->d.format, im->d.flags, im->d.target, im->is_video ? " video" : "",
+             (unsigned long long)(uintptr_t)im->mem, (unsigned long long)im->L.size, im->dg_n / s, im->dg_bytes / s / 1e6, 100.0 * im->dg_same / im->dg_n);
+    }
+    for (int i = 0; i < g_nlive; i++) { g_live[i]->dg_n = g_live[i]->dg_same = 0; g_live[i]->dg_bytes = 0; }
+}
 void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image retirement covers the recording submission
     bindless_init();
     nvn_pool_use(1);   // the re-uploads below read guest storage: no pool is finalized (and unmapped) under them. Taken before g_tmu, as write_tex does
@@ -5426,16 +5549,20 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image r
             if (im->tf && tf_skip_locked(im)) continue;   // (texture follow: a GPU write over the storage since its last upload wins)
             size_t lo, hi;
             if (!nvn_dirty_bounds_since(im->span, im->mem, size, im->stamp, &lo, &hi)) continue;
+            reup_note(im, lo, hi);   // PEANUTS: DM_VK_REUP_LOG
+            uint64_t sst; if (same_skip(im, &lo, &hi, &sst)) continue;   // PEANUTS: DM_VK_REUP_SAME (may narrow [lo, hi) to the changed pages)
             tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = (uint8_t *)im->mem;
             if (wbf) { uint64_t k = ++g_wbf_up; if (k <= 4 || !(k & (k - 1))) VLOG("texture serial %llu %ux%u format %#x: the CPU wrote it after its copy-back, its written part uploaded (%llu so far; %llu scans waited for a copy-back)",
                                                                          (unsigned long long)im->serial, im->w, im->h, im->d.format, (unsigned long long)k, (unsigned long long)g_wbf_waits); }
             int rows = VKA_ENV("DM_VK_ROWS", 1);
-            if (rows && upload_rows_tracked(im, &t, cb, lo, hi)) continue;
-            if (upload_bands_tracked(im, &t, cb, lo, hi, im->stamp)) { if (g_reup++ < 8) VLOG("texture serial %llu %ux%u format %#x: the bands of its storage that changed re-uploaded", (unsigned long long)im->serial, im->w, im->h, im->d.format); continue; }
-            upload_tracked(im, &t, cb);
+            if (rows && upload_rows_tracked(im, &t, cb, lo, hi)) { same_note(im, lo, hi, sst); continue; }   // PEANUTS: same_note (DM_VK_REUP_SAME)
+            if (upload_bands_tracked(im, &t, cb, lo, hi, im->stamp)) { same_note(im, lo, hi, sst); if (g_reup++ < 8) VLOG("texture serial %llu %ux%u format %#x: the bands of its storage that changed re-uploaded", (unsigned long long)im->serial, im->w, im->h, im->d.format); continue; }
+            upload_tracked(im, &t, cb); same_note(im, lo, hi, sst);
             if (g_reup++ < 8) VLOG("texture serial %llu %ux%u format %#x flags %#x target %d: its storage changed, re-uploaded", (unsigned long long)im->serial, im->w, im->h, im->d.format, im->d.flags, im->d.target);
         }
     }
+    reup_print();   // PEANUTS: DM_VK_REUP_LOG
+    { void nvn_dirty_fault_sites_tick(void); nvn_dirty_fault_sites_tick(); }   // PEANUTS: DM_DIRTY_FAULT_SITES (nvn_dirty.c)
     nvn_pool_use(0);   // (write_tex takes it again for each ID, after letting g_tmu go: never twice on one thread)
     if (!g_set) { g_ntd = g_nsd = 0; if (g_tdflag) memset(g_tdflag, 0, 1 << 20); if (g_sdflag) memset(g_sdflag, 0, 4096 * 8); pthread_mutex_unlock(&g_tmu); return; }   // PEANUTS(upstream-candidate): the 32,768 sampler dirty flags
     enum { BATCH = 64 }; VkWriteDescriptorSet w[BATCH]; VkDescriptorImageInfo ii[BATCH]; int nw = 0;

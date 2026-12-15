@@ -22,7 +22,7 @@ typedef struct {
     // PEANUTS: deferred uniform updates keep several shadows (vka_ub_defer.h)
     uint64_t seq;                                         // changed updates so far (never reset): the update log's clock
     struct { uint64_t lo, hi; } log[VKA_UBL_N];           // update number s (1 based) is log[s % VKA_UBL_N]
-    struct { uint64_t addr, size, seq, other; int valid; } m[VKA_UBM_N];
+    struct { uint64_t addr, size, seq, other; int valid, clean; } m[VKA_UBM_N];   // PEANUTS: clean: the shadow was read with every pending write known (vka_ub_memo_prev)
     int m_next;
     vka_ub_ent e[VKA_UB_MAX];
 } vka_ub_q;
@@ -62,8 +62,21 @@ static inline int vka_ub_memo_find(const vka_ub_q *q, uint64_t addr, uint64_t si
 static inline int vka_ub_memo_put(vka_ub_q *q, uint64_t addr, uint64_t size, uint64_t other) {
     int i = q->m_next;
     q->m_next = (i + 1) % VKA_UBM_N;
-    q->m[i].addr = addr; q->m[i].size = size; q->m[i].seq = q->seq; q->m[i].other = other; q->m[i].valid = 1;
+    q->m[i].addr = addr; q->m[i].size = size; q->m[i].seq = q->seq; q->m[i].other = other; q->m[i].valid = 1; q->m[i].clean = 0;
     return i;
+}
+
+// PEANUTS: incremental shadows (vka_draw.c ubo_desc, DM_VK_UB_INC). The newest clean slot of exactly [addr, addr + size) made with this `other` count, whether or not an
+// update touched its range since, or -1. Its shadow plus the queue's updates over the range (vka_ub_apply) is the range as the GPU will see it now: since it was made no
+// other write was recorded, and every update since is in the queue, which holds each updated byte's newest value (the same assumption the memo makes: the CPU does not
+// write a range that inline updates are deferred over while the pass is open). A clean slot also says the range has no pending opaque write or copy over it (ub_hazard)
+static inline int vka_ub_memo_prev(const vka_ub_q *q, uint64_t addr, uint64_t size, uint64_t other) {
+    int best = -1;
+    for (int i = 0; i < VKA_UBM_N; i++) {
+        if (!q->m[i].valid || !q->m[i].clean || q->m[i].addr != addr || q->m[i].size != size || q->m[i].other != other) continue;
+        if (best < 0 || q->m[i].seq > q->m[best].seq) best = i;
+    }
+    return best;
 }
 
 static inline void vka_ub_free(vka_ub_q *q) {
