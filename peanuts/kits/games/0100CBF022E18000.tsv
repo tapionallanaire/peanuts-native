@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.2.1	2026-12-16	0.2.1
+shaders	Union shader list for updates 1.03 and 1.10 so Prepare works on both versions.	tapionallanaire	3239
 version	1.2.0	2026-12-15	0.2.1
 game	Builds version 1.10 too, with the frame rate cap and the Offline MyCAREER option.	tapionallanaire	3219
 version	1.1.0	2026-12-12	0.2.0
