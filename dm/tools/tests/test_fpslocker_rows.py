@@ -236,11 +236,13 @@ int main(void) {
             float ratio=val(0x908);
             assert(ratio==nominal_ratio || ratio==2*nominal_ratio);
             doubles+=ratio==2*nominal_ratio;
+            assert((float)fpw_pair_seconds(&r,rate,step)==val(0x90c));   // what the sound counts is what the game gets
             seconds_sum+=val(0x90c);
         }
         assert(doubles>0 && doubles<300);
         assert(fabs(seconds_sum-600*dt)<=1.0/rate);
     }
+    assert(fpw_pair_seconds(&r,60,5)==r.row[0].b && !fpw_pair_seconds(&r,60,0) && !fpw_pair_seconds(&r,0,.02));
     const double outside[]={.014,.020};
     for (unsigned i=0;i<2;i++) {
         whole=(struct fpw_step_filter){0};

@@ -106,6 +106,9 @@ static int g_fpw_pair; static struct fpw_step_filter g_fpw_filter;
 // from the limit (Red Dead Redemption's sm_FrameLock: 2 at 30), so at a limit below 60 the game itself steps at it, and hle_nvn.c nvn_game_fps reports it
 static _Atomic int g_fpw_rate;
 int dm_fpslocker_rate(void) { return atomic_load(&g_fpw_rate); }
+// PEANUTS: the game time the plan's time_step_pair_f32 row gave the game since the last take (the game's present adds, peanuts_tick on the present thread takes)
+static _Atomic uint64_t g_fpw_pair_ns; static _Atomic int g_fpw_pair_on;
+int dm_fps_plan_step_take(uint64_t *ns) { *ns=atomic_exchange(&g_fpw_pair_ns,0); return atomic_load(&g_fpw_pair_on); }
 static int fpslocker_effective(int fps) { return g_fpw_main ? fpw_effective_cap(&g_fpw,(uint64_t)(uintptr_t)g_fpw_main,(uint64_t)(uintptr_t)g_fpw_aux,fps,rd) : fps; }
 static int fpslocker_tick(void) {
     static int state,logged;
@@ -131,6 +134,11 @@ static int fpslocker_tick(void) {
             fpw_step_whole(&g_fpw_filter,fps,&pair_elapsed);
         else
             pair_elapsed=0;
+        static uint64_t held; double s=fpw_pair_seconds(&g_fpw,fps,pair_elapsed);   // PEANUTS: after a pause the game steps by the pair it still has
+        if (s>0) held=(uint64_t)(s*1e9+.5);
+        int on=held && fpw_rate_ok(&g_fpw,fps);
+        if (on) atomic_fetch_add(&g_fpw_pair_ns,held);
+        atomic_store(&g_fpw_pair_on,on);
     }
     unsigned wrote_bytes=fpw_apply_bytes(&g_fpw,(uint64_t)(uintptr_t)g_fpw_main,(uint64_t)(uintptr_t)g_fpw_aux,fps,rd,fpslocker_store8);   // PEANUTS: zero_u8 rows
     if ((fpw_apply_context_storage(&g_fpw,(uint64_t)(uintptr_t)g_fpw_main,(uint64_t)(uintptr_t)g_fpw_aux,fps,elapsed,pair_elapsed,rd,fpslocker_store,fpslocker_store16,fpslocker_store64) || wrote_bytes) && !logged) {

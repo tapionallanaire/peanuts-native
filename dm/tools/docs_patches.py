@@ -282,6 +282,13 @@ OPTION_LEDGER = [   # (title ID, row, entry)
     ('0100CBF022E18000', 'DM_VK_TU_FLUSHALL', {'class': 'repair', 'what': "TU_DEBUG=flushall for Turnip: its caches flushed after every draw (GameActivity.settingsEnv; vka_dev logs it)",
      'why': 'on the Adreno 840 with Turnip the court lines and floor decals drop out for single frames after deferred inline uniform updates (DM_VK_UB_DEFER=0 stops it too, at twice the GPU time); recommended on that GPU only',
      'retire': 'replay: the barrier the deferred inline uniform updates need on the Adreno 840, for every game'}),
+    ('0100B1A00D8CE000', 'DM_NVN_REPORT_VALUE_TS', {'class': 'repair', 'what': "value reports (nvnCommandBufferReportValue) also carry the GPU time at +8, as a timestamp counter report lays it out (hle_nvn.c, nvn_gpu_ts.h)",
+     'why': "the game times its GPU work as [end+8] - [start+8] of two value reports and its dynamic resolution reads 0 ms without it, so it never lowers its resolution (README.md, Dynamic resolution and game clock); recommended on every phone",
+     'retire': "value reports carry the GPU time at +8 for every game (DM_NVN_REPORT_VALUE_TS on by default once no profile packs value reports 4 bytes apart); the option and recommend rows go then"}),
+    ('0100B1A00D8CE000', 'DM_VK_NO_OCCLUSION', {'class': 'choice', 'what': 'occlusion queries off: every samples-passed report writes 1 (vka_exec.c oq_on, DM_VK_OCCLUSION=0)',
+     'why': "a speed trade-off: on the Adreno 740 with Turnip 27.0.0-R2 16.0 to 17.7 fps at the level's first hall against DM_VK_OQ_SYSMEM=1 (not yet measured against the default 0), and every Adreno 740 run used it; recommended there only (README.md, Adreno 740)"}),
+    ('0100B1A00D8CE000', 'DM_VK_IR3_NOPREAMBLE', {'class': 'choice', 'what': "IR3_SHADER_DEBUG=nopreamble for Turnip: shaders built without preambles (GameActivity.settingsEnv; vka_dev.c logs it)",
+     'why': "a speed trade-off for this game's many short draws: on the Adreno 740 with Turnip 27.0.0-R2, 17.7 to 21.8 fps at the level's first hall with occlusion queries off; recommended there only (README.md, Adreno 740)"}),
     ('0100DCA0064A6000', 'DM_LM3_FIXED_RES', {'class': 'repair', 'what': "option_patch words that pin the game's render scale and its docked cap to 1.0 (theboy181's Disable Dynamic Resolution, and the live scale pinned, #398)",
      'why': "the option itself is a real trade-off (more GPU time, a steady size), but the profile turns it on for every player (recommend any): without it the Vulkan replay keeps a GPU-written image for each live render size. A player choice from 2026-12-08 (#2177) to 0.2.0, when players' images grew from 436 to 4,710 MiB in about two minutes and Android closed the game (#2573, Adreno 660, no image family made)",
      'retire': "the old sizes' images freed: image families (DM_VK_IMG_FAMILY) for every image of a render size, depth targets too, on every phone, or the superseded-image sweep (DM_VK_IMG_DEAD, #1992) taken by this game's baseline; the recommend row goes once a phone run at the game's own changing resolution keeps its images under 1,000 MiB for 20 minutes"}),
@@ -310,6 +317,7 @@ _NIER = {'class': 'enhance', 'why': '60 fps and its dynamic-resolution floor: th
 PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why'[, 'retire': a repair's only]})
     ('0100152000022000', 'extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records',
      {'class': 'enhance', 'why': "a mod's content (extra cups and tracks), not a repair, although its purpose says runtime; it is to move to a mod library (P5)"}),
+    ('0100B1A00D8CE000', 'RenderSubmit handoff: clear job handle and (fn, arg) before signaling/calling', {'class': 'compat', 'why': "the game's own handoff race: RenderSubmit (main+0x3298ff4) wakes the producer with blr x8 and only then clears the job handle ([x19+0x5b0]) and (fn, arg) ([x20]) that the woken producer may already have rewritten (unlocked stores in the game's code, main+0x3299044 and main+0x32b6c90); the producer runs on another core on Horizon too, so no host scheduling retires it"}),
     ('010029B0118E8000', 'frame limiter spin: its branch back cut', {'class': 'enhance', 'why': "the engine's 30 fps spin cut so the host's pacing and its 60 fps frame time hold"}),
     ('01002B00111A2000', '60 fps frame step: the KIDS frame task and frame-rate block', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
     ('0100346017304000', 'KTGL frame limiter threshold: 0 at one vsync a frame', {'class': 'enhance', 'why': 'the frame limiter let through at one vsync a frame: a higher frame rate than the console'}),
@@ -343,13 +351,13 @@ PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why
     ('0100ABF008968000', 'step four opening stadium crowd texture tracks', {'class': 'enhance', 'why': 'holds discrete crowd texture rows at the optional 60 fps cap'}),
     ('0100ACD0163D0000', 'task ring rule check: 3 sites', {'class': 'enhance', 'why': "a check, not a fix and no repair: the rewriter's ue3_task_ring rule makes the task ring's barriers in every module where both halves of the ring are proven (patch_nso.py ue3_ring_sites), and the profile's `rule ue3_task_ring 3` row only makes a rewrite where it changes fewer sites than main 1.0.5 has (the push and pop the cut rows listed until 2026-12-09, and a second copy's push) a [RED] line"}),
     ('0100ACD0163D0000', 'GMalloc rule check: 1 setup', {'class': 'enhance', 'why': "a check, not a fix and no repair: the rewriter's ue3_gmalloc rule cuts Unreal Engine 3's GMalloc setup in every main where it is proven (patch_nso.py ue3_gmalloc_sites) and the host's allocator runs in its object, and the profile's `rule ue3_gmalloc 1` row only makes a rewrite where it cuts none (the cut row listed until 2026-12-09) a [RED] line"}),
-    ('0100B1A00D8CE000', 'RenderSubmit handoff: clear job handle and (fn, arg) before signaling/calling', {'class': 'repair', 'why': 'multi-core host scheduling exposes a RenderSubmit handoff race in id Tech 7', 'retire': _ORDER + ' (id Tech 7 RenderSubmit handoff)'}),
     ('0100B8E016F76000', '60 fps intervals and dynamic-resolution constants', _NIER),
     ('0100CE4010AAC000', 'ThreadedStreamBuffer rule check: 8 loads', {'class': 'enhance', 'why': _TSB_CHECK + ' (8 in main 1.0.3, as in 1.0.0)'}),
     ('0100D7000C2C6000', 'ThreadedStreamBuffer rule check: 94 loads', {'class': 'enhance', 'why': _TSB_CHECK + ' (94 in main 1.2)'}),
     ('0100ECD018EBE000', 'frame step floor 2 → 1 vsync, and its frame step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
     ('0100F2C0115B6000', '60 fps frame step and render scale', {'class': 'enhance', 'why': '60 fps and a render scale choice'}),
     ('0100F43008C44000', 'boot scene poll waits for the title menu callback', {'class': 'repair', 'why': 'host thread timing can advance past the boot scene poll before the title menu callback fires', 'retire': _ORDER + ' (boot scene callback handoff)'}),
+    ('0100FF500E34A000', 'party follow above 30 fps: arrive speed-cut cap', {'class': 'enhance', 'why': 'party members follow at 60 fps as they do at 30: the console runs it at 30'}),
 ]
 
 

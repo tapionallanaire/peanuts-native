@@ -1,10 +1,15 @@
-"""id Tech 7 IDCL v12 .resources archives (shader_split.py idcl_jobs / _idcl_*) give the split the NVN GLSLC outputs of their renderProgResource entries (stored or Oodle-compressed) while skipping all other resource types and non-shader level archives. Synthetic bytes only."""
+"""id Tech 7 IDCL v12 .resources archives (ssr_idcl.py) give the split the NVN GLSLC outputs of their renderProgResource entries (stored or Oodle-compressed) while skipping all other resource types and non-shader level archives. Synthetic bytes only."""
 import struct
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from dm.tools.tests.test_split_gzip import ss
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+import shader_split as split
+import ssr_idcl as idcl
+
+ss = split._SS
 
 
 def make_idcl(entries, version=12):
@@ -29,8 +34,8 @@ def make_idcl(entries, version=12):
         offs.append(len(blob))
         blob.extend(s.encode('utf-8') + b'\x00')
 
-    a_files = ss.IDCL_HDR_LEN
-    a_str = a_files + len(entries) * ss.IDCL_ENT_LEN
+    a_files = idcl.IDCL_HDR_LEN
+    a_str = a_files + len(entries) * idcl.IDCL_ENT_LEN
     str_sec = struct.pack('<Q', len(strs)) + struct.pack(f'<{len(strs)}Q', *offs) + bytes(blob)
     a_deps = a_str + len(str_sec)
     a_depidx = a_deps
@@ -42,12 +47,12 @@ def make_idcl(entries, version=12):
     for i, (_, _, raw, stored) in enumerate(entries):
         doff = a_data + len(data_buf)
         data_buf.extend(stored)
-        ent = bytearray(ss.IDCL_ENT_LEN)
+        ent = bytearray(idcl.IDCL_ENT_LEN)
         struct.pack_into('<Q', ent, 0x20, i * 2)
         struct.pack_into('<3Q', ent, 0x38, doff, len(stored), len(raw))
         ftbl.extend(ent)
 
-    hdr = bytearray(ss.IDCL_HDR_LEN)
+    hdr = bytearray(idcl.IDCL_HDR_LEN)
     hdr[0:4] = b'IDCL'
     struct.pack_into('<I', hdr, 4, version)
     struct.pack_into('<4I', hdr, 0x20, len(entries), 0, 0, len(idx_arr))
@@ -72,18 +77,17 @@ class TestIdcl(unittest.TestCase):
                 ('renderProgDatabase', 'db', b'DB', b'DB'),
                 ('renderProgResource', 'skybox', raw2, comp2),
             ]))
-            self.assertTrue(ss._idcl_is(str(p)))
-            ents = ss._idcl_render_progs(str(p))
+            ents = idcl.render_progs(ss, str(p))
             self.assertEqual([e[0] for e in ents], ['guiblend', 'skybox'])
             with open(p, 'rb') as f:
-                self.assertEqual(ss._idcl_read(f, *ents[0][1:], lambda c, n: (_ for _ in ()).throw(AssertionError('stored'))), raw1)
-                self.assertEqual(ss._idcl_read(f, *ents[1][1:], lambda c, n: raw2 if c == comp2 and n == len(raw2) else b''), raw2)
+                self.assertEqual(idcl.read(f, *ents[0][1:], lambda c, n: (_ for _ in ()).throw(AssertionError('stored'))), raw1)
+                self.assertEqual(idcl.read(f, *ents[1][1:], lambda c, n: raw2 if c == comp2 and n == len(raw2) else b''), raw2)
 
     def test_level_archive_claimed_without_jobs(self):
         with tempfile.TemporaryDirectory() as td:
             lvl = Path(td) / 'e1m1_intro.resources'
             lvl.write_bytes(make_idcl([('model', 'imp', b'MOD', b'MOD')]))
-            jobs, claimed = ss.idcl_jobs([(str(lvl), 'base/game/e1m1_intro.resources')])
+            jobs, claimed = idcl.jobs(ss, [(str(lvl), 'base/game/e1m1_intro.resources')])
             self.assertEqual(jobs, [])
             self.assertEqual(claimed, {str(lvl)})
 
@@ -91,8 +95,7 @@ class TestIdcl(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / 'old.resources'
             p.write_bytes(make_idcl([], version=11))
-            self.assertFalse(ss._idcl_is(str(p)))
-            self.assertIsNone(ss._idcl_render_progs(str(p)))
+            self.assertIsNone(idcl.render_progs(ss, str(p)))
 
 
 if __name__ == '__main__':

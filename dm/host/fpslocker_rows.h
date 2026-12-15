@@ -242,6 +242,16 @@ static inline int fpw_rate_ok(const struct fpw_rows *rows, int fps) {
       return 0;
   return 1;
 }
+// PEANUTS: the seconds a time_step_pair_f32 row publishes for this frame (fpw_apply_context_storage); 0 without such a row, or with no step to publish.
+static inline double fpw_pair_seconds(const struct fpw_rows *rows, int fps,
+                                      double pair_elapsed) {
+  if (!fpw_rate_ok(rows, fps) || !isfinite(pair_elapsed) || pair_elapsed <= 0)
+    return 0;
+  for (unsigned i = 0; i < rows->n; i++)
+    if (rows->row[i].kind == 13)
+      return pair_elapsed > rows->row[i].b ? rows->row[i].b : pair_elapsed;
+  return 0;
+}
 // PEANUTS: Apply the time-step ceiling even if the nominal floor exceeds it.
 static inline double fpw_clamp_step(double elapsed, double floor, double ceiling) {
   if (elapsed < floor)

@@ -1844,6 +1844,13 @@ Digimon Story Cyber Sleuth: Complete Edition (Media.Vision's MVGL engine, SDK 6.
 
 On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns timestamp period, but its queries advance at 19.2 MHz (52.08 ns/tick) against `CLOCK_MONOTONIC`. The Vulkan replay corrects the period only for that driver, GPU and reported value. This calibrates GPU timings; it does not change the measured display cadence. <!-- PEANUTS -->
 
+### Shader preambles cost more than they save in many short draws (Android, Turnip) <!-- PEANUTS -->
+
+- **Symptom:** a game whose frames are thousands of short draws (a depth pre-pass, a G-buffer pass) is GPU-bound on Turnip at any resolution: lowering the resolution barely raises the frame rate.
+- **Cause:** Turnip's shader compiler (ir3) moves uniform work into a preamble that runs before each draw's shader. For draws that cover few pixels the preamble's fixed cost per draw outweighs what it saves per pixel.
+- **Fix:** `DM_VK_IR3_NOPREAMBLE=1` (off by default, for a game option): the launcher adds `IR3_SHADER_DEBUG=nopreamble` to the game's environment (`GameActivity.settingsEnv`; Turnip reads it once, at its first device, so the host cannot set it itself), and `vka_dev.c` logs what Turnip got. Measure it per game and per GPU: it is a trade, not a fix.
+- **Found on:** DOOM Eternal (`0100B1A00D8CE000`, 1.15) on an Adreno 740 with Turnip 27.0.0-R2: thousands of draws a frame, 17.7 fps without and 21.8 fps with it at the same spot (occlusion queries off in both).
+
 ### Turnip hangs in the first 3D frame of a cold run
 
 - **Symptom:** (Android, Turnip) the device is lost in the first heavy 3D frame of a run without a pipeline cache: `[RED] vk: upload batch N: the wait failed after 0.00 s (-4: the device is lost)`, `part of a submission: -4`, then `GPU hang: vkWaitSemaphores -4 (the device is lost)` and the host exits. Before 2026-11-08 the first line read `upload batch N not done in 60.0 s (-4)`, which looked like the replay's own timeout firing behind slow pipeline compiles: it printed the hang time, not the wait's, and -4 is `VK_ERROR_DEVICE_LOST`, returned at once. Runs with a pipeline cache of the library went on.
@@ -2368,3 +2375,10 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
 - **Found on:** DARK SOULS: REMASTERED 1.0.3 (`01004AB00A260000`) on AYN Thor (`PurpleVK T30` and Qualcomm `512.676.53`: `[dm] [vk] depth resolve drawn (format 130): serial 24 level 0 -> serial 12 level 0, 1920x1080`, `0` depth-resolve REDs, restored depth occlusion).
 - **Check:** `make -C dm/host/tests GAME=0100000000010000 B=/tmp/b /tmp/b/t_android_depth_resolve` (validates embedded `vka_depthcopy_frag` / `vka_depthresolve_frag` SPIR-V headers and `vka_t2tpath.h`), `spirv-val --target-env vulkan1.1`, plus `nxreplay` on Turnip and Qualcomm (`0` depth-resolve REDs).
 <!-- PEANUTS(upstream-candidate) end -->
+
+### NVN command tails reused across disjoint guest grants
+
+- **Symptom:** Gameplay freezes after loading or moving while the Android menu stays responsive. The game waits for an end timestamp that was recorded but never replayed.
+- **Cause:** A recording can switch guest blocks with AddCommandMemory. Its handle stays in the first block. Treating all bytes from that handle through the last jump as one range makes an unrelated grant in the gap release the live host segment. Two command lists then jump to the same segment and the later one overwrites the first list's tail.
+- **Fix:** In hostseg_take limit the origin to the current recording within the latest guest grant. The byte count resets on a guest grant. Chained host segments inherit the original range. The t_nvn regression checks that a grant in the gap preserves the report and a grant covering the actual jump releases the tail.
+- **Found on:** Borderlands 3 Ultimate Edition 1.0.3, AYN Odin3, Android 15, Turnip Gen8 V41. The Spendopticon reproduced this on a 0.2.0 build.
