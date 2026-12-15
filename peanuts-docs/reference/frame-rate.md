@@ -164,6 +164,14 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Found on:** [Pokémon Brilliant Diamond](../../dm/games/0100000011D90000/README.md), 1.3.0; its note records the setter, field and gameplay timing checks.
 - **Check:** `t_fpslock` exercises the production write path, build mismatch, disabled override, repeated game writes, unset values and 30 fps fallback, plus the existing float, millisecond and two-copy vsync paths.
 
+### A measured time step a little under one frame (Android)
+
+- **Symptom:** (Android) at a numeric frame-rate target, Super Mario Bros. Wonder's "start this course" prompt in multiplayer ignores input about half the time, and a player may not get it; with Game owned it works ([issue #533](https://github.com/igawa6/peanuts-native/issues/533)). The log has `reviewed FPS memory writes applied at 60 fps` and `frame interval ... >16.7ms` for about half the frames.
+- **Cause:** the reviewed plan's `time_step_pair_f32` row replaces the game's step, a whole vsync count converted to float, with the measured frame time averaged over five frames. Frames just over and under 16.7 ms make it 0.98 or 1.02 frames at 60, never exactly 1; the prompt's code appears to need whole frames.
+- **Fix:** Within 10 % of 1/fps (`FPW_STEP_SNAP`), `fpw_step_whole` (`fpslocker_rows.h`) adds the previous rounding difference to the averaged step and rounds to the nearest whole target frame, with a minimum of one. It carries the new difference, bounded to one frame, so a phone holding about 55 fps at a 60 fps target advances the game clock in real time by occasionally giving it two frames. Steps outside the window keep their measured time and clear the carry. A pause or invalid interval clears the carry and the five-sample history.
+- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md) 1.2.1 at 60 on an AYANEO Pocket FIT with two controllers: a build without the original snap stalled the prompt several times in about two minutes, and a build with the original snap had no stalls in about seven.
+- **Check:** In `test_fpslocker_rows`, jitter around 60 gives a ratio of exactly 1. Runs of 600 frames at 18.0 ms with a 60 fps target and 34.5 ms with a 30 fps target publish whole-frame steps and stay within one target frame of measured time. Steps of 14 and 20 ms at 60 keep their measured time and clear the carry. A pause also clears it.
+
 ### A render-thread limiter with a constant and a fixed time step
 
 - **Symptom:** the game presents at interval 1, yet every frame takes exactly 33.3 ms of "frame work"; after only the limiter was raised, everything ran twice as fast on the iPhone.
@@ -395,6 +403,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Cause:** the window asks for the output rate (`ANativeWindow_setFrameRate`, 120 for x2), but the system may keep the panel lower (the Honor phone's LTPO panel sometimes stayed at 60 Hz). On FIFO the panel shows one image a refresh, so x2 put two images into each 60 fps game frame and held the present thread, and the game behind it, at half rate.
 - **Fix:** `vka_framegen.c` makes no more generated frames than the refreshes in the game's own requested period leave room for (refreshes a frame - 1, from display timing, `vka_refresh_ns`); the pacer counts the capped number. While frame generation is on, `vka_present.c` reads the refresh again every 240 presents, since the panel may change on its own (LTPO, thermal). The frame-generation status says `not generating, the display runs at 60 Hz`. `DM_VK_FG_REFRESH_CAP=0` (live) generates the multiplier's count regardless, for a driver whose display timing reports a refresh the panel does not run at. Commits 56c96aa5, bbad2c10.
 - **Found on:** [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md) on the Honor PNM-N49, 2026-11-03: int-792f6e4d t1 (frame generation on, panel 60 Hz) 51.5 s to the level against 33.4 s with it off; with the cap (dkb-load f1, panel 60 Hz, frame generation on) 33.6 s, menus at 60 fps not generating, the level generating 31.9 -> 59.9 fps.
+
+### Frame generation stops presenting after a failed submission
+
+- **Symptom:** on Android the log reports a frame generation submission error. The present thread can stop three game frames later.
+- **Cause:** the thread reset a slot's fence before submitting its work. When the queue rejected the work, nothing would signal that fence. The thread waited indefinitely when it reused the slot.
+- **Fix:** only wait for work the queue accepted. Release a rejected input, reuse its history index on the next frame and restart warm-up. If the wait itself fails, keep the old input until a successful wait. A lost device follows the renderer's GPU hang path.
+- **Check:** the host test in `peanuts/tests/test_running_display.py` covers rejection, a failed wait and retry, successful reuse and device loss. No device run yet.
 
 ### Frame generation stuck at half speed after a slowdown
 

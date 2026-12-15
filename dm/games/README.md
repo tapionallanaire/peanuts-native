@@ -103,7 +103,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Castlevania: Belmont's Curse](0100BA4026E94000/README.md) | `0100BA4026E94000` | 1.1.0 | 19.3.16 | Unity 2022.3.62f2 IL2CPP, FMOD | NVN |
 | [Burnout Paradise Remastered](0100DBF01000A000/README.md) | `0100DBF01000A000` | 1.0.0 (base) | 9.3.0 | Criterion's engine (Stellar Entertainment port) | NVN |
 | [Catherine: Full Body](0100BF00112C0000/README.md) | `0100BF00112C0000` | 1.0.1a | 8.2.1 | Atlus GFD (CRI middleware) | NVN |
-| [Celeste](01002B30028F6000/README.md) | `01002B30028F6000` | 1.4.1.1 | 15.3.2 | MonoGame (C# → C++ by BRUTE) | NVN |
+| [Celeste](01002B30028F6000/README.md) | `01002B30028F6000` | 1.3.0.0, 1.4.1.1 | 15.3.2 (1.3.0.0: 7.3.2) | MonoGame (C# → C++ by BRUTE) | NVN |
 | [Chained Echoes](0100C510166F0000/README.md) | `0100C510166F0000` | v1310720 | 14.3.0 | Unity 2020.3.36f1 IL2CPP | NVN |
 | [Crash Bandicoot N. Sane Trilogy](0100D1B006744000/README.md) | `0100D1B006744000` | 1.0.0 | 3.5.3 | Vicarious Visions' Alchemy engine (GLSLC), Havok, FMOD, Bink 2 | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Crash Bandicoot 4: It's About Time](010073401175E000/README.md) | `010073401175E000` | 1.2 (provisional) | 10.4.0 | Unreal Engine 4, Wwise | NVN <!-- PEANUTS: Peanuts-only profile, provisional --> |
@@ -159,7 +159,9 @@ One row per profile; the notes are each profile's `README.md`.
 | [Hades II](0100A00019DE0000/README.md) | `0100A00019DE0000` | base game | 19.3.9 | Supergiant Games' engine | NVN |
 | [Hogwarts Legacy](0100F7E00C70E000/README.md) | `0100F7E00C70E000` | 1.0.5 | 17.5.4 | Unreal Engine 4.27.2, Wwise | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Hollow Knight](0100633007D48000/README.md) | `0100633007D48000` | 1.5.12620 | 20.5.21 | Unity 6000.0.61f1 IL2CPP, FMOD | NVN |
-| [Hollow Knight: Silksong](010013C00E930000/README.md) | `010013C00E930000` | 1.0.30000 | 20.5.8 | Unity 6000.0.50f1 IL2CPP | NVN |
+| [Hollow Knight: Silksong](010013C00E930000/README.md) | `010013C00E930000` | 1.0.30000, 1.0.30000b | 20.5.8 | Unity 6000.0.50f1 IL2CPP | NVN |
+| [Hotline Miami](0100D0E00E51E001/README.md) | `0100D0E00E51E001` | 2.03 | 12.3.3 | not identified | NVN |
+| [Hotline Miami 2: Wrong Number](0100D0E00E51E002/README.md) | `0100D0E00E51E002` | 2.03 | 12.3.3 | not identified | NVN |
 | [Hyrule Warriors: Age of Calamity](01002B00111A2000/README.md) | `01002B00111A2000` | 1.3.0, 1.4.1 | 9.6.0 | Koei Tecmo's KTGL | NVN |
 | [Hyrule Warriors: Definitive Edition](0100AE00096EA000/README.md) | `0100AE00096EA000` | 1.0.1 | 3.5.1 | Koei Tecmo's KTGL | NVN |
 | [INAZUMA ELEVEN: Victory Road](0100B36008F90000/README.md) | `0100B36008F90000` | 7.0.0 | 20.5.15 | LEVEL5's engine, CRIWARE | NVN |
@@ -169,6 +171,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Is This Seat Taken?](0100B1F023E08000/README.md) | `0100B1F023E08000` | 1.0.1 | 19.3.9 | Unity 2022.3.58f1 IL2CPP | NVN |
 | [Japanese Rural Life Adventure](0100ECB027316000/README.md) | `0100ECB027316000` | 1.2.0 | 20.5.21 | Unity 6000.0.60f1 IL2CPP, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [K-Pop Rising - Dream to Shine](0100C9302832C000/README.md) | `0100C9302832C000` | 1.0.6962 | 22.2.5 | Unity 6000.3.19f1 IL2CPP | NVN <!-- PEANUTS: Peanuts-only profile --> |
+| [Kingdom Hearts Birth by Sleep Final Mix](010090C022978004/README.md) | `010090C022978004` | 1.0.0 (program 4) | 20.5.24 | not identified | Vulkan (its own SPIR-V) |
 | [Kingdom Hearts II Final Mix](010090C022978003/README.md) | `010090C022978003` | 1.0.0 (program 3) | 20.5.24 | not identified | Vulkan (its own SPIR-V) |
 | [Kingdom Hearts Final Mix](010090C022978001/README.md) | `010090C022978001` | 1.0.0 (program 1) | 20.5.24 | not identified | Vulkan (its own SPIR-V) |
 | [Kirby Air Riders](040077201BE50000/README.md) | `040077201BE50000` | v458752 (Switch 2) | 20.5.26 (Ounce) | Its own engine (`phx`, `Aurora`) | NVN2 |
@@ -224,7 +227,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Ori and the Will of the Wisps](01008DD013200000/README.md) | `01008DD013200000` | 1.2.1 | 9.4.0 | Unity 2018.4.24f1 IL2CPP | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Paper Mario: The Origami King](0100A3900C3E2000/README.md) | `0100A3900C3E2000` | 1.0.1 | 8.3.1 | Intelligent Systems' engine on NintendoWare | NVN |
 | [Paper Mario: The Thousand-Year Door](0100ECD018EBE000/README.md) | `0100ECD018EBE000` | 1.0.1 | 15.3.2 | Intelligent Systems' engine on NintendoWare | NVN |
-| [Outer Wilds](01003DC0144B6000/README.md) | `01003DC0144B6000` | 1.1.14 | 14.3.0 | Unity 2019.4.40f1 IL2CPP, FMOD | NVN |
+| [Outer Wilds](01003DC0144B6000/README.md) | `01003DC0144B6000` | 1.1.14, 1.1.15.1027 | 14.3.0 | Unity 2019.4.40f1 IL2CPP, FMOD | NVN |
 | [Patrick's Parabox](0100E44016C22000/README.md) | `0100E44016C22000` | 1.0.1 | 13.3.7 | Unity 2020.3.30f1 IL2CPP | NVN |
 | [Pepper Grinder](0100B98019068000/README.md) | `0100B98019068000` | 1.0.4 | 16.2.4 | Construct 2 game on MP2 Games' runtime (Chowdren) | NVN <!-- PEANUTS: a Peanuts profile, run on Android only --> |
 | [Persona 4 Golden](010062B01525C000/README.md) | `010062B01525C000` | 1.0.2 | 14.3.0 | Atlus in-house (CRI middleware) | NVN |
@@ -288,6 +291,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Subnautica](0100429011144000/README.md) | `0100429011144000` | 1.23.83358 | 13.3.5 | Unity 2019.4.36f1 IL2CPP, FMOD | NVN |
 | [Subnautica: Below Zero](010014C011146000/README.md) | `010014C011146000` | 1.23.55063 | 13.3.5 | Unity 2019.4.36f1 IL2CPP, FMOD | NVN |
 | [Stray](010075101EF84000/README.md) | `010075101EF84000` | 1.0.0 (base) | 17.5.6 | Unreal Engine 4 | NVN <!-- PEANUTS: Peanuts-only profile --> |
+| [Suikoden I&II HD Remaster](01004BD017080000/README.md) | `01004BD017080000` | 1.0.3 | 17.5.7 | Unity 2022.3.28f1 IL2CPP, CRIWARE, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Super Mario 3D World + Bowser's Fury](010028600EBDA000/README.md) | `010028600EBDA000` | 1.2.2 | 10.4.0 | Nintendo EPD (sead / agl, NintendoWare) | NVN |
 | [Stray](010075101EF84000/README.md) | `010075101EF84000` | 1.0.0 (base) | 17.5.6 | Unreal Engine 4 | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Super Mario Bros. Wonder](010015100B514000/README.md) | `010015100B514000` | 1.2.0, 1.2.1 (and 1.0.0) | 16.2.12 (1.0.0: 16.2.0) | Nintendo EPD (sead / agl) | NVN |
@@ -323,6 +327,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [The Legend of Zelda: Link's Awakening](01006BB00C6F0000/README.md) | `01006BB00C6F0000` | 1.1.0 | 8.2.0 | Grezzo's engine on NintendoWare | NVN |
 | [The Legend of Zelda: Skyward Sword HD](01002DA013484000/README.md) | `01002DA013484000` | 1.0.1 | 11.4.0 | Nintendo's Wii-era engine, ported by Tantalus | NVN |
 | [The Legend of Zelda: Tears of the Kingdom](0100F2C0115B6000/README.md) | `0100F2C0115B6000` | 1.4.3 | 20.5.22 | Nintendo EPD (sead / agl / gsys) | NVN |
+| [The Stretchers](0100AA400A238000/README.md) | `0100AA400A238000` | 1.0.0 (base) | 5 | Unreal Engine | NVN |
 | [The Walking Dead: The Complete First Season](010029200B6AA000/README.md) | `010029200B6AA000` | 1.0.1 | 4.5.0 | Telltale Tool | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [The Witcher 3: Wild Hunt — Complete Edition](01003D100E9C6000/README.md) | `01003D100E9C6000` | 4.04b | 15.3.0 | REDengine 3 (Saber Interactive port), Havok, Wwise | NVN <!-- PEANUTS: from nxnative's RU profile, EU edition --> |
 | [Tiebreak: Official Game of the ATP and WTA](010008301AA96000/README.md) | `010008301AA96000` | 1.5.0 | 19.3.3 | Big Ant Studios' engine | NVN <!-- PEANUTS: Peanuts-only profile --> |
@@ -344,6 +349,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Viewfinder](0100F9D023176000/README.md) | `0100F9D023176000` | 1.0.0 (base) | 19.3.9 | Unity 2022.3.61f1 IL2CPP, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Xenoblade Chronicles: Definitive Edition](0100FF500E34A000/README.md) | `0100FF500E34A000` | 1.1.2 | 9.3.1 | Monolith's engine | NVN |
 | [Xenoblade Chronicles 2](0100E95004038000/README.md) | `0100E95004038000` | 2.1.0 | 3.5.0 | Monolith's engine | NVN |
+| [Xenoblade Chronicles 2 (Japan)](0100F3400332C000/README.md) | `0100F3400332C000` | 3.0.1 (Android tested with Turnip) | 3.5.0 | Monolith's engine | NVN <!-- PEANUTS: Japanese release --> |
 | [Xenoblade Chronicles 3](010074F013262000/README.md) | `010074F013262000` | 2.2.1 | 12.3.9 | Monolith's engine | NVN |
 | [Xenoblade Chronicles X: Definitive Edition](0100453019AA8000/README.md) | `0100453019AA8000` | 1.0.2 (experimental) | 19.3.2 | Monolith's engine | NVN <!-- PEANUTS: nxnative-derived profile; experimental Android title/movie tests --> |
 | [Yoru, Tomosu](0100C2901153C000/README.md) | `0100C2901153C000` | v0 (base, Japanese release) | 9.5.0 | Nippon Ichi Software's engine on nn::gfx (NintendoWare Atk / Font) | NVN |

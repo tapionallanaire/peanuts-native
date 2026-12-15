@@ -82,6 +82,7 @@ DM_DEVTOOLS	developer	Diagnostics			text			both
 DM_DIRTY_BLOCK_AT	developer	Game			text			both						
 DM_DIRTY_BLOCK_KB	developer	Game			text			both						
 DM_DIRTY_FAULT_RUN_KB	developer	Game			text			both						
+DM_DIRTY_FAULT_SITES	developer	Diagnostics			text			both						
 DM_DRS	developer	Graphics			text			both						
 DM_DRS_FLOOR_ROWS	developer	Graphics			text			both						
 DM_DUET_ACCOUNT_SAVE	internal	Game			text			both						set by embedded host for shared saves
@@ -555,6 +556,8 @@ DM_VK_RED_REPEAT	developer	Graphics			text			both
 DM_VK_RELEASE_PART	developer	Graphics			text			both						
 DM_VK_REMAP_SPV	internal	Diagnostics			text			both						test harness
 DM_VK_REPLAY_NICE	developer	Graphics			text			both						
+DM_VK_REUP_LOG	developer	Diagnostics			text			both						
+DM_VK_REUP_SAME	developer	Graphics			text			both						
 DM_VK_ROWS	developer	Graphics			text			both						
 DM_VK_RP_AREA	developer	Graphics			text			both						
 DM_VK_RT_LOG	developer	Diagnostics			text			both						
@@ -622,7 +625,9 @@ DM_VK_UBWC	developer	Graphics			text			both
 DM_VK_UBWC_RAWVIEW	developer	Graphics			text			both						
 DM_VK_UB_DEFER	developer	Graphics			text			both						
 DM_VK_UB_DEFER_OUTSIDE	developer	Graphics			text			both						
+DM_VK_UB_INC	developer	Graphics			text			both						
 DM_VK_UB_PEEK	developer	Diagnostics			text			both						
+DM_VK_UB_STATS	developer	Diagnostics			text			both						
 DM_VK_UNPLACE_REMAP	developer	Diagnostics			text			both						
 DM_VK_UPGRADE_INPUTS	developer	Diagnostics			text			both						
 DM_VK_UPGRADE_VALIDATE	developer	Graphics			text			both						

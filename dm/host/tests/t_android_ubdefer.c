@@ -191,6 +191,33 @@ int main(void) {
     for (int i = 0; i < VKA_UBM_N + 1; i++) vka_ub_memo_put(&q, BASE + (uint64_t)i * 16, 16, 7);
     assert(vka_ub_memo_find(&q, BASE, 16, 7) < 0 && vka_ub_memo_find(&q, BASE + 16, 16, 7) >= 0);
 
+    // PEANUTS: incremental shadows: the newest clean slot of a range with the same `other` count, touched since or not
+    vka_ub_reset(&q);
+    {
+        uint8_t mem[64]; for (int i = 0; i < 64; i++) mem[i] = (uint8_t)(100 + i);   // the range as the GPU saw it when the first shadow was made
+        uint8_t a4[4] = {1, 2, 3, 4}, b4[4] = {5, 6, 7, 8};
+        assert(vka_ub_defer(&q, BASE + 8, 4, a4, &ch) == 1 && ch == 1);
+        uint8_t sh1[64]; memcpy(sh1, mem, 64); vka_ub_apply(&q, BASE, sh1, 64);
+        int m1 = vka_ub_memo_put(&q, BASE, 64, 7);
+        assert(vka_ub_memo_prev(&q, BASE, 64, 7) < 0);                  // not clean yet
+        q.m[m1].clean = 1;
+        assert(vka_ub_memo_prev(&q, BASE, 64, 7) == m1);
+        assert(vka_ub_memo_prev(&q, BASE, 64, 8) < 0 && vka_ub_memo_prev(&q, BASE, 32, 7) < 0 && vka_ub_memo_prev(&q, BASE + 4, 64, 7) < 0);
+        assert(vka_ub_defer(&q, BASE + 40, 4, b4, &ch) == 1 && ch == 1);   // touches the range: not current, still the base of the next shadow
+        assert(vka_ub_memo_find(&q, BASE, 64, 7) < 0 && vka_ub_memo_prev(&q, BASE, 64, 7) == m1);
+        uint8_t sh2[64]; memcpy(sh2, sh1, 64); vka_ub_apply(&q, BASE, sh2, 64);
+        uint8_t full[64]; memcpy(full, mem, 64); vka_ub_apply(&q, BASE, full, 64);
+        assert(!memcmp(sh2, full, 64));                                  // incremental == rebuilt
+        a4[0] = 42; assert(vka_ub_defer(&q, BASE + 8, 4, a4, &ch) == 1 && ch == 1);   // the first update's bytes again, new value
+        int m2 = vka_ub_memo_put(&q, BASE, 64, 7); q.m[m2].clean = 1;
+        assert(vka_ub_memo_prev(&q, BASE, 64, 7) == m2);                // the newest
+        uint8_t sh3[64]; memcpy(sh3, sh2, 64); vka_ub_apply(&q, BASE, sh3, 64);
+        memcpy(full, mem, 64); vka_ub_apply(&q, BASE, full, 64);
+        assert(!memcmp(sh3, full, 64) && sh3[8] == 42 && sh3[40] == 5);
+        vka_ub_reset(&q);
+        assert(vka_ub_memo_prev(&q, BASE, 64, 7) < 0);                  // a flush drops them
+    }
+
     vka_ub_free(&q);
     puts("t_android_ubdefer: ok");
     return 0;
