@@ -27,3 +27,64 @@ static inline int vkps_put(vkps *t, uint32_t id, const void *v, uint64_t serial,
     return 1;
 }
 static inline void vkps_free(vkps *t) { free(t->e); memset(t, 0, sizeof *t); }
+
+// PEANUTS: lazy ring of bindless pool descriptor sets (vka_tex.c DM_VK_POOL_RING). When a live slot is overwritten while an already-submitted command buffer may still
+// be reading the active set on the GPU (g_set_fence[cur] > done), rotate to a retired set (or lazily allocate up to VKPS_RING_MAX) instead of overwriting in flight.
+// Only sets with fence < cur_sub_fence are waitable so a mid-submission update never deadlocks on its own unsubmitted fence.
+enum { VKPS_RING_MAX = 4 };
+typedef struct {
+    uint64_t fence[VKPS_RING_MAX];
+    uint64_t seq[VKPS_RING_MAX];
+    int cur, n;
+    uint64_t rotations, waits, allocs;
+} vkps_ring;
+
+static inline void vkps_ring_init(vkps_ring *r) { memset(r, 0, sizeof *r); r->n = 1; }
+
+// Decide which set to write to before overwriting a live slot. Returns target index; sets *need_alloc = 1 when caller must allocate slot r->n first
+// (and call vkps_ring_commit_alloc on success or vkps_ring_fallback_wait on failure), or *wait_fence > 0 when caller must wait for GPU completion before writing.
+static inline int vkps_ring_pick(vkps_ring *r, uint64_t done, uint64_t cur_sub_fence, int *need_alloc, uint64_t *wait_fence) {
+    *need_alloc = 0; *wait_fence = 0;
+    if (r->n <= 0) r->n = 1;
+    if (r->fence[r->cur] <= done) return r->cur;
+    // Prefer a retired set with the highest synced seq to minimize delta descriptor writes.
+    int best = -1;
+    for (int i = 0; i < r->n; i++) {
+        if (i == r->cur || r->fence[i] > done) continue;
+        if (best < 0 || r->seq[i] > r->seq[best]) best = i;
+    }
+    if (best >= 0) { r->cur = best; r->rotations++; return best; }
+    if (r->n < VKPS_RING_MAX) { *need_alloc = 1; return r->n; }
+    // All sets are still in flight: pick the oldest already-submitted set (fence < cur_sub_fence) to wait on.
+    int old = -1;
+    for (int i = 0; i < r->n; i++) {
+        if (cur_sub_fence && r->fence[i] >= cur_sub_fence) continue;
+        if (old < 0 || r->fence[i] < r->fence[old]) old = i;
+    }
+    if (old < 0) return r->cur;
+    *wait_fence = r->fence[old];
+    if (old != r->cur) { r->cur = old; r->rotations++; }
+    r->waits++;
+    return old;
+}
+
+static inline int vkps_ring_commit_alloc(vkps_ring *r) {
+    int k = r->n++;
+    r->fence[k] = 0; r->seq[k] = 0;
+    r->cur = k; r->rotations++; r->allocs++;
+    return k;
+}
+
+// Allocation of a new ring set failed (OOM): wait on the oldest already-submitted set if any, else stay on cur without deadlocking on cur_sub_fence.
+static inline int vkps_ring_fallback_wait(vkps_ring *r, uint64_t done, uint64_t cur_sub_fence, uint64_t *wait_fence) {
+    *wait_fence = 0;
+    int old = -1;
+    for (int i = 0; i < r->n; i++) {
+        if (cur_sub_fence && r->fence[i] >= cur_sub_fence) continue;
+        if (old < 0 || r->fence[i] < r->fence[old]) old = i;
+    }
+    if (old < 0) return r->cur;
+    if (r->fence[old] > done) { *wait_fence = r->fence[old]; r->waits++; }
+    if (old != r->cur) { r->cur = old; r->rotations++; }
+    return old;
+}

@@ -9,6 +9,7 @@ enum { VKA_UB_MAX = 256 };
 
 typedef struct {
     uint64_t dst, n, cap;
+    uint64_t cov_tag;   // PEANUTS: other + 1 when every byte in [dst, dst + n) was written inline at g_gw_other == other (0 = unknown/mixed)
     uint8_t *data;
 } vka_ub_ent;
 
@@ -28,6 +29,8 @@ typedef struct {
     struct { uint64_t addr, size, seq, other, valid; int clean; } m[VKA_UBM_N];   // PEANUTS: clean: the shadow was read with every pending write known (vka_ub_memo_prev)
     int m_next, m_hash;
     uint64_t m_epoch;
+    uint64_t last_dst, last_n, last_tag;   // PEANUTS: most recent deferred inline write (O(1) coverage hit even after merging across other bumps)
+    int last_slot;
     vka_ub_ent e[VKA_UB_MAX];
 } vka_ub_q;
 
@@ -43,6 +46,9 @@ static inline void vka_ub_reset(vka_ub_q *q) {
     q->n = 0;
     q->lo = 0;
     q->hi = 0;
+    q->last_n = 0;
+    q->last_tag = 0;
+    q->last_slot = -1;
     // PEANUTS: deferred uniform updates keep several shadows (vka_ub_defer.h)
     vka_ub_memo_clear(q);
 }
@@ -112,17 +118,35 @@ static inline void vka_ub_apply(const vka_ub_q *q, uint64_t addr, void *out, siz
     }
 }
 
+// PEANUTS: if the newest overlapping deferred inline update covers all of [addr, addr + size) and every byte in that entry was written at `other` (no non-update GPU write since),
+// return a direct pointer to those bytes (the caller needs neither guest RAM nor g_gw overlay).
+static inline const uint8_t *vka_ub_covered(const vka_ub_q *q, uint64_t addr, uint64_t size, uint64_t other) {
+    uint64_t b = size <= UINT64_MAX - addr ? addr + size : UINT64_MAX;
+    if (!q->n || !size || b <= q->lo || addr >= q->hi) return NULL;
+    uint64_t want = other + 1;
+    if (q->last_n && q->last_tag == want && q->last_slot >= 0 && q->last_slot < q->n && q->last_dst <= addr && b <= q->last_dst + q->last_n)
+        return q->e[q->last_slot].data + (addr - q->e[q->last_slot].dst);
+    for (int i = q->n - 1; i >= 0; i--) {
+        uint64_t lo = q->e[i].dst, hi = lo + q->e[i].n;
+        if (lo >= b || addr >= hi) continue;
+        if (lo <= addr && b <= hi && q->e[i].cov_tag == want) return q->e[i].data + (addr - lo);
+        return NULL;
+    }
+    return NULL;
+}
+
 // Coalesce an inline update [dst, dst + n) into q, preserving write order.
 // Returns 1 if kept (setting *changed = 1 if bytes or bounds changed, 0 if an identical repeat was skipped), 0 if q is full or allocation failed.
-static inline int vka_ub_defer(vka_ub_q *q, uint64_t dst, uint64_t n, const void *data, int *changed) {
+static inline int vka_ub_defer_o(vka_ub_q *q, uint64_t dst, uint64_t n, const void *data, uint64_t other, int has_other, int *changed) {
     if (changed) *changed = 0;
     if (!n || dst > UINT64_MAX - n) return 0;
     uint64_t end = dst + n;
+    uint64_t tag = has_other ? other + 1 : 0;
     int slot = -1;
     for (int i = q->n - 1; i >= 0; i--) {
         uint64_t lo = q->e[i].dst, hi = lo + q->e[i].n;
         if (lo <= dst && end <= hi) {
-            if (!memcmp(q->e[i].data + (dst - lo), data, (size_t)n)) return 1;
+            if (!memcmp(q->e[i].data + (dst - lo), data, (size_t)n) && (!has_other || q->e[i].cov_tag == tag)) return 1;
             slot = i;
             break;
         }
@@ -146,8 +170,11 @@ static inline int vka_ub_defer(vka_ub_q *q, uint64_t dst, uint64_t n, const void
         q->e[slot].dst = new_lo;
         memcpy(q->e[slot].data + (dst - new_lo), data, (size_t)n);
         q->e[slot].n = need;
+        if (dst <= lo && end >= hi) q->e[slot].cov_tag = tag;
+        else if (q->e[slot].cov_tag != tag) q->e[slot].cov_tag = 0;
         if (new_lo < q->lo) q->lo = new_lo;
         if (new_hi > q->hi) q->hi = new_hi;
+        q->last_dst = dst; q->last_n = n; q->last_tag = tag; q->last_slot = slot;
     } else {
         if (q->n == VKA_UB_MAX) return 0;
         int i = q->n;
@@ -161,6 +188,7 @@ static inline int vka_ub_defer(vka_ub_q *q, uint64_t dst, uint64_t n, const void
         memcpy(q->e[i].data, data, (size_t)n);
         q->e[i].dst = dst;
         q->e[i].n = n;
+        q->e[i].cov_tag = tag;
         if (!q->n) {
             q->lo = dst;
             q->hi = end;
@@ -169,6 +197,7 @@ static inline int vka_ub_defer(vka_ub_q *q, uint64_t dst, uint64_t n, const void
             if (end > q->hi) q->hi = end;
         }
         q->n++;
+        q->last_dst = dst; q->last_n = n; q->last_tag = tag; q->last_slot = i;
     }
     // PEANUTS: deferred uniform updates keep several shadows (vka_ub_defer.h)
     q->seq++;
@@ -176,4 +205,8 @@ static inline int vka_ub_defer(vka_ub_q *q, uint64_t dst, uint64_t n, const void
     q->log[q->seq % VKA_UBL_N].hi = end;
     if (changed) *changed = 1;
     return 1;
+}
+
+static inline int vka_ub_defer(vka_ub_q *q, uint64_t dst, uint64_t n, const void *data, int *changed) {
+    return vka_ub_defer_o(q, dst, n, data, 0, 0, changed);
 }

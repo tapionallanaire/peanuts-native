@@ -232,6 +232,33 @@ int main(void) {
         assert(vka_ub_memo_prev(&q, BASE, 64, 7) < 0);                  // a flush drops them
     }
 
+    // PEANUTS: vka_ub_covered: direct copy when the newest overlapping entry covers [addr, addr + size) and every byte was written at `other`
+    vka_ub_reset(&q);
+    {
+        uint8_t blk[64], sub[16];
+        for (int i = 0; i < 64; i++) blk[i] = (uint8_t)(0x20 + i);
+        for (int i = 0; i < 16; i++) sub[i] = (uint8_t)(0x80 + i);
+        assert(vka_ub_defer_o(&q, BASE, 64, blk, 10, 1, &ch) == 1 && ch == 1);
+        const uint8_t *p = vka_ub_covered(&q, BASE, 64, 10);
+        assert(p && !memcmp(p, blk, 64));
+        const uint8_t *ps = vka_ub_covered(&q, BASE + 16, 16, 10);
+        assert(ps && !memcmp(ps, blk + 16, 16));
+        assert(!vka_ub_covered(&q, BASE, 64, 11));                     // intervening non-update GPU write invalidates coverage
+        assert(!vka_ub_covered(&q, BASE, 68, 10));                     // range extends past entry
+        // Identical repeat after other bumped to 11 must report changed=1 so g_gw sees the new inline write, and restores full coverage at 11
+        assert(vka_ub_defer_o(&q, BASE, 64, blk, 11, 1, &ch) == 1 && ch == 1);
+        assert(vka_ub_covered(&q, BASE, 64, 11) != NULL);
+        // Partial update at other=12 invalidates whole-entry coverage at 12 (some bytes are still from other=11),
+        // while the newly written sub-range itself IS covered at 12 via last_dst/last_n
+        assert(vka_ub_defer_o(&q, BASE + 16, 16, sub, 12, 1, &ch) == 1 && ch == 1);
+        assert(!vka_ub_covered(&q, BASE, 64, 12));
+        const uint8_t *psub = vka_ub_covered(&q, BASE + 16, 16, 12);
+        assert(psub && !memcmp(psub, sub, 16));
+        // Overwriting the whole entry at other=12 restores coverage
+        assert(vka_ub_defer_o(&q, BASE, 64, blk, 12, 1, &ch) == 1 && ch == 1);
+        assert(vka_ub_covered(&q, BASE, 64, 12) != NULL);
+    }
+
     vka_ub_free(&q);
     puts("t_android_ubdefer: ok");
     return 0;

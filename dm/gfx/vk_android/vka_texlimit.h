@@ -160,6 +160,18 @@ static inline int vktl_dead_kind(uint64_t cur_frame, uint64_t last_frame, int gp
     if (!gpu_owned || busy || fence_pending || !last_frame || cur_frame <= last_frame || cur_frame - last_frame < (uint64_t)VKTL_GPU_FRAMES) return 0;
     return newer_used ? 2 : owner_gone ? 1 : 0;
 }
+// PEANUTS: whether a dead GPU-written image (vktl_dead_kind != 0) is evicted now.
+// Orphaned images (kind == 1) always go. Superseded images (kind == 2) whose texture is still registered in a live bindless pool slot (in_pool) are pre-allocated transient
+// targets (e.g. id Tech 7 dynamic resolution steps sharing transient pool memory): evicting them writes g_null_view into their live bindless slot, causing 1-frame texture
+// dropouts and rebuild stalls when resolution steps back. Keep the newest ones up to VKTL_DEAD_POOL_CAP while image memory is within the cache limit and the system is not
+// under memory pressure; evict older ones past the cap (and all of them once over limit or pressed) so sweeping through many dynamic-resolution steps cannot grow VRAM unbounded.
+#define VKTL_DEAD_POOL_CAP (128 * VKTL_MIB)
+static inline int vktl_dead_evict(int kind, int in_pool, int over_lim, int pressed, uint64_t kept_bytes, uint64_t cap_bytes) {
+    if (!kind) return 0;
+    if (kind == 1) return 1;
+    if (!in_pool || over_lim || pressed) return 1;
+    return cap_bytes && kept_bytes > cap_bytes;
+}
 // PEANUTS begin: which GPU-written images the pressure door (allow_gpu above) may take. One the game draws in frame after frame and reads only while it draws it (the scene,
 // a shadow map, a reflection target) is drawn again before it is next read, so made again empty it loses nothing. One the game draws once and then only samples (a map of
 // the floor or terrain baked at an area load, a lookup or reflection texture made while loading) has its content nowhere else: made again it is zeros or garbage until the

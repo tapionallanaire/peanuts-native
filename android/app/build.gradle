@@ -233,7 +233,7 @@ def fpsLockerOf = { String game ->
                  'inverse_f32', 'frame_scaled_f32', 'target_scaled_f32', 'time_ratio_f32',
                  'flag_cap_u8', 'target_i32', 'zero_u16', 'time_step_pair_f32', 'constant_i32',
                  'elapsed_fps_f32', 'flag_cap_u32_gt', 'step_ticks_u32', 'target_offset_f32',
-                 'frame_offset_ms_f32', 'vsync_index_u32', 'vsync_floor_u32', 'zero_u8']
+                 'frame_offset_ms_f32', 'vsync_index_u32', 'vsync_floor_u32', 'zero_u8', 'constant_f32']
     // PEANUTS: reviewed typed rows include dynamic elapsed FPS and full-width state caps.
     (tsvRows(game, 'fpslocker') + tsvRows(game, 'fps_memory')).collect { c ->
         if (c.size() != 6 || !(c[1] ==~ /[0-9a-f]{32}/) || !(c[2] in kinds)
@@ -329,6 +329,17 @@ def optionsOf = { String game ->
             if (patch.size() != 6 || !(patch[2] ==~ /[0-9a-f]{32}/) || !(patch[3] ==~ /0x[0-9a-f]+/) || !(patch[4] ==~ /[0-9a-f]{8}/) || !(patch[5] ==~ /[0-9a-f]{8}/)) throw new GradleException("$game: invalid option_patch")
             [patch[2], 'm' + patch[3], patch[4], patch[5]].join(',')
         }.join('~')
+        def flKinds = ['zero_i32', 'target_f32', 'frame_ms_f32', 'frame_ms2_f32', 'vsync_u32', 'inverse_f32',
+                       'frame_scaled_f32', 'target_scaled_f32', 'time_ratio_f32', 'flag_cap_u8', 'target_i32',
+                       'zero_u16', 'time_step_pair_f32', 'constant_i32', 'elapsed_fps_f32', 'flag_cap_u32_gt',
+                       'step_ticks_u32', 'target_offset_f32', 'frame_offset_ms_f32', 'vsync_index_u32',
+                       'vsync_floor_u32', 'zero_u8', 'constant_f32']
+        def optFpsLocker = tsvRows(game, 'option_fpslocker').findAll { it.size() > 1 && it[1] == env }.collect { r ->
+            if (r.size() != 7 || !(r[2] ==~ /[0-9a-f]{32}/) || !(r[3] in flKinds)
+                    || !(r[4] ==~ /[@%]?0x[0-9a-f]+(\/0x[0-9a-f]+){0,4}/) || !(r[5] in ['1', '2']))
+                throw new GradleException("$game: invalid option_fpslocker row")
+            r[2..6].join(',')
+        }.join('~')
         if (c.size() > 4) {
             c.drop(4).collectMany { it.trim().split(/\s+/) as List }.each { tok ->
                 if (tok == 'restart' || tok == 'live') mode = tok
@@ -337,8 +348,8 @@ def optionsOf = { String game ->
                 else if (tok.startsWith('group=')) group = tok.substring('group='.length()).trim()   // PEANUTS: option groups
             }
         }
-        // PEANUTS: fields from the 8th on are <key>=<value> tokens, written only when set (Profile.parseOptions ignores keys it does not know): group=<name>
-        ([env, label, desc, mode, implies, needs, patches] + (group ? ['group=' + group] : [])).collect { it.replaceAll(/[\t\n\\"]/, ' ').replaceAll(/[;|]/, ',').trim() }.join('|')
+        // PEANUTS: fields from the 8th on are <key>=<value> tokens, written only when set (Profile.parseOptions ignores keys it does not know): group=<name>, fpslocker=<rows>
+        ([env, label, desc, mode, implies, needs, patches] + (group ? ['group=' + group] : []) + (optFpsLocker ? ['fpslocker=' + optFpsLocker] : [])).collect { it.replaceAll(/[\t\n\\"]/, ' ').replaceAll(/[;|]/, ',').trim() }.join('|')
     }.join(';')
 }
 // PEANUTS: option groups (game.tsv option_group rows: "<name>|<label>|<description>", ';' between them: Profile.optionGroups, column 44, after thermal_cap; local_play follows as column 45)

@@ -53,12 +53,24 @@ audio_clock	own
 option	DM_NVN_REPORT_VALUE_TS	GPU timing for dynamic resolution	Lets the game measure its GPU time, so its dynamic resolution lowers the resolution when the GPU falls behind. Restart the game to apply.	restart
 option	DM_VK_NO_OCCLUSION	No occlusion queries	Counts every object as visible instead of testing each one on the GPU. Faster on the tested Adreno 740 with Turnip. Restart the game to apply.	restart
 option	DM_VK_IR3_NOPREAMBLE	No shader preambles	Builds shaders without Turnip's preambles, which cost more than they save in this game's many short draws. Turnip only. Restart the game to apply.	restart
+option	DM_DOOM_HANDHELD_30	Handheld 30 fps profile	Tunes Umbra contribution culling, LOD scale, shadows, geo decals, GPU particles, light distance, light scattering, depth of field, and dynamic-resolution bounds (0.36 to 0.56) for locked 30 fps on Adreno 740 in Normal performance mode. Restart the game to apply.	restart
+# Reviewed idCVar memory rows for DM_DOOM_HANDHELD_30 on 1.15 (r_umbraMinContributionSize, r_lodScale, r_skipShadows, r_skipGeoDecals, r_lightDistanceFadeMultiplier, r_lightScattering, r_skipGPUParticles, r_dof, rs_minimumResolutionScale_Docked, rs_maximumResolutionScale_Docked)
+option_fpslocker	DM_DOOM_HANDHELD_30	3aaa4d3e5a1a0f88aebdb473568ed36d	constant_f32	0x7659f98/0xc	1	56:1
+option_fpslocker	DM_DOOM_HANDHELD_30	3aaa4d3e5a1a0f88aebdb473568ed36d	constant_f32	0x76a7f40/0xc	1	18:100
+option_fpslocker	DM_DOOM_HANDHELD_30	3aaa4d3e5a1a0f88aebdb473568ed36d	constant_i32	0x7699cb8/0x8	1	1:1
+option_fpslocker	DM_DOOM_HANDHELD_30	3aaa4d3e5a1a0f88aebdb473568ed36d	constant_i32	0x769a348/0x8	1	1:1
+option_fpslocker	DM_DOOM_HANDHELD_30	3aaa4d3e5a1a0f88aebdb473568ed36d	constant_f32	0x78dd008/0xc	1	25:100
+option_fpslocker	DM_DOOM_HANDHELD_30	3aaa4d3e5a1a0f88aebdb473568ed36d	zero_i32	0x788c200/0x8	1	0
+option_fpslocker	DM_DOOM_HANDHELD_30	3aaa4d3e5a1a0f88aebdb473568ed36d	constant_i32	0x7882a88/0x8	1	1:1
+option_fpslocker	DM_DOOM_HANDHELD_30	3aaa4d3e5a1a0f88aebdb473568ed36d	zero_i32	0x78d11b0/0x8	1	0
+option_fpslocker	DM_DOOM_HANDHELD_30	3aaa4d3e5a1a0f88aebdb473568ed36d	constant_f32	0x78da440/0xc	1	36:100
+option_fpslocker	DM_DOOM_HANDHELD_30	3aaa4d3e5a1a0f88aebdb473568ed36d	constant_f32	0x78da530/0xc	1	56:100
 # every phone: a correctness fix (the game's own GPU timing), README.md "Dynamic resolution"
 recommend	any	option.DM_NVN_REPORT_VALUE_TS=on
-# Snapdragon 8 Gen 2 (Adreno 740): 30 fps by default, 60 stays selectable; occlusion queries off and no preambles on Turnip (README.md, "Adreno 740")
+# Snapdragon 8 Gen 2 (Adreno 740): 30 fps by default, 60 stays selectable; occlusion queries off, no preambles, and handheld 30 fps detail profile on Turnip (README.md, "Adreno 740")
 recommend	gpu.vendor=0x5143,gpu.device=0x43050a01	fps_cap=30
 # Turnip on the Adreno 740 only: the measured speed options (README.md, "Adreno 740")
-recommend	driver.id=18,gpu.vendor=0x5143,gpu.device=0x43050a01	option.DM_VK_NO_OCCLUSION=on option.DM_VK_IR3_NOPREAMBLE=on
+recommend	driver.id=18,gpu.vendor=0x5143,gpu.device=0x43050a01	option.DM_VK_NO_OCCLUSION=on option.DM_VK_IR3_NOPREAMBLE=on option.DM_DOOM_HANDHELD_30=on
 
 # ---- Shader split ----
 shader_groups	/base/gameresources.resources/=base /base/gameresources_patch1.resources/=patch1 /base/gameresources_patch2.resources/=patch2

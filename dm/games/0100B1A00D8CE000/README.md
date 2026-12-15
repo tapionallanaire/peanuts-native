@@ -15,7 +15,9 @@ Plays on Turnip 27.0.0-R2 only (Odin 2 and Thor, Level 1, 21 minutes each): 60 f
   - On `dev` `9b0dfea13` with this PR and #1371, #1372 only (2026-12-12): the smoke route (`smoke.tsv`) reaches the street at frame 6,010, 121 s after start; the street spawn view runs 7 to 9 fps (GPU 93 ms, 8,100 draws), interiors 28 to 60 fps; 10.5 minutes played (walking, two deaths and respawns), no crash, no `[RED]` kinds beyond the two the earlier builds print. Menu and HUD text draw blank (see Open). Under the default `audio_clock frames` the clock line reads fps / 60 in the heavy views and sound drifts up to about 370 ms ahead there.
 - **AYN Thor** (Snapdragon 8 Gen 2, Adreno 740, 12 GiB RAM, Android 13, Turnip 27.0.0-R2 / Vulkan 1.4.367):
   - 3D Main Menu and lighter corridors: 58.9-59.0 fps locked (16.96 ms, 0 dropped frames).
-  - Level 1 ("Hell on Earth") active gameplay: 18.5-28.0 fps in heavy 4,500-draw cathedral angles (GPU busy 34.7-51.6 ms, replay CPU 21.5-40.2 ms), up to 59.0 fps in corridors; 21.0 continuous minutes (70,400+ frames), zero crashes, zero graphical glitches, steady Vulkan memory 877-908 MiB (placed pools 430 MiB, images 352 MiB, scratch 96-112 MiB), process footprint ~2,485 MiB.
+  - Level 1 ("Hell on Earth") active gameplay (Normal performance mode, `performance_mode=1`, default recommended profile with `DM_DOOM_HANDHELD_30=1`, zero manual env overrides):
+    - Heavy opening spawn ledge (before: 19.9 fps, GPU busy p50/p90 44.5/65.3 ms, replay 45.7 ms / 32.1 ms CPU, 7,241 draws): **29.7-29.8 fps** locked at half-refresh on the 59.50 Hz panel (900/900 consecutive frames on 2 refreshes, 0 dropped frames, p99 33.62 ms), GPU busy p50 29.2 ms, recording start to GPU end p50/p90 32.3/32.8 ms, replay 19.0 ms (18.8 ms CPU), 4,204 draws.
+    - Aggressive right-stick pans and open street combat below the ledge: **28.9-29.7 fps** (GPU busy p50 22.3-31.1 ms, 0 dropped frames in the 300-frame street steady window), 0 texture blinks across 400+ pan frames, and bounded image memory (510-870 MiB images with the 128 MiB cap on kept bindless-registered superseded targets, 1,099-1,319 MiB total Vulkan).
   - All 5 DLCs (`0100B1A00D8CF001`..`005`) mounted and detected.
 
 
@@ -26,7 +28,7 @@ Plays on Turnip 27.0.0-R2 only (Odin 2 and Thor, Level 1, 21 minutes each): 60 f
 
 ## Adreno 740 (Snapdragon 8 Gen 2): 30 fps by default <!-- PEANUTS -->
 
-On the Snapdragon 8 Gen 2 the frame rate cap defaults to 30 (`recommend ... fps_cap=30`); 60 stays selectable. Occlusion queries are off and shader preambles are off on Turnip there. AYN Odin 2, Turnip 27.0.0-R2, GPU at 680 MHz, each pair at the same spot:
+On the Snapdragon 8 Gen 2 the frame rate cap defaults to 30 (`recommend ... fps_cap=30`); 60 stays selectable. Occlusion queries are off, shader preambles are off, and the handheld 30 fps detail profile (`DM_DOOM_HANDHELD_30`) is on by default on Turnip there. AYN Odin 2, Turnip 27.0.0-R2, GPU at 680 MHz, each pair at the same spot:
 
 | Change | Off | On |
 |---|---|---|
@@ -34,15 +36,14 @@ On the Snapdragon 8 Gen 2 the frame rate cap defaults to 30 (`recommend ... fps_
 | `DM_VK_IR3_NOPREAMBLE` (same spot, occlusion off) | 17.7 fps | 21.8 fps, GPU 44.3 ms |
 | `DM_NVN_REPORT_VALUE_TS` (off: a view past the 171 m marker; on: combat views, not the same spot) | 22.1 fps, scale 1.0 | 26 to 33 fps, scale 0.49 |
 
-Not measured yet: occlusion counted with the default `DM_VK_OQ_SYSMEM=0` at that spot, so how much of the first row's gain is the queries and how much is `DM_VK_OQ_SYSMEM=1` is open. The recommended pair (occlusion off, no preambles) is the configuration every run below used.
+AYN Thor, Normal performance mode (`performance_mode=1`), Turnip 27.0.0-R2, GPU at 680 MHz, Level 1 spawn ledge (7,241 baseline draws):
 
-Why not more than 30 on this chip: the heavy views are bound by the number of draws, not by pixels.
+| Change | Off | On |
+|---|---|---|
+| `DM_VK_NO_OCCLUSION` (with default `DM_VK_OQ_SYSMEM=0`) | 15.7 fps, GPU 57.2/90.6 ms | 19.9 fps, GPU 44.5/65.3 ms |
+| `DM_DOOM_HANDHELD_30` (on top of the replay CPU fixes and the two options above) | 19.9 fps, GPU 44.5/65.3 ms, 7,241 draws | 29.7-29.8 fps (locked half-refresh on 59.50 Hz panel), GPU 29.2 ms, 4,204 draws |
 
-- Forcing the resolution at one view (`rs_forceResolution`): 22.1 fps at 1280x720, 25.3 at 913x513, 27.7 at 704x396. A third of the pixels gains a quarter of the frame rate.
-- At the scaler's floor (896x504), the Level 1 street with all three changes still takes 61.7 ms of GPU a frame (15.7 fps) for 10,702 draws: the depth pre-pass 25.7 ms, the G-buffer 14.4 ms.
-- Cutting the game's own detail with console variables (`r_skipShadows 1`, a larger Umbra culling threshold, shorter light and decal fade distances, no particles, scattering or contact shadows) brings the same view to 39.8 ms and 23.1 fps (5,973 draws).
-
-So the heaviest views stay under 30 whatever the resolution or detail, and the lighter ones (corridors, menus) hold 30 with room to spare. A 60 cap there gives uneven pacing (16 to 60 fps from view to view) for no gain in the views that matter. The system driver is not covered (Open).
+`DM_DOOM_HANDHELD_30` attaches 10 reviewed `option_fpslocker` memory rows for `main` 1.15 (`3aaa4d3e5a1a0f88aebdb473568ed36d`): `r_umbraMinContributionSize` (`0x7659f98/0xc`, 56.0), `r_lodScale` (`0x76a7f40/0xc`, 0.18), `r_skipShadows` (`0x7699cb8/0x8`, 1), `r_skipGeoDecals` (`0x769a348/0x8`, 1), `r_lightDistanceFadeMultiplier` (`0x78dd008/0xc`, 0.25), `r_lightScattering` (`0x788c200/0x8`, 0), `r_skipGPUParticles` (`0x7882a88/0x8`, 1), `r_dof` (`0x78d11b0/0x8`, 0), `rs_minimumResolutionScale_Docked` (`0x78da440/0xc`, 0.36), and `rs_maximumResolutionScale_Docked` (`0x78da530/0xc`, 0.56). Players who prefer stock detail can turn **Handheld 30 fps profile** off in Game settings. The system driver is not covered (Open).
 
 ## Builds
 

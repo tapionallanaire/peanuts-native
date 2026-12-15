@@ -1082,16 +1082,32 @@ static _Atomic uint64_t g_gw_other;   // PEANUTS: writes to g_gw that are not in
 uint64_t vka_tex_gw_other(void) { return atomic_load_explicit(&g_gw_other, memory_order_relaxed); }
 int vka_tex_gw_has(void) { return atomic_load_explicit(&g_ngw_atom, memory_order_acquire) != 0; }   // PEANUTS
 static void gw_add(int kind, uint64_t dst, uint64_t n, uint64_t src, uint32_t value, const void *data) {
-    if (kind != GW_UPDATE) atomic_fetch_add_explicit(&g_gw_other, 1, memory_order_relaxed);
-    if (!n) return;
+    if (!n) { if (kind != GW_UPDATE) atomic_fetch_add_explicit(&g_gw_other, 1, memory_order_relaxed); return; }
     vka_tbuf_wrote(dst, n);   // (images of buffer textures over it are copied again at their next use)
     pthread_mutex_lock(&g_tmu);
     gw_grow();   // PEANUTS: (g_gwbits)
     if (kind == GW_OPAQUE)   // the same range again in this submission (a storage buffer bound by draw after draw): one entry, at the newest place
         for (int i = g_ngw - 1; i >= 0 && i >= g_ngw - 16 && !g_gw[i].fence; i--) if (g_gw[i].kind == GW_OPAQUE && g_gw[i].lo == dst && g_gw[i].hi == dst + n) {
+            // PEANUTS: when no newer write in g_gw overlaps [dst, dst + n), repeating the same opaque range cannot invalidate any clean UBO shadow
+            // and does not change overlap order, so update seq in place without moving/reindexing g_gwix (skips ~4,700 unindex+reindex cycles/frame in DOOM Eternal).
+            int cross = 0;
+            for (int k = i + 1; k < g_ngw && !cross; k++) if (g_gw[k].lo < dst + n && dst < g_gw[k].hi) cross = 1;
+            if (!cross) {
+                g_gw[i].seq = g_gwseq++;
+                atomic_store_explicit(&g_gwseq_atom, g_gwseq, memory_order_release);
+                if (value && !g_gw[i].value) {
+                    g_gw[i].value = value;
+                    atomic_fetch_add_explicit(&g_gw_tb, 1, memory_order_relaxed);
+                    gwf_add(&g_gwtbf, dst, dst + n);
+                    vksx_insert(&g_gwix[GWIX_TB], (uint32_t)i, dst, dst + n);
+                }
+                pthread_mutex_unlock(&g_tmu); return;
+            }
+            atomic_fetch_add_explicit(&g_gw_other, 1, memory_order_relaxed);
             gwix_unindex_from(i);   // PEANUTS
             gw_t w = g_gw[i]; memmove(&g_gw[i], &g_gw[i + 1], (size_t)(g_ngw - 1 - i) * sizeof *g_gw); w.seq = g_gwseq++; atomic_store_explicit(&g_gwseq_atom, g_gwseq, memory_order_release); /* PEANUTS */ if (value && !w.value) { atomic_fetch_add_explicit(&g_gw_tb, 1, memory_order_relaxed); gwf_add(&g_gwtbf, dst, dst + n); } w.value |= value; /* PEANUTS: a storage texel buffer's flag stays (vka_tex_gw_tbuf), counted in g_gw_tb */ g_gw[g_ngw - 1] = w;
             gwix_index_from(i); pthread_mutex_unlock(&g_tmu); return; }   // PEANUTS: gwix_index_from
+    if (kind != GW_UPDATE) atomic_fetch_add_explicit(&g_gw_other, 1, memory_order_relaxed);
     if (kind == GW_UPDATE)   // the same, adjacent or overlapping inline update range in this submission: coalesce in place (PEANUTS: avoids O(N^2) g_gw growth on UBO rings)
         for (int i = g_ngw - 1; i >= 0 && i >= g_ngw - 16 && !g_gw[i].fence && !g_gw[i].queued; i--) {
             if (g_gw[i].kind == GW_COPY) break;
@@ -1109,13 +1125,16 @@ static void gw_add(int kind, uint64_t dst, uint64_t n, uint64_t src, uint32_t va
                         if (!p) break;
                         g_gw[i].data = p; g_gw[i].cap = nc;
                     }
-                    if (new_lo < g_gw[i].lo) memmove(g_gw[i].data + (g_gw[i].lo - new_lo), g_gw[i].data, (size_t)(g_gw[i].hi - g_gw[i].lo));
+                    uint64_t old_lo = g_gw[i].lo, old_hi = g_gw[i].hi;
+                    if (new_lo < old_lo) memmove(g_gw[i].data + (old_lo - new_lo), g_gw[i].data, (size_t)(old_hi - old_lo));
                     memcpy(g_gw[i].data + (dst - new_lo), data, (size_t)n);
-                    gwix_unindex_from(i);   // PEANUTS: (before its range changes)
-                    g_gw[i].lo = new_lo; g_gw[i].hi = new_hi;
-                    gw_t w = g_gw[i]; memmove(&g_gw[i], &g_gw[i + 1], (size_t)(g_ngw - 1 - i) * sizeof *g_gw); w.seq = g_gwseq++;
-                    g_gw[g_ngw - 1] = w;
-                    gwf_add(&g_gwf, dst, dst + n); gwix_index_from(i);   // PEANUTS: gwix_index_from
+                    if (new_lo != old_lo || new_hi != old_hi) {
+                        vksx_remove(&g_gwix[GWIX_ALL], (uint32_t)i, old_lo, old_hi);
+                        g_gw[i].lo = new_lo; g_gw[i].hi = new_hi;
+                        vksx_insert(&g_gwix[GWIX_ALL], (uint32_t)i, new_lo, new_hi);
+                    }
+                    g_gw[i].seq = g_gwseq++;
+                    gwf_add(&g_gwf, dst, dst + n);
                     atomic_store_explicit(&g_gwseq_atom, g_gwseq, memory_order_release);
                     pthread_mutex_unlock(&g_tmu); return;
                 }
@@ -2486,9 +2505,9 @@ static void img_dead_sweep_locked(uint64_t cur_frame);   // PEANUTS: dead GPU-wr
 static void vka_tex_prune_locked(void) {
     uint64_t cur_frame = vka_frame();
     if (!cur_frame) return;
-    img_dead_sweep_locked(cur_frame);   // PEANUTS: before the limit: dead render targets go whatever the cache's size
     vktl_cfg cfg = img_cfg();
     img_limit_update(cur_frame);
+    img_dead_sweep_locked(cur_frame);   // PEANUTS: after img_limit_update so g_img_lim and g_psi.pressed are current for bindless superseded targets
     int pressed = g_psi.pressed;
     uint64_t limit_bytes = g_img_lim, total_bytes = g_img_bytes + vka_imem_zbytes();
     // DM_VK_PRUNE_MS=<ms> (0, the default: all at once): the most replay-thread time a frame gives to evictions. A prune takes the cache from its limit down a sixteenth,
@@ -2668,6 +2687,10 @@ static vka_img *img_create_gl(const tex_t *t, const vka_fmt *f) {
     return im;
 }
 // PEANUTS end
+static int sidx_has(uint64_t serial);
+static void fill_null_slots_for_serial(uint64_t serial, vka_img *im);
+static _Thread_local int t_in_tex_prepare;
+static VkDescriptorSet g_sets[VKPS_RING_MAX];
 vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
     if (!t || !t->serial || !vka_ok()) return NULL;
     pthread_mutex_lock(&g_tmu);
@@ -2800,7 +2823,10 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
     }
     if (im) { im->last_frame = vka_frame(); im->last_fence = vka_fence_last(); }
     map_put(t->serial, im);
+    int need_fill = im && cb && g_sets[0] && !t_in_tex_prepare && sidx_has(t->serial);
+    if (need_fill) im->holds++;
     pthread_mutex_unlock(&g_tmu);
+    if (need_fill) fill_null_slots_for_serial(t->serial, im);
     if (throttle) vka_up_throttle();
     return im;
 }
@@ -3151,13 +3177,35 @@ void mtl_tex_release(tex_t *t) {
 // image is never a prune candidate, and a texture finds an image again only by storage and shape (vka_tex_get's same_shape scan). Unity's dynamic resolution draws its
 // targets at a new size over the same memory (1530x861, 1361x766, 1516x853, ...), so every size made an image and the old ones stayed until the GPU ran out of memory.
 // Every 60 frames, whatever the cache's limit, the dead ones (vktl_dead_kind) are evicted. DM_VK_IMG_DEAD=0 (live): counted and logged only
+static int dead_newest_cmp(const void *a, const void *b) {
+    const vka_img *ia = *(const vka_img *const *)a, *ib = *(const vka_img *const *)b;
+    return ia->last_frame > ib->last_frame ? -1 : ia->last_frame < ib->last_frame ? 1 : 0;
+}
 static void img_dead_sweep_locked(uint64_t cur_frame) {
     static uint64_t next;
     if (cur_frame < next) return;
     next = cur_frame + 60;
     int on = VKA_ENV("DM_VK_IMG_DEAD", 1);   // (live: VKA_ENV caches it per call site)
-    static vka_img **dead; static int cap; int nd = 0, n1 = 0, n2 = 0; uint64_t b1 = 0, b2 = 0;
-    if (cap < g_nlive) { vka_img **d = realloc(dead, (size_t)(g_nlive + 256) * sizeof *d); if (!d) return; dead = d; cap = g_nlive + 256; }
+    static vka_img **dead, **kept; static uint8_t *in_pool; static int cap; int nd = 0, nk = 0, n1 = 0, n2 = 0, n2_kept = 0; uint64_t b1 = 0, b2 = 0, b2_kept = 0;
+    if (cap < g_nlive) {
+        int ncap = g_nlive + 256;
+        vka_img **d = realloc(dead, (size_t)ncap * sizeof *d);
+        vka_img **kp = realloc(kept, (size_t)ncap * sizeof *kp);
+        uint8_t *ip = realloc(in_pool, (size_t)ncap * sizeof *ip);
+        if (!d || !kp || !ip) { if (d) dead = d; if (kp) kept = kp; if (ip) in_pool = ip; return; }
+        dead = d; kept = kp; in_pool = ip; cap = ncap;
+    }
+    uint64_t before = g_img_bytes + vka_imem_zbytes();
+    int over_lim = g_img_lim && before > g_img_lim, pressed = g_psi.pressed;
+    memset(in_pool, 0, (size_t)g_nlive);
+    if (!over_lim && !pressed) {
+        for (int i = 0; i < g_ntreg; i++) {
+            const treg_ent *t = treg_at(i); int id = treg_id(i);
+            if (!t->t.serial || id >= TREG_GPU) continue;
+            smap_ent *e = map_get(t->t.serial);
+            if (e && e->im && e->im->live_ix >= 0 && e->im->live_ix < g_nlive) in_pool[e->im->live_ix] = 1;
+        }
+    }
     uint64_t done_fence = vka_done();
     for (int i = 0; i < g_nlive; i++) {
         vka_img *im = g_live[i];
@@ -3166,21 +3214,38 @@ static void img_dead_sweep_locked(uint64_t cur_frame) {
         int fence_pending = im->last_fence && done_fence < im->last_fence, newer = 0, gone = 0;
         if (busy || fence_pending || !im->last_frame || cur_frame <= im->last_frame || cur_frame - im->last_frame < (uint64_t)VKTL_GPU_FRAMES) continue;   // (the rule's cheap part first: no walk for an image in use)
         if (im->mem) { int k; for (vka_img *o = live_first(im->mem, &k); o && !newer; o = live_next(o, im->mem, &k)) newer = o != im && o->last_frame > im->last_frame; }
-        if (!newer) { const void *own = g_tex_own.klen ? nvn_hm_get(&g_tex_own, &im->serial) : NULL; gone = own && !tex_obj_holds((uintptr_t)own, im->serial); }
+        if (!newer || in_pool[i]) { const void *own = g_tex_own.klen ? nvn_hm_get(&g_tex_own, &im->serial) : NULL; gone = own && !tex_obj_holds((uintptr_t)own, im->serial); }
         int kind = vktl_dead_kind(cur_frame, im->last_frame, 1, busy, fence_pending, newer, gone);
         if (!kind) continue;
+        if (!vktl_dead_evict(kind, in_pool[i] && !gone, over_lim, pressed, 0, VKTL_DEAD_POOL_CAP)) { kept[nk++] = im; continue; }
         if (kind == 1) { n1++; b1 += im->bytes; } else { n2++; b2 += im->bytes; }
         dead[nd++] = im;
     }
-    if (!nd) return;
-    uint64_t before = g_img_bytes + vka_imem_zbytes();
+    if (nk) {
+        if (nk > 1) qsort(kept, (size_t)nk, sizeof *kept, dead_newest_cmp);
+        for (int i = 0; i < nk; i++) {
+            vka_img *im = kept[i];
+            if (vktl_dead_evict(2, 1, over_lim, pressed, b2_kept + im->bytes, VKTL_DEAD_POOL_CAP)) {
+                n2++; b2 += im->bytes; dead[nd++] = im;
+            } else {
+                n2_kept++; b2_kept += im->bytes;
+            }
+        }
+    }
+    if (!nd) {
+        static _Atomic int nlog_kept;
+        if (n2_kept && atomic_fetch_add(&nlog_kept, 1) < 8)
+            VLOG("dead GPU-written images: %d bindless-registered superseded kept (%.1f MiB; %d live, %.0f/%.0f MiB)",
+                 n2_kept, b2_kept / 1048576.0, g_nlive, before / 1048576.0, g_img_lim / 1048576.0);
+        return;
+    }
     if (on) for (int i = 0; i < nd; i++) img_evict_locked(dead[i]);   // (collected first: an eviction changes g_live)
     uint64_t after = g_img_bytes + vka_imem_zbytes();
     if (on) { g_img_evict_n += (uint64_t)nd; g_img_evict_b += before > after ? before - after : 0; }
     static _Atomic int nlog;   // (a line per sweep that found any, the first 64)
     if (atomic_fetch_add(&nlog, 1) < 64)
-        VLOG("dead GPU-written images: %d superseded (%.1f MiB), %d orphaned (%.1f MiB)%s; %d live, %.0f MiB of images (DM_VK_IMG_DEAD=%d)",
-             n2, b2 / 1048576.0, n1, b1 / 1048576.0, on ? ", evicted" : ", kept", g_nlive, after / 1048576.0, on);
+        VLOG("dead GPU-written images: %d superseded (%.1f MiB), %d orphaned (%.1f MiB)%s (%d bindless kept, %.1f MiB); %d live, %.0f MiB of images (DM_VK_IMG_DEAD=%d)",
+             n2, b2 / 1048576.0, n1, b1 / 1048576.0, on ? ", evicted" : ", kept", n2_kept, b2_kept / 1048576.0, g_nlive, after / 1048576.0, on);
 }
 // PEANUTS end
 // Linear textures the GPU wrote in this submission. Metal makes a linear texture on the pool buffer, so what the GPU renders there is in guest memory for the CPU to read
@@ -3843,7 +3908,19 @@ void mtl_tex_write_region(const tex_t *t, unsigned level, unsigned layer0, const
 static samp_par *g_sreg; static int g_nsreg;
 static int *g_sdirty; static int g_nsd, g_sdcap;
 static uint8_t *g_sdflag;
-static VkDescriptorSetLayout g_dsl; static VkDescriptorPool g_dpool; static VkDescriptorSet g_set;
+static VkDescriptorSetLayout g_dsl;
+static VkDescriptorPool g_dpools[VKPS_RING_MAX];
+static vkps_ring g_set_ring;
+static _Atomic int g_set_cur;
+static _Atomic uint64_t g_set_cur_fence;
+static _Atomic uint64_t g_cur_sub_fence;
+static VkSampler g_sv_samp[4096 * 8];
+enum { SLOG_CAP = 1 << 16, SLOG_MASK = SLOG_CAP - 1 };
+typedef struct { uint32_t id; uint8_t b; } slog_ent;
+static slog_ent g_slog[SLOG_CAP];
+static uint64_t g_slog_head;
+static uint32_t g_pool_nb;
+#define g_set (g_sets[g_set_ring.cur])
 static uint32_t g_ntex_slots, g_nsamp_slots, g_nimg_slots;
 typedef struct { samp_par p; VkSampler s; } samp_ent; static samp_ent *g_samp; static int g_nsamp;
 static VkSampler (*g_sres)[2]; static int g_nsres;   // PEANUTS: registered sampler and its nearest-only variant, found once per registration
@@ -4000,18 +4077,56 @@ static void bindless_init_once(void) {
     VkDescriptorBindingFlags bf = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT, bfs[4] = {bf, bf, bf, 0};
     VkDescriptorPoolSize ps[4] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, g_ntex_slots}, {VK_DESCRIPTOR_TYPE_SAMPLER, g_nsamp_slots}, {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, g_nimg_slots}};
     uint32_t nb = g_nimg_slots ? 3 : 2;
+    g_pool_nb = nb;
     int pfb = pfb_avail();   // (the pool reads' bitmap has a set of its own, made with it: "Texture pool reads")
     VkDescriptorSetLayoutBindingFlagsCreateInfo bfi = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO, .bindingCount = nb, .pBindingFlags = bfs};
     VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .pNext = &bfi, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT, .bindingCount = nb, .pBindings = b};
     VkDescriptorPoolCreateInfo pi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT, .maxSets = 1, .poolSizeCount = nb, .pPoolSizes = ps};
     VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorSetCount = 1, .pSetLayouts = &g_dsl};
     VkResult r;
-    if ((r = vk.vkCreateDescriptorSetLayout(V.dev, &li, NULL, &g_dsl)) || (r = vk.vkCreateDescriptorPool(V.dev, &pi, NULL, &g_dpool)) || ((ai.descriptorPool = g_dpool), (r = vk.vkAllocateDescriptorSets(V.dev, &ai, &g_set)))) {
-        VRED("bindless set (%u textures, %u samplers, %u images): %d", g_ntex_slots, g_nsamp_slots, g_nimg_slots, r); g_set = VK_NULL_HANDLE; return; }
+    if ((r = vk.vkCreateDescriptorSetLayout(V.dev, &li, NULL, &g_dsl)) || (r = vk.vkCreateDescriptorPool(V.dev, &pi, NULL, &g_dpools[0])) || ((ai.descriptorPool = g_dpools[0]), (r = vk.vkAllocateDescriptorSets(V.dev, &ai, &g_sets[0])))) {
+        VRED("bindless set (%u textures, %u samplers, %u images): %d", g_ntex_slots, g_nsamp_slots, g_nimg_slots, r); g_sets[0] = VK_NULL_HANDLE; return; }
+    vkps_ring_init(&g_set_ring);
+    atomic_store_explicit(&g_set_cur, 0, memory_order_release);
+    atomic_store_explicit(&g_set_cur_fence, 0, memory_order_relaxed);
     VLOG("bindless tables: %u textures, %u samplers, %u images (update after bind)%s", g_ntex_slots, g_nsamp_slots, g_nimg_slots, pfb ? "; the pool reads' bitmap in a set of its own" : "");
 }
-VkDescriptorSet vka_bindless_set(void) { return g_set; }
-uint32_t vka_bindless_tex_slots(void) { return g_set ? g_ntex_slots : 0; }   // PEANUTS: the sampled table's length (vka_shader.c tabpool clamps the IDs a module loads to it)
+static int alloc_pool_set(int slot) {
+    if (slot <= 0 || slot >= VKPS_RING_MAX || !g_dsl || !g_pool_nb) return 0;
+    VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, g_ntex_slots}, {VK_DESCRIPTOR_TYPE_SAMPLER, g_nsamp_slots}, {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, g_nimg_slots}};
+    VkDescriptorPoolCreateInfo pi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT, .maxSets = 1, .poolSizeCount = g_pool_nb, .pPoolSizes = ps};
+    VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorSetCount = 1, .pSetLayouts = &g_dsl};
+    VkDescriptorPool dp = VK_NULL_HANDLE; VkDescriptorSet ds = VK_NULL_HANDLE;
+    VkResult r = vk.vkCreateDescriptorPool(V.dev, &pi, NULL, &dp);
+    if (!r) { ai.descriptorPool = dp; r = vk.vkAllocateDescriptorSets(V.dev, &ai, &ds); }
+    if (r || !ds) {
+        if (dp) vk.vkDestroyDescriptorPool(V.dev, dp, NULL);
+        VRED_ONCE("bindless pool ring: cannot allocate set %d/%d: %d", slot + 1, VKPS_RING_MAX, r);
+        return 0;
+    }
+    g_dpools[slot] = dp; g_sets[slot] = ds;
+    return 1;
+}
+VkDescriptorSet vka_bindless_set(void) {
+    int cur = atomic_load_explicit(&g_set_cur, memory_order_acquire);
+    uint64_t sf = atomic_load_explicit(&g_cur_sub_fence, memory_order_relaxed);
+    if (sf && atomic_load_explicit(&g_set_cur_fence, memory_order_relaxed) != sf) {
+        pthread_mutex_lock(&g_tmu);
+        cur = g_set_ring.cur;
+        if (sf > g_set_ring.fence[cur]) g_set_ring.fence[cur] = sf;
+        atomic_store_explicit(&g_set_cur_fence, g_set_ring.fence[cur], memory_order_relaxed);
+        pthread_mutex_unlock(&g_tmu);
+    }
+    return g_sets[cur];
+}
+uint32_t vka_bindless_tex_slots(void) { return g_sets[0] ? g_ntex_slots : 0; }   // PEANUTS: the sampled table's length (vka_shader.c tabpool clamps the IDs a module loads to it)
+void vka_tex_ring_stats(uint64_t *rotations, uint64_t *waits, int *nsets) {
+    pthread_mutex_lock(&g_tmu);
+    if (rotations) *rotations = g_set_ring.rotations;
+    if (waits) *waits = g_set_ring.waits;
+    if (nsets) *nsets = g_sets[0] ? g_set_ring.n : 0;
+    pthread_mutex_unlock(&g_tmu);
+}
 VkDescriptorSetLayout vka_bindless_layout(void) { return g_dsl; }
 // PEANUTS: the tables made before the first pipeline layout (vka_pso.c layout_slow). They were made at the first frame's textures (vka_tex_prepare), so a layout made
 // before the game's first frame (the startup prewarm, the preparing step) had set 0 alone: another layout than the same shaders' at a draw of a later run, and the
@@ -4028,18 +4143,95 @@ static void dirty(int **list, int *n, int *cap, uint8_t **flag, int nslots, int 
     if (*n == *cap) { *cap = *cap ? *cap * 2 : 256; *list = realloc(*list, (size_t)*cap * sizeof **list); }
     (*list)[(*n)++] = id;
 }
-static void treg(int id, const tex_t *t, const view_t *v, int img) {
+// PEANUTS: O(1) serial -> registered GPU pool IDs index (under g_tmu), used by vka_tex_get to fill null bindless slots immediately when a texture's image is first created.
+typedef struct { uint64_t serial; int32_t head; } ser_head_ent;
+typedef struct { int32_t next, prev; } sidx_link;
+static ser_head_ent *g_ser_tab; static uint32_t g_ser_cap, g_ser_cnt, g_ser_tomb;
+static sidx_link *g_sidx; static int g_sidx_cap;
+static inline uint64_t ser_hash(uint64_t x) { x ^= x >> 33; x *= 0xff51afd7ed558ccdull; x ^= x >> 33; return x; }
+static void ser_rehash(uint32_t ncap) {
+    ser_head_ent *nt = calloc(ncap, sizeof *nt);
+    if (!nt) return;
+    uint32_t mask = ncap - 1;
+    for (uint32_t i = 0; i < g_ser_cap; i++) {
+        if (g_ser_tab[i].serial == 0 || g_ser_tab[i].serial == ~0ull) continue;
+        uint32_t p = (uint32_t)ser_hash(g_ser_tab[i].serial) & mask;
+        while (nt[p].serial) p = (p + 1) & mask;
+        nt[p] = g_ser_tab[i];
+    }
+    free(g_ser_tab); g_ser_tab = nt; g_ser_cap = ncap; g_ser_tomb = 0;
+}
+static ser_head_ent *ser_find(uint64_t serial, int create) {
+    if (!serial) return NULL;
+    if (create && (!g_ser_cap || (g_ser_cnt + g_ser_tomb + 1) * 2 >= g_ser_cap)) {
+        uint32_t nc = g_ser_cap ? (g_ser_cnt * 4 >= g_ser_cap ? g_ser_cap * 2 : g_ser_cap) : 1024;
+        ser_rehash(nc);
+    }
+    if (!g_ser_cap) return NULL;
+    uint32_t mask = g_ser_cap - 1, p = (uint32_t)ser_hash(serial) & mask, first_tomb = UINT32_MAX;
+    for (uint32_t step = 0; step < g_ser_cap; step++) {
+        uint64_t k = g_ser_tab[p].serial;
+        if (k == serial) return &g_ser_tab[p];
+        if (k == 0) {
+            if (!create) return NULL;
+            uint32_t dst = first_tomb != UINT32_MAX ? first_tomb : p;
+            if (first_tomb != UINT32_MAX) g_ser_tomb--;
+            g_ser_tab[dst] = (ser_head_ent){serial, 0};
+            g_ser_cnt++;
+            return &g_ser_tab[dst];
+        }
+        if (k == ~0ull && first_tomb == UINT32_MAX) first_tomb = p;
+        p = (p + 1) & mask;
+    }
+    return NULL;
+}
+static int sidx_has(uint64_t serial) { ser_head_ent *e = ser_find(serial, 0); return e && e->head > 0; }
+static void sidx_del(uint64_t serial, int id) {
+    if (!serial || id <= 0 || id >= g_sidx_cap) return;
+    ser_head_ent *e = ser_find(serial, 0);
+    if (!e) return;
+    int32_t pv = g_sidx[id].prev, nx = g_sidx[id].next;
+    if (pv) g_sidx[pv].next = nx;
+    else if (e->head == id) e->head = nx;
+    if (nx) g_sidx[nx].prev = pv;
+    g_sidx[id] = (sidx_link){0, 0};
+    if (!e->head) { e->serial = ~0ull; g_ser_cnt--; g_ser_tomb++; }
+}
+static void sidx_add(uint64_t serial, int id) {
+    if (!serial || id <= 0 || id >= TREG_GPU) return;
+    if (id >= g_sidx_cap) {
+        int nc = g_sidx_cap ? g_sidx_cap : 1024;
+        while (nc <= id) nc *= 2;
+        if (nc > TREG_GPU) nc = TREG_GPU;
+        sidx_link *p = realloc(g_sidx, (size_t)nc * sizeof *p);
+        if (!p) return;
+        memset(p + g_sidx_cap, 0, (size_t)(nc - g_sidx_cap) * sizeof *p);
+        g_sidx = p; g_sidx_cap = nc;
+    }
+    ser_head_ent *e = ser_find(serial, 1);
+    if (!e) return;
+    int32_t h = e->head;
+    g_sidx[id].next = h; g_sidx[id].prev = 0;
+    if (h) g_sidx[h].prev = id;
+    e->head = id;
+}
+void vka_tex_reg_apply(int id, const tex_t *t, const view_t *v, int img, uint64_t pgen) {
     if (id <= 0) return;
     pthread_mutex_lock(&g_tmu);
     treg_ent *e = treg_add(id);
     if (!e) { pthread_mutex_unlock(&g_tmu); VRED_ONCE("cannot allocate texture registration %d", id); return; }
+    uint64_t old_ser = e->t.serial, new_ser = t ? t->serial : 0;
+    if (id < TREG_GPU && old_ser != new_ser) {
+        if (old_ser) sidx_del(old_ser, id);
+        if (new_ser) sidx_add(new_ser, id);
+    }
     // PEANUTS(upstream-candidate): NULL registration clears the ID; general fix (MK8D), not Peanuts-specific.
     // A NULL texture clears the ID (as nvn_mtl.m's mtl_reg_tex does): its slot reads the null view, every lookup sees it unregistered (serial 0). Mario Kart 8 Deluxe
     // PEANUTS(upstream-candidate): registers NULL into its texture pool at the title screen
     if (!t) {
         static _Atomic int n; if (!atomic_exchange(&n, 1)) VLOG("texture ID %d registered with no texture (a %s registration of NULL): the ID is cleared, its slot the null view", id, img ? "RegisterImage" : "RegisterTexture");
         memset(e, 0, sizeof *e);
-    } else { e->t = *t; e->has_v = v != NULL; if (v) e->v = *v; e->img = (uint8_t)img; e->pgen = nvn_pool_live(t->pool, NULL, NULL); }
+    } else { e->t = *t; e->has_v = v != NULL; if (v) e->v = *v; e->img = (uint8_t)img; e->pgen = pgen; }
     if (id >= TREG_GPU) { pthread_mutex_unlock(&g_tmu); return; }   // PEANUTS(upstream-candidate): directly bound; not addressable in Vulkan set 1
     if (g_gpu_end <= id) g_gpu_end = id + 1;
     dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, 1 << 20, id);
@@ -4058,9 +4250,14 @@ int vka_tex_id_is_buffer(int id) {   // PEANUTS(upstream-candidate): The lock-fr
     }
     return id > 0 && id < (1 << 20) && g_tisbuf && atomic_load_explicit(&g_tisbuf[id], memory_order_acquire);
 }
+static void treg(int id, const tex_t *t, const view_t *v, int img) {
+    if (id <= 0) return;
+    uint64_t pgen = t ? nvn_pool_live(t->pool, NULL, NULL) : 0;
+    if (!vka_worker_defer_tex(id, t, v, img, pgen)) vka_tex_reg_apply(id, t, v, img, pgen);
+}
 void mtl_reg_tex(int id, const tex_t *t, const view_t *v) { treg(id, t, v, 0); }
 void mtl_reg_image(int id, const tex_t *t, const view_t *v) { treg(id, t, v, 1); }
-void mtl_reg_samp(int id, const samp_par *p) {
+void vka_samp_reg_apply(int id, const samp_par *p) {
     if (id < 0 || id >= 4096 * 8) return;   // PEANUTS(upstream-candidate): 32,768 sampler IDs, every pool's span (bindless_init_once)
     pthread_mutex_lock(&g_tmu);
     if (id >= g_nsreg) { int n = g_nsreg ? g_nsreg : 256; while (n <= id) n *= 2; g_sreg = realloc(g_sreg, (size_t)n * sizeof *g_sreg); memset(g_sreg + g_nsreg, 0, (size_t)(n - g_nsreg) * sizeof *g_sreg); g_nsreg = n; }
@@ -4071,6 +4268,10 @@ void mtl_reg_samp(int id, const samp_par *p) {
     if (!g_sver) g_sver = calloc(4096 * 8, sizeof *g_sver);
     if (g_sver) atomic_fetch_add_explicit(&g_sver[id], 1, memory_order_release);
     pthread_mutex_unlock(&g_tmu);
+}
+void mtl_reg_samp(int id, const samp_par *p) {
+    if (id < 0 || id >= 4096 * 8) return;
+    if (!vka_worker_defer_samp(id, p)) vka_samp_reg_apply(id, p);
 }
 void mtl_set_tex_pool_n(int n) { (void)n; }
 
@@ -4460,12 +4661,176 @@ static vkps g_sv[3];   // bindings 0 (sampled) and 2 (images) (vka_poolslot.h)
 static uint64_t g_slot_bindw;   // slots written with a binding's own view (DM_VK_POOL_SLOT_BIND=1)
 void vka_tex_slot_counts(uint64_t *writes, uint64_t *changes) { pthread_mutex_lock(&g_tmu); *writes = g_sv[0].writes + g_sv[2].writes; *changes = g_sv[0].changes + g_sv[2].changes; pthread_mutex_unlock(&g_tmu); }
 // Slot id of binding b will hold v: 1 = write it (another view than it holds, or not known yet), 0 = it holds v already. why: 1 a binding, 2 a submission's start
-static int slot_put_locked(int b, int id, VkImageView v, uint64_t serial, int why) {
+// *ov (optional): 0 = slot was empty, 2 = slot held g_null_view, 1 = slot held another live view
+static int slot_put_locked(int b, int id, VkImageView v, uint64_t serial, int why, int *ov) {
+    if (ov) *ov = 0;
     if (b < 0 || b > 2 || id <= 0 || !v) return v != VK_NULL_HANDLE;
     const void *old = NULL;
     if (!vkps_put(&g_sv[b], (uint32_t)id, (const void *)v, serial, &old)) return 0;
+    if (ov && old) *ov = ((VkImageView)old == g_null_view) ? 2 : 1;
     if (old) vka_qtrace(QT_SLOT, (uint64_t)why, 0, (uint64_t)(uintptr_t)old, (uint32_t)b, (uint32_t)id, 0, 0, (const volatile void *)v);
     return 1;
+}
+static inline void slog_push_locked(int b, int id) {
+    g_slog[g_slog_head & SLOG_MASK] = (slog_ent){(uint32_t)id, (uint8_t)b};
+    g_slog_head++;
+}
+// Sync g_sets[k] to the current live state in g_sv[0], g_sv[2], g_sv_samp up to g_slog_head (caller holds g_tmu).
+static void pool_ring_sync_locked(int k) {
+    VkDescriptorSet dst = g_sets[k];
+    if (!dst || g_set_ring.seq[k] == g_slog_head) return;
+    enum { BATCH = 64 };
+    VkWriteDescriptorSet w[BATCH]; VkDescriptorImageInfo ii[BATCH]; int nw = 0;
+    if (g_set_ring.seq[k] > 0 && g_slog_head - g_set_ring.seq[k] <= SLOG_CAP) {
+        for (uint64_t s = g_set_ring.seq[k]; s < g_slog_head; s++) {
+            slog_ent e = g_slog[s & SLOG_MASK];
+            if (e.b == 1) {
+                if (e.id >= g_nsamp_slots || !g_sv_samp[e.id]) continue;
+                ii[nw] = (VkDescriptorImageInfo){g_sv_samp[e.id], VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+                w[nw] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dst, .dstBinding = 1, .dstArrayElement = e.id, .descriptorCount = 1,
+                                               .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, .pImageInfo = &ii[nw]};
+            } else {
+                vkps *t = &g_sv[e.b];
+                if (e.id >= t->n || !t->e[e.id].v) continue;
+                ii[nw] = (VkDescriptorImageInfo){VK_NULL_HANDLE, (VkImageView)t->e[e.id].v, VK_IMAGE_LAYOUT_GENERAL};
+                w[nw] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dst, .dstBinding = e.b, .dstArrayElement = e.id, .descriptorCount = 1,
+                                               .descriptorType = e.b == 2 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &ii[nw]};
+            }
+            if (++nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
+        }
+    } else {
+        for (int b = 0; b <= 2; b += 2) {
+            vkps *t = &g_sv[b];
+            uint32_t lim = b == 2 ? g_nimg_slots : g_ntex_slots;
+            if (t->n < lim) lim = t->n;
+            for (uint32_t id = 1; id < lim; id++) {
+                if (!t->e[id].v) continue;
+                ii[nw] = (VkDescriptorImageInfo){VK_NULL_HANDLE, (VkImageView)t->e[id].v, VK_IMAGE_LAYOUT_GENERAL};
+                w[nw] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dst, .dstBinding = (uint32_t)b, .dstArrayElement = id, .descriptorCount = 1,
+                                               .descriptorType = b == 2 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &ii[nw]};
+                if (++nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
+            }
+        }
+        uint32_t slim = g_nsamp_slots < 4096u * 8u ? g_nsamp_slots : 4096u * 8u;
+        for (uint32_t id = 0; id < slim; id++) {
+            if (!g_sv_samp[id]) continue;
+            ii[nw] = (VkDescriptorImageInfo){g_sv_samp[id], VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+            w[nw] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dst, .dstBinding = 1, .dstArrayElement = id, .descriptorCount = 1,
+                                           .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, .pImageInfo = &ii[nw]};
+            if (++nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
+        }
+    }
+    if (nw) vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL);
+    g_set_ring.seq[k] = g_slog_head;
+}
+// Rotate g_sets before writing an overwrite to a live slot while an earlier submission is still reading the active set on the GPU (DM_VK_POOL_RING, live, default 1).
+// Returns 1 if it rotated and synced the new active set up to g_slog_head (caller needs no direct vkUpdateDescriptorSets), 0 if caller should flush directly to g_sets[cur].
+// Caller holds g_tmu (temporarily unlocked only when waiting on a GPU fence).
+static int pool_ring_prepare_locked(int has_overwrite, int allow_cur_sub) {
+    if (!has_overwrite || !g_sets[0] || !VKA_ENV("DM_VK_POOL_RING", 1)) return 0;
+    uint64_t done = vka_done();
+    uint64_t sf = atomic_load_explicit(&g_cur_sub_fence, memory_order_relaxed);
+    int prev = g_set_ring.cur;
+    if (g_set_ring.fence[prev] <= done) return 0;
+    if (allow_cur_sub && sf && g_set_ring.fence[prev] == sf) return 0;
+    int need_alloc = 0; uint64_t wait_fence = 0;
+    int target = vkps_ring_pick(&g_set_ring, done, sf, &need_alloc, &wait_fence);
+    if (need_alloc) {
+        if (alloc_pool_set(target)) {
+            vkps_ring_commit_alloc(&g_set_ring);
+            VLOG("bindless pool ring: allocated set %d/%d (live slot overwritten while set %d in flight, fence %llu > done %llu)",
+                 g_set_ring.n, VKPS_RING_MAX, prev, (unsigned long long)g_set_ring.fence[prev], (unsigned long long)done);
+        } else {
+            vkps_ring_fallback_wait(&g_set_ring, done, sf, &wait_fence);
+        }
+    }
+    if (wait_fence) {
+        pthread_mutex_unlock(&g_tmu);
+        vka_wait_done(wait_fence, vka_hang_ns());
+        pthread_mutex_lock(&g_tmu);
+    }
+    int cur = g_set_ring.cur;
+    atomic_store_explicit(&g_set_cur_fence, g_set_ring.fence[cur], memory_order_relaxed);
+    atomic_store_explicit(&g_set_cur, cur, memory_order_release);
+    if (cur != prev) {
+        pool_ring_sync_locked(cur);
+        return 1;
+    }
+    return 0;
+}
+// PEANUTS: called right after vka_tex_get maps a new serial -> im. Any registered pool slot for that serial currently holding NULL or g_null_view is populated immediately
+// so bindless reads later in the same frame see the real image instead of a 1-frame black dropout waiting for DM_VK_POOL_FB readback. Caller added im->holds++.
+static void fill_null_slots_for_serial(uint64_t serial, vka_img *im) {
+    struct { int id; treg_ent e; } st[16], *list = st; int n = 0, cap = 16;
+    pthread_mutex_lock(&g_tmu);
+    ser_head_ent *sh = ser_find(serial, 0);
+    for (int id = sh ? sh->head : 0; id > 0 && id < g_sidx_cap; id = g_sidx[id].next) {
+        const treg_ent *te = treg_lookup(id);
+        if (!te || te->t.serial != serial) continue;
+        int b = te->img ? 2 : 0;
+        if (id >= (int)(te->img ? g_nimg_slots : g_ntex_slots)) continue;
+        if (te->img && (!(im->usage & VK_IMAGE_USAGE_STORAGE_BIT) || im->m.z)) continue;
+        const void *curv = (uint32_t)id < g_sv[b].n ? g_sv[b].e[id].v : NULL;
+        if (curv && (VkImageView)curv != g_null_view) continue;
+        if (n == cap) {
+            int nc = cap * 2;
+            void *p = list == st ? malloc((size_t)nc * sizeof *list) : realloc(list, (size_t)nc * sizeof *list);
+            if (!p) break;
+            if (list == st) memcpy(p, st, (size_t)n * sizeof *list);
+            list = p; cap = nc;
+        }
+        list[n].id = id; list[n].e = *te; n++;
+    }
+    pthread_mutex_unlock(&g_tmu);
+    if (!n) { pthread_mutex_lock(&g_tmu); im_unhold_locked(im); pthread_mutex_unlock(&g_tmu); return; }
+    struct { int b, id; VkImageView sv; } upd[16], *up = upd; int nu = 0, ucap = 16;
+    for (int k = 0; k < n; k++) {
+        int id = list[k].id; const treg_ent *e = &list[k].e;
+        VkImageView sv = treg_dead(id, e) ? VK_NULL_HANDLE : view_of(e, im, -1, 0, VK_FORMAT_UNDEFINED, 0, NULL);
+        if (!sv || sv == g_null_view) continue;
+        if (nu == ucap) {
+            int nc = ucap * 2;
+            void *p = up == upd ? malloc((size_t)nc * sizeof *up) : realloc(up, (size_t)nc * sizeof *up);
+            if (!p) break;
+            if (up == upd) memcpy(p, upd, (size_t)nu * sizeof *up);
+            up = p; ucap = nc;
+        }
+        up[nu].b = e->img ? 2 : 0; up[nu].id = id; up[nu].sv = sv; nu++;
+    }
+    if (nu) {
+        enum { BATCH = 64 }; VkWriteDescriptorSet w[BATCH]; VkDescriptorImageInfo ii[BATCH]; int nw = 0;
+        pthread_mutex_lock(&g_tmu);
+        int any_over = 0, nput = 0;
+        for (int k = 0; k < nu; k++) {
+            int id = up[k].id, b = up[k].b; VkImageView sv = up[k].sv;
+            const treg_ent *cur = treg_lookup(id);
+            if (!cur || cur->t.serial != serial || (cur->img ? 2 : 0) != b) { up[k].sv = VK_NULL_HANDLE; continue; }
+            int ov = 0;
+            if (!slot_put_locked(b, id, sv, im->serial, 1, &ov)) { up[k].sv = VK_NULL_HANDLE; continue; }
+            slog_push_locked(b, id);
+            if (ov) any_over = 1;
+            if (b == 0 && g_pfb_st) g_pfb_st[id] &= (uint8_t)~PFB_NULL;
+            nput++;
+        }
+        if (nput && !pool_ring_prepare_locked(any_over, 1)) {
+            VkDescriptorSet dst = g_sets[g_set_ring.cur];
+            for (int k = 0; k < nu; k++) {
+                if (!up[k].sv) continue;
+                ii[nw] = (VkDescriptorImageInfo){VK_NULL_HANDLE, up[k].sv, VK_IMAGE_LAYOUT_GENERAL};
+                w[nw] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dst, .dstBinding = (uint32_t)up[k].b, .dstArrayElement = (uint32_t)up[k].id, .descriptorCount = 1,
+                                               .descriptorType = up[k].b == 2 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &ii[nw]};
+                if (++nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
+            }
+            if (nw) vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL);
+            g_set_ring.seq[g_set_ring.cur] = g_slog_head;
+        }
+        im_unhold_locked(im);
+        pthread_mutex_unlock(&g_tmu);
+    } else {
+        pthread_mutex_lock(&g_tmu); im_unhold_locked(im); pthread_mutex_unlock(&g_tmu);
+    }
+    if (up != upd) free(up);
+    if (list != st) free(list);
 }
 // ---------- Per-draw lookups (vka_draw.c) ----------
 // A shader's binding names the shape it samples (dim: SPIR-V Dim, array, multisample, sampled type): the view is made in that shape when the image allows it, else none
@@ -4926,25 +5291,50 @@ static void rewrite_pool_slots_now(vka_img *im) {
     }
     pthread_mutex_unlock(&g_tmu);
     if (!n) return;
-    enum { BATCH = 64 }; VkWriteDescriptorSet w[BATCH]; VkDescriptorImageInfo ii[BATCH]; int nw = 0;
+    struct { int b, id; uint64_t ser; VkImageView sv; } upd[64], *up = upd; int nu = 0, ucap = 64;
     for (int k = 0; k < n; k++) {
         int id = list[k].id; const treg_ent *e = &list[k].e;
         if (id >= (int)(e->img ? g_nimg_slots : g_ntex_slots)) continue;
         VkImageView sv = treg_dead(id, e) ? VK_NULL_HANDLE : view_of(e, im, -1, 0, VK_FORMAT_UNDEFINED, 0, NULL);
         if (!sv) continue;
-        pthread_mutex_lock(&g_tmu);
-        const treg_ent *cur = treg_lookup(id);
-        int same = cur && cur->t.serial == e->t.serial && cur->img == e->img;
-        int put = same && slot_put_locked(e->img ? 2 : 0, id, sv, im->serial, 1);
-        if (put && !e->img && g_pfb_st && sv != g_null_view) g_pfb_st[id] &= (uint8_t)~PFB_NULL;
-        pthread_mutex_unlock(&g_tmu);
-        if (!put) continue;
-        ii[nw] = (VkDescriptorImageInfo){VK_NULL_HANDLE, sv, VK_IMAGE_LAYOUT_GENERAL};
-        w[nw] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_set, .dstBinding = e->img ? 2 : 0, .dstArrayElement = (uint32_t)id, .descriptorCount = 1,
-                                       .descriptorType = e->img ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &ii[nw]};
-        if (++nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
+        if (nu == ucap) {
+            int nc = ucap * 2;
+            void *p = up == upd ? malloc((size_t)nc * sizeof *up) : realloc(up, (size_t)nc * sizeof *up);
+            if (!p) break;
+            if (up == upd) memcpy(p, upd, (size_t)nu * sizeof *up);
+            up = p; ucap = nc;
+        }
+        up[nu].b = e->img ? 2 : 0; up[nu].id = id; up[nu].ser = e->t.serial; up[nu].sv = sv; nu++;
     }
-    if (nw) vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL);
+    if (nu) {
+        enum { BATCH = 64 }; VkWriteDescriptorSet w[BATCH]; VkDescriptorImageInfo ii[BATCH]; int nw = 0;
+        pthread_mutex_lock(&g_tmu);
+        int any_over = 0, nput = 0;
+        for (int k = 0; k < nu; k++) {
+            const treg_ent *cur = treg_lookup(up[k].id);
+            int same = cur && cur->t.serial == up[k].ser && (cur->img ? 2 : 0) == up[k].b;
+            int ov = 0;
+            if (!same || !slot_put_locked(up[k].b, up[k].id, up[k].sv, im->serial, 1, &ov)) { up[k].sv = VK_NULL_HANDLE; continue; }
+            slog_push_locked(up[k].b, up[k].id);
+            if (ov) any_over = 1;
+            if (up[k].b == 0 && g_pfb_st && up[k].sv != g_null_view) g_pfb_st[up[k].id] &= (uint8_t)~PFB_NULL;
+            nput++;
+        }
+        if (nput && !pool_ring_prepare_locked(any_over, 0)) {
+            VkDescriptorSet dst = g_sets[g_set_ring.cur];
+            for (int k = 0; k < nu; k++) {
+                if (!up[k].sv) continue;
+                ii[nw] = (VkDescriptorImageInfo){VK_NULL_HANDLE, up[k].sv, VK_IMAGE_LAYOUT_GENERAL};
+                w[nw] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dst, .dstBinding = (uint32_t)up[k].b, .dstArrayElement = (uint32_t)up[k].id, .descriptorCount = 1,
+                                               .descriptorType = up[k].b == 2 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &ii[nw]};
+                if (++nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
+            }
+            if (nw) vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL);
+            g_set_ring.seq[g_set_ring.cur] = g_slog_head;
+        }
+        pthread_mutex_unlock(&g_tmu);
+    }
+    if (up != upd) free(up);
     if (list != st) free(list);
 }
 static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage, vka_img **imo, VkFormat force, VkFormat *actual, vksm_stamp *stamp) {   // PEANUTS
@@ -4998,14 +5388,23 @@ static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage,
     VkImageView sv = VK_NULL_HANDLE; int bind_view = VKA_ENV("DM_VK_POOL_SLOT_BIND", 0) != 0;
     if (g_set && vw && !force && id > 0 && id < (int)(e0.img ? g_nimg_slots : g_ntex_slots)) sv = bind_view ? vw : treg_dead(id, &e0) ? VK_NULL_HANDLE : view_of(&e0, im, -1, 0, VK_FORMAT_UNDEFINED, 0, NULL);   // PEANUTS
     pthread_mutex_lock(&g_tmu);
-    int put = sv && slot_put_locked(e0.img ? 2 : 0, id, sv, im->serial, 1);
-    if (put && !e0.img && g_pfb_st && sv != g_null_view) g_pfb_st[id] &= (uint8_t)~PFB_NULL;
+    int b = e0.img ? 2 : 0, ov = 0, put = 0;
+    VkDescriptorSet dst = VK_NULL_HANDLE;
+    if (sv) {
+        put = slot_put_locked(b, id, sv, im->serial, 1, &ov);
+        if (put) {
+            slog_push_locked(b, id);
+            if (!e0.img && g_pfb_st && sv != g_null_view) g_pfb_st[id] &= (uint8_t)~PFB_NULL;
+            if (pool_ring_prepare_locked(ov != 0, ov == 2)) put = 0;
+            else { dst = g_sets[g_set_ring.cur]; g_set_ring.seq[g_set_ring.cur] = g_slog_head; }
+        }
+    }
     if (bind_view && sv) g_slot_bindw++;
     im_unhold_locked(im);
     pthread_mutex_unlock(&g_tmu);
-    if (put) {
+    if (put && dst) {
         VkDescriptorImageInfo di = {VK_NULL_HANDLE, sv, VK_IMAGE_LAYOUT_GENERAL};
-        VkWriteDescriptorSet wr = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_set, .dstBinding = e0.img ? 2 : 0, .dstArrayElement = (uint32_t)id, .descriptorCount = 1,
+        VkWriteDescriptorSet wr = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dst, .dstBinding = (uint32_t)b, .dstArrayElement = (uint32_t)id, .descriptorCount = 1,
                                    .descriptorType = e0.img ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &di};
         vk.vkUpdateDescriptorSets(V.dev, 1, &wr, 0, NULL);
     }
@@ -5401,6 +5800,7 @@ static void reup_print(void) {
 }
 void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image retirement covers the recording submission
     bindless_init();
+    atomic_store_explicit(&g_cur_sub_fence, fence, memory_order_relaxed);
     nvn_pool_use(1);   // the re-uploads below read guest storage: no pool is finalized (and unmapped) under them. Taken before g_tmu, as write_tex does
     pthread_mutex_lock(&g_tmu);
     g_recorded_fence = vto_retire_fence(g_recorded_fence, fence);   // PEANUTS: before draining writes or releasing the table lock; never move back on another queue
@@ -5607,26 +6007,55 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image r
     reup_print();   // PEANUTS: DM_VK_REUP_LOG
     { void nvn_dirty_fault_sites_tick(void); nvn_dirty_fault_sites_tick(); }   // PEANUTS: DM_DIRTY_FAULT_SITES (nvn_dirty.c)
     nvn_pool_use(0);   // (write_tex takes it again for each ID, after letting g_tmu go: never twice on one thread)
-    if (!g_set) { g_ntd = g_nsd = 0; if (g_tdflag) memset(g_tdflag, 0, 1 << 20); if (g_sdflag) memset(g_sdflag, 0, 4096 * 8); pthread_mutex_unlock(&g_tmu); return; }   // PEANUTS(upstream-candidate): the 32,768 sampler dirty flags
-    enum { BATCH = 64 }; VkWriteDescriptorSet w[BATCH]; VkDescriptorImageInfo ii[BATCH]; int nw = 0;
+    if (!g_sets[0]) { g_ntd = g_nsd = 0; if (g_tdflag) memset(g_tdflag, 0, 1 << 20); if (g_sdflag) memset(g_sdflag, 0, 4096 * 8); pthread_mutex_unlock(&g_tmu); return; }   // PEANUTS(upstream-candidate): the 32,768 sampler dirty flags
+    typedef struct { uint32_t id; uint8_t b; VkImageView v; VkSampler s; } pw_ent;
+    static pw_ent *g_pw; static int g_pwcap; int npw = 0, any_over = 0;
+    t_in_tex_prepare = 1;
     for (int k = 0; k < g_ntd; k++) {
         int id = g_tdirty[k]; g_tdflag[id] = 0;
         if (id >= (int)(treg_lookup(id)->img ? g_nimg_slots : g_ntex_slots)) { VRED_ONCE("texture ID %d beyond the table", id); continue; }   // PEANUTS(upstream-candidate)
-        uint64_t ser = 0; write_tex(id, cb, &w[nw], &ii[nw], &ser);
-        if (w[nw].pImageInfo->imageView && slot_put_locked((int)w[nw].dstBinding, id, w[nw].pImageInfo->imageView, ser, 2)) nw++;   // (a slot that holds that view already: not written again)
-        if (nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
+        uint64_t ser = 0; VkWriteDescriptorSet tw; VkDescriptorImageInfo tii;
+        write_tex(id, cb, &tw, &tii, &ser);
+        int b = (int)tw.dstBinding, ov = 0;
+        if (tii.imageView && slot_put_locked(b, id, tii.imageView, ser, 2, &ov)) {   // (a slot that holds that view already: not written again)
+            slog_push_locked(b, id);
+            if (ov) any_over = 1;
+            if (npw == g_pwcap) { g_pwcap = g_pwcap ? g_pwcap * 2 : 256; g_pw = realloc(g_pw, (size_t)g_pwcap * sizeof *g_pw); }
+            if (g_pw) g_pw[npw++] = (pw_ent){(uint32_t)id, (uint8_t)b, tii.imageView, VK_NULL_HANDLE};
+        }
     }
+    t_in_tex_prepare = 0;
     g_ntd = 0;
     for (int k = 0; k < g_nsd; k++) {
         int id = g_sdirty[k]; g_sdflag[id] = 0;
         if (id >= (int)g_nsamp_slots) { VRED_ONCE("sampler ID %d beyond the table (%u)", id, g_nsamp_slots); continue; }
         VkSampler s = sampler_of(&g_sreg[id]); if (!s) continue;
-        ii[nw] = (VkDescriptorImageInfo){s, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
-        w[nw] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_set, .dstBinding = 1, .dstArrayElement = (uint32_t)id, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, .pImageInfo = &ii[nw]};
-        if (++nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
+        if (g_sv_samp[id] == s) continue;
+        if (g_sv_samp[id]) any_over = 1;
+        g_sv_samp[id] = s;
+        slog_push_locked(1, id);
+        if (npw == g_pwcap) { g_pwcap = g_pwcap ? g_pwcap * 2 : 256; g_pw = realloc(g_pw, (size_t)g_pwcap * sizeof *g_pw); }
+        if (g_pw) g_pw[npw++] = (pw_ent){(uint32_t)id, 1, VK_NULL_HANDLE, s};
     }
     g_nsd = 0;
-    if (nw) vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL);
+    if (npw && !pool_ring_prepare_locked(any_over, 0)) {
+        enum { BATCH = 64 }; VkWriteDescriptorSet w[BATCH]; VkDescriptorImageInfo ii[BATCH]; int nw = 0;
+        VkDescriptorSet dst = g_sets[g_set_ring.cur];
+        for (int k = 0; k < npw; k++) {
+            pw_ent *e = &g_pw[k];
+            if (e->b == 1) {
+                ii[nw] = (VkDescriptorImageInfo){e->s, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+                w[nw] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dst, .dstBinding = 1, .dstArrayElement = e->id, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, .pImageInfo = &ii[nw]};
+            } else {
+                ii[nw] = (VkDescriptorImageInfo){VK_NULL_HANDLE, e->v, VK_IMAGE_LAYOUT_GENERAL};
+                w[nw] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dst, .dstBinding = e->b, .dstArrayElement = e->id, .descriptorCount = 1,
+                                               .descriptorType = e->b == 2 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &ii[nw]};
+            }
+            if (++nw == BATCH) { vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL); nw = 0; }
+        }
+        if (nw) vk.vkUpdateDescriptorSets(V.dev, (uint32_t)nw, w, 0, NULL);
+        g_set_ring.seq[g_set_ring.cur] = g_slog_head;
+    }
     pthread_mutex_unlock(&g_tmu);
 }
 

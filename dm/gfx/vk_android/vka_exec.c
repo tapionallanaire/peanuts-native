@@ -432,19 +432,36 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
             if (atomic_load(&g_fstart_f[k]) == f) { uint64_t t0 = atomic_load(&g_fstart[k]), t1 = now_ns(); if (t1 > t0) vka_floor_span(f, t1 - t0); }
             continue;
         }
-        if (ops[i].kind == 2 && ops[i].v) {   // a segment timestamp: the completion time less the GPU time from this report to the last
-            uint64_t back = (uint64_t)((double)(tmax - gq[q++]) * g_sq_ns); uint64_t tk = nvn_timestamp_from_ns(g > back ? g - back : 0), tt = ops[i].type;
-            uint64_t rec[2] = {DM_GAME_RENDER_COND ? 0 : tk, tk}; (void)tt;
-            memcpy((void *)(uintptr_t)ops[i].addr, rec, sizeof rec); continue;
-        }
-        if (ops[i].kind == 1) { volatile uint32_t *v = (volatile uint32_t *)(uintptr_t)ops[i].addr; if (ops[i].mode == NVN_EVENT_SIGNAL_MODE_ADD) *v += ops[i].v; else *v = ops[i].v;
-                                vka_qtrace(QT_LAND, 0, vka_done(), 0, ops[i].mode, ops[i].v, *v, 0, v); }
-        else {
+        if (ops[i].kind == 2) {
+            uint64_t tk = ticks;
+            if (ops[i].v) {   // a segment timestamp: the completion time less the GPU time from this report to the last
+                uint64_t back = (uint64_t)((double)(tmax - gq[q++]) * g_sq_ns);
+                tk = nvn_timestamp_from_ns(g > back ? g - back : 0);
+            }
+            // PEANUTS: DM_NVN_REPORT_VALUE_TS=1 emits a timestamp report immediately followed by OP_SIGNAL_EVENT (WRITE) at the same 16-byte address.
+            // Write timestamp at +8 and zero +4 first, then publish the 32-bit value at +0 with release ordering; writing {tk, tk} into +0..+7 transiently
+            // published tk at +0 and left tk>>32 in +4..+7, causing 32/64-bit fence pollers to observe premature completion.
+            if (i + 1 < n && ops[i + 1].kind == 1 && ops[i + 1].addr == ops[i].addr && ops[i + 1].mode == NVN_EVENT_SIGNAL_MODE_WRITE) {
+                volatile uint32_t *v = (volatile uint32_t *)(uintptr_t)ops[i].addr;
+                *(volatile uint64_t *)(uintptr_t)(ops[i].addr + 8) = tk;
+                v[1] = 0;
+                __atomic_store_n(&v[0], ops[i + 1].v, __ATOMIC_RELEASE);
+                vka_qtrace(QT_LAND, 0, vka_done(), 0, ops[i + 1].mode, ops[i + 1].v, *v, 0, v);
+                i++;
+                continue;
+            }
+            if (ops[i].v) {
+                uint64_t rec[2] = {DM_GAME_RENDER_COND ? 0 : tk, tk};
+                memcpy((void *)(uintptr_t)ops[i].addr, rec, sizeof rec); continue;
+            }
             // A timestamp report's counter: the time, or 0 under render_cond (as on the GPU, nvn_mtl.m rc_value). Samples passed not counted (oq_report: DM_VK_OCCLUSION=0, no query
             // pool, no reset before it, no GPU): 1, so occlusion culling keeps everything visible
             uint64_t t = ops[i].type, rec[2] = {t == NVN_COUNTER_TYPE_TIMESTAMP || t == NVN_COUNTER_TYPE_TIMESTAMP_TOP ? (DM_GAME_RENDER_COND ? 0 : ticks) : t == NVN_COUNTER_TYPE_SAMPLES_PASSED ? 1 : 0, ticks};
             memcpy((void *)(uintptr_t)ops[i].addr, rec, sizeof rec);
+            continue;
         }
+        if (ops[i].kind == 1) { volatile uint32_t *v = (volatile uint32_t *)(uintptr_t)ops[i].addr; if (ops[i].mode == NVN_EVENT_SIGNAL_MODE_ADD) *v += ops[i].v; else *v = ops[i].v;
+                                vka_qtrace(QT_LAND, 0, vka_done(), 0, ops[i].mode, ops[i].v, *v, 0, v); }
     }
     free(ops);
 }

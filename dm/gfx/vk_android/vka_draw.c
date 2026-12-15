@@ -314,7 +314,7 @@ int vka_rp_ub_defer(uint64_t dst, uint64_t n, const void *data) {
         done += k;
     }
     int changed = 0;
-    if (!vka_ub_defer(&UB.q, dst, n, data, &changed)) return 0;   // PEANUTS: coalesced inline uniform buffer updates
+    if (!vka_ub_defer_o(&UB.q, dst, n, data, vka_tex_gw_other(), 1, &changed)) return 0;   // PEANUTS: coalesced inline uniform buffer updates with coverage tag
     if (!changed) return 1;
     // PEANUTS: the update log in vka_ub_defer.h replaces UB.seq and UB.m_valid here
     vka_tex_gw_update(dst, n, data);
@@ -1224,10 +1224,12 @@ static int ubo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi) {
         // PEANUTS: DM_VK_UB_INC (live, default 1): from the newest clean shadow of the same range in this pass, with the queue's updates over it (vka_ub_memo_prev), instead of
         // guest memory with every pending write over it applied in order (vka_tex_gw_read walks the whole pending list: Batman: Arkham Asylum, 2,500 shadows a frame over
         // a list of 130-300 entries, about a third of the replay's frame on the Retroid, 2026-12-03)
-        int pi = VKA_ENV("DM_VK_UB_INC", 1) ? vka_ub_memo_prev(&UB.q, addr, sz, oth) : -1, clean;
-        if (pi >= 0) { memcpy(s.ptr, UB.m_span[pi].ptr, (size_t)sz); ub_apply(addr, s.ptr, (size_t)sz); clean = 1; g_ubs_inc++; }
+        const uint8_t *cov = VKA_ENV("DM_VK_UB_INC", 1) ? vka_ub_covered(&UB.q, addr, sz, oth) : NULL;
+        int pi = !cov && VKA_ENV("DM_VK_UB_INC", 1) ? vka_ub_memo_prev(&UB.q, addr, sz, oth) : -1, clean;
+        if (cov) { memcpy(s.ptr, cov, (size_t)sz); clean = 1; g_ubs_inc++; }
+        else if (pi >= 0) { memcpy(s.ptr, UB.m_span[pi].ptr, (size_t)sz); ub_apply(addr, s.ptr, (size_t)sz); clean = 1; g_ubs_inc++; }
         else { clean = vka_tex_gw_read(addr, sz, s.ptr); if (!clean && !cpu_read(addr, s.ptr, (size_t)sz)) memset(s.ptr, 0, (size_t)sz); }
-        mi = vka_ub_memo_put(&UB.q, addr, sz, oth); UB.m_span[mi] = s; UB.q.m[mi].clean = clean;
+        if (clean) { mi = vka_ub_memo_put(&UB.q, addr, sz, oth); UB.m_span[mi] = s; UB.q.m[mi].clean = 1; }
         *bi = (VkDescriptorBufferInfo){s.buf, s.off, sz}; return 1;
     }
     if (run && !(o % V.ub_align) && !(addr % V.ub_align)) { g_ubs_place++; *bi = (VkDescriptorBufferInfo){b, o, run}; return 1; }
@@ -2279,14 +2281,17 @@ static void set_no_nulls(void) {
         }
     }
 }
+// PEANUTS: remember the last bound texture pool + pool-feedback sets per bind point and layout to skip redundant vkCmdBindDescriptorSets(set 1..2)
+static struct { VkPipelineLayout layout; VkDescriptorSet s0, s1; } g_ps_bound[2];
 // The writes of g_w bound: pushed (only what changed since the last push) or as a set, and the texture pool set
 static int sets_push(const vka_layout *lay, VkPipelineBindPoint bp, int any_pool) {
     uint64_t t2_ = g_prof ? cntvct() : 0;
+    int bi = bp == VK_PIPELINE_BIND_POINT_COMPUTE ? 1 : 0;
     if (lay->push) { int ps = g_w.n ? push_same(bp, lay->layout) : 1;
                      if (ps == 0) vk.vkCmdPushDescriptorSetKHR(g_cb, bp, lay->layout, 0, g_w.n, g_w.w);
                      else if (ps == 2) vk.vkCmdPushDescriptorSetKHR(g_cb, bp, lay->layout, 0, g_dwn, g_dw); }
     else {
-        g_pd[bp == VK_PIPELINE_BIND_POINT_COMPUTE].n = 0;   // set 0 bound as a set: the last push is no longer what the draws see
+        g_pd[bi].n = 0;   // set 0 bound as a set: the last push is no longer what the draws see
         VkDescriptorSet set = set_alloc(lay->set0); if (!set) return 0;
         for (uint32_t i = 0; i < g_w.n; i++) g_w.w[i].dstSet = set;
         set_no_nulls();
@@ -2297,7 +2302,12 @@ static int sets_push(const vka_layout *lay, VkPipelineBindPoint bp, int any_pool
     if (any_pool) vka_tex_pfb_draw();   // (its pool reads are reported: this submission copies the bitmap out, vka_tex.c "Texture pool reads")
     if (any_pool) {   // set 1 the pool, and in the same call set 2 the pool reads' bitmap when they are reported (vka_tex.c "Texture pool reads")
         VkDescriptorSet ps[2] = {vka_bindless_set(), vka_pfb_set()};
-        if (ps[0]) vk.vkCmdBindDescriptorSets(g_cb, bp, lay->layout, 1, ps[1] ? 2 : 1, ps, 0, NULL); else VRED_ONCE("a shader reads the texture pool and there is no pool set");
+        if (ps[0]) {
+            if (g_ps_bound[bi].layout != lay->layout || g_ps_bound[bi].s0 != ps[0] || g_ps_bound[bi].s1 != ps[1]) {
+                vk.vkCmdBindDescriptorSets(g_cb, bp, lay->layout, 1, ps[1] ? 2 : 1, ps, 0, NULL);
+                g_ps_bound[bi].layout = lay->layout; g_ps_bound[bi].s0 = ps[0]; g_ps_bound[bi].s1 = ps[1];
+            }
+        } else VRED_ONCE("a shader reads the texture pool and there is no pool set");
     }
     return 1;
 }
@@ -2536,8 +2546,9 @@ static int ub_hazard(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int 
                 uint64_t rs = ubo_bound_size(sh[st], r[i].binding, r[i].size);   // PEANUTS: ubo_bound_size
                 uint64_t sz = !rs || rs > V.ub_range ? (rs ? V.ub_range : (65536 < V.ub_range ? 65536 : V.ub_range)) : rs;
                 if (ub_overlaps(r[i].addr, sz)) {
-                    // PEANUTS: DM_VK_UB_INC: a clean shadow of this range made in the pass with no other write since says no pending opaque write or copy is over it
-                    if (VKA_ENV("DM_VK_UB_INC", 1) && vka_ub_memo_prev(&UB.q, r[i].addr, sz, vka_tex_gw_other()) >= 0) { g_ubs_hz_skip++; continue; }
+                    // PEANUTS: DM_VK_UB_INC: a fully covered deferred inline entry or clean shadow with the same `other` count says no pending opaque write or copy is over it
+                    uint64_t oth = vka_tex_gw_other();
+                    if (VKA_ENV("DM_VK_UB_INC", 1) && (vka_ub_covered(&UB.q, r[i].addr, sz, oth) || vka_ub_memo_prev(&UB.q, r[i].addr, sz, oth) >= 0)) { g_ubs_hz_skip++; continue; }
                     if (!vka_tex_gw_read(r[i].addr, sz, NULL)) return 1;
                 }
             }
@@ -2727,7 +2738,7 @@ static void ds_forget(void) {
     DY.dt = DY.dw = DY.dc = DY.dbt = DY.stt = 0xffffffffu;
     memset(DY.sop, 0xff, sizeof DY.sop); memset(DY.smask, 0xff, sizeof DY.smask);
 }
-void vka_dyn_invalidate(void) { DY.valid = 0; VB.valid = 0; VBC.valid = 0; IB.valid = 0; g_pd[0].n = g_pd[1].n = 0; inst_reset(); }
+void vka_dyn_invalidate(void) { DY.valid = 0; VB.valid = 0; VBC.valid = 0; IB.valid = 0; g_pd[0].n = g_pd[1].n = 0; g_ps_bound[0].layout = g_ps_bound[1].layout = VK_NULL_HANDLE; inst_reset(); }
 #define PT(i) do { if (g_prof) { uint64_t t_ = cntvct(); if ((i) > 0 && g_pt_ph == (i) - 1) g_pt[(i) > 0 ? (i) - 1 : 0] += t_ - g_pt_last; g_pt_last = t_; g_pt_ph = (i); } } while (0)
 // ---------- Instanced runs (DM_VK_INSTANCE) ----------
 // Donkey Kong Bananza draws many objects as runs of draws that repeat one mesh (the same pipeline, index range, base vertex and vertex streams) and differ only in where one
@@ -3297,7 +3308,17 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     g_claim_words = 0;
     if (sh[2] && sh[2]->gs_fx > 0) {
         int inst_n = dw ? dw->instances : di->instances;
-        if (!ind && inst_n <= 1) { int32_t c = dw ? dw->count : di->count; g_claim_words = c > 0 ? (uint32_t)c : 1; }
+        if (!ind && inst_n <= 1) {
+            int32_t c = dw ? dw->count : di->count;
+            uint32_t vc = c > 0 ? (uint32_t)c : 1u, prims = vc;
+            if (!expand && !sh[3] && !sh[4]) {
+                if (topo == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST) prims = (vc + 2u) / 3u;
+                else if (topo == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST_WITH_ADJACENCY) prims = (vc + 5u) / 6u;
+                else if (topo == VK_PRIMITIVE_TOPOLOGY_LINE_LIST) prims = (vc + 1u) / 2u;
+                else if (topo == VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY) prims = (vc + 3u) / 4u;
+            }
+            g_claim_words = prims > 0 ? prims : 1u;
+        }
         else VRED_ONCE("geometry shader %016llx writes memory in an %s draw: drawn without the claim, its writes repeated by the device's runs of each primitive", (unsigned long long)sh[2]->key, ind ? "indirect" : "instanced");
     }
     // PEANUTS(upstream-candidate): indirect quad/line-loop draws read their record on the CPU instead of being skipped; general fix (Three Houses), not Peanuts-specific.
