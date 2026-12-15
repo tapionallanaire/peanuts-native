@@ -113,10 +113,14 @@ public class DisplayTest {
         expect(RunningDisplayPolicy.evenMode(45,0,1920,1080,120,0,0,new Mode[]{even[0],even[2]}),0);
         // cap 30 then 60: the 30 rule's 60 Hz request suits 60 too, so it stays (no switch back to the default and on to 120)
         expect(RunningDisplayPolicy.evenMode(60,0,1920,1080,60,3,0,even),3);
-        // a game's own 30 on a 144 Hz panel: the fastest mode 30 falls on; frame limits above 60 ask nothing
+        // a game's own 30 on a 144 Hz panel: the fastest mode 30 falls on
         Mode[] fast={new Mode(6,1920,1080,144),new Mode(1,1920,1080,120),new Mode(3,1920,1080,60)};
         expect(RunningDisplayPolicy.evenMode(30,0,1920,1080,144,0,0,fast),1); expect(RunningDisplayPolicy.evenMode(30,0,1920,1080,120,0,0,fast),0);
-        expect(RunningDisplayPolicy.evenMode(90,0,1920,1080,120,0,0,even),0); expect(RunningDisplayPolicy.evenMode(120,0,1920,1080,90,0,0,even),0);
+        // a limit above 60: a panel at least that fast asks nothing; a slower one would drop frames the game still draws, so the fastest mode is asked and kept
+        expect(RunningDisplayPolicy.evenMode(90,0,1920,1080,120,0,0,even),0); expect(RunningDisplayPolicy.evenMode(120,0,1920,1080,90,0,0,even),1);
+        expect(RunningDisplayPolicy.evenMode(120,0,1920,1080,60,3,0,even),1); expect(RunningDisplayPolicy.evenMode(120,0,1920,1080,120,1,0,even),1);
+        expect(RunningDisplayPolicy.evenMode(90,0,1920,1080,60,3,0,even),1); expect(RunningDisplayPolicy.evenMode(90,0,1920,1080,120,1,0,even),1);
+        expect(RunningDisplayPolicy.evenMode(120,1,1920,1080,60,0,0,even),0); expect(RunningDisplayPolicy.evenMode(120,0,1920,1080,60,0,120,even),0);
         Activity activity=new Activity();
         android.view.Display.Mode high=new android.view.Display.Mode(1,1920,1080,120);
         activity.display=new android.view.Display(high,new android.view.Display.Mode[]{high,new android.view.Display.Mode(4,1920,1080,60)});
@@ -127,6 +131,12 @@ public class DisplayTest {
         window.update(activity,"120 0 60 60",0); expect(activity.window.attrs.preferredDisplayModeId,4);   // a 60 limit: the 30 rule's 60 Hz suits 60 too, so it stays (no switch)
         window.update(activity,"120 0 30 30",0);
         window.update(activity,"120 0 30 30",1); expect(activity.window.attrs.preferredDisplayModeId,0);
+        // cap 30, then 120: releasing the 60 Hz request left the panel at 60 Hz (AYN Thor), so 120 is asked, and kept once the panel runs it
+        android.view.Display.Mode low=new android.view.Display.Mode(4,1920,1080,60);
+        window.update(activity,"120 0 30 30",0); activity.display=new android.view.Display(low,new android.view.Display.Mode[]{high,low});
+        window.update(activity,"120 0 120 120",0); expect(activity.window.attrs.preferredDisplayModeId,1);
+        activity.display=new android.view.Display(high,new android.view.Display.Mode[]{high,low});
+        for(int i=0;i<8;i++){window.update(activity,"120 0 120 120",0); expect(activity.window.attrs.preferredDisplayModeId,1);}
         window.update(activity,"120 0 30 30",0); activity.display=null;
         window.update(activity,"120 0 30 30",0); expect(activity.window.attrs.preferredDisplayModeId,0);
         android.view.Display.Mode ninety=new android.view.Display.Mode(2,1920,1080,90);

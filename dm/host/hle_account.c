@@ -83,6 +83,8 @@ int dm_account_start_save_dir(const char *base, char *out, size_t cap) {
     if (dm_shared_save() && !getenv("DM_DUET_ACCOUNT_SAVE")) return dm_shared_device_dir(out, cap);
     users(); return dm_account_save_dir(&g_users[g_def].uid, base, out, cap);
 }
+// PEANUTS: the Uid of the user the game starts with (DM_USER, else the first), 16 bytes into out; 1. hle_friends.c's play history key overload with no Uid
+int dm_account_start_uid(void *out) { users(); memcpy(out, &g_users[g_def].uid, sizeof(Uid)); return 1; }
 // How many users the console has (DM_USERS, else the one fixed user): hle_fs.c frees a save's mount name on Unmount only when there is more than one
 int dm_account_users(void) { users(); return g_nusers; }
 
