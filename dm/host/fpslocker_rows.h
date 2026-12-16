@@ -292,6 +292,27 @@ static inline int fpw_effective_cap(const struct fpw_rows *rows, uint64_t base,
   }
   return fps;
 }
+// PEANUTS: observe the game's own native 60 Hz divisor from vsync_u32 / vsync_index_u32 / vsync_floor_u32 rows without writing guest memory (DM_FPSLOCKER_OWNED=1).
+static inline int fpw_observed_vsync_rate(const struct fpw_rows *rows, uint64_t base,
+                                          uint64_t aux, fpw_read_fn read) {
+  int best = 0;
+  for (unsigned i = 0; i < rows->n; i++) {
+    const struct fpw_row *r = &rows->row[i];
+    if (r->kind != 5 && r->kind != 20 && r->kind != 21)
+      continue;
+    uint64_t a = fpw_address(r, base, aux, read);
+    uint32_t v = 0;
+    if (!a || !read(a, &v, 4))
+      continue;
+    uint32_t div = r->kind == 20 ? v + 1 : v;
+    if (div >= 1 && div <= 4 && 60 % div == 0) {
+      int rate = (int)(60 / div);
+      if (!best || rate < best)
+        best = rate;
+    }
+  }
+  return best;
+}
 static inline unsigned fpw_apply_context_storage(const struct fpw_rows *rows,
                                          uint64_t base, uint64_t aux, int fps,
                                          double elapsed, double pair_elapsed,

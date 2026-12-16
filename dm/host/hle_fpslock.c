@@ -106,6 +106,31 @@ static int g_fpw_pair; static struct fpw_step_filter g_fpw_filter;
 // from the limit (Red Dead Redemption's sm_FrameLock: 2 at 30), so at a limit below 60 the game itself steps at it, and hle_nvn.c nvn_game_fps reports it
 static _Atomic int g_fpw_rate;
 int dm_fpslocker_rate(void) { return atomic_load(&g_fpw_rate); }
+// PEANUTS: in Game owned mode (DM_FPSLOCKER_OWNED=1), observe the game's own vsync_u32 cadence read-only (DM_FPSLOCKER_OBS)
+// so GPU clock floor, ADPF target, and window frame-rate voting match self-paced 30 fps games that present with interval 1.
+static _Atomic int g_fpw_owned_rate;
+int dm_fps_owned_rate(void) { return atomic_load_explicit(&g_fpw_owned_rate, memory_order_relaxed); }
+static void fpslocker_observe_tick(void) {
+    static int state, logged_rate;
+    static struct fpw_rows obs; static uint8_t *obs_main, *obs_aux;
+    if (!state) {
+        state = -1;
+        const char *owned = getenv("DM_FPSLOCKER_OWNED"), *spec = getenv("DM_FPSLOCKER_OBS");
+        if (!owned || strcmp(owned, "1") != 0 || !spec || !*spec) return;
+        for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) {
+            if (fpw_parse(spec, g_mod[i].build_id, &obs) > 0) {
+                obs_main = g_mod[i].base;
+                obs_aux = g_mod[i].fpslocker_data_off ? g_mod[i].base + g_mod[i].fpslocker_data_off : NULL;
+                state = 1;
+            }
+            break;
+        }
+    }
+    if (state < 0) return;
+    int rate = fpw_observed_vsync_rate(&obs, (uint64_t)(uintptr_t)obs_main, (uint64_t)(uintptr_t)obs_aux, rd);
+    atomic_store_explicit(&g_fpw_owned_rate, rate, memory_order_relaxed);
+    if (rate && rate != logged_rate) { logged_rate = rate; LOG("main: observed game-owned vsync cadence: %d fps", rate); }
+}
 // PEANUTS: the game time the plan's time_step_pair_f32 row gave the game since the last take (the game's present adds, peanuts_tick on the present thread takes)
 static _Atomic uint64_t g_fpw_pair_ns; static _Atomic int g_fpw_pair_on;
 int dm_fps_plan_step_take(uint64_t *ns) { *ns=atomic_exchange(&g_fpw_pair_ns,0); return atomic_load(&g_fpw_pair_on); }
@@ -732,6 +757,7 @@ void dm_fps_lock_tick(void) {
     fps_limit_wait();
     atomic_fetch_add_explicit(&g_presents, 1, memory_order_relaxed);   // sead_rate's frame count
     if (fpslocker_tick()) return;   // PEANUTS: one engine-FPS method at a time
+    fpslocker_observe_tick();   // PEANUTS: read-only vsync cadence in Game owned mode
     dynamic_resolution_tick();   // separate from the FPS cap
     static int state = -2, nlog[NROWS], target, gen = -1, start_cap; static const char *src; static uint8_t over[NROWS];
     static uint32_t orig[NROWS][2]; static uint8_t have_orig[NROWS][2];   // what a row held before the host first wrote it: put back when the cap goes to 0 while the game runs

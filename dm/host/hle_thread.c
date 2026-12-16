@@ -86,6 +86,9 @@ typedef struct thr {
     uint64_t yrun_t0_y, ychk_ns; int ychk_idle;   // yrun_t0 when thr_yield began the run (not a short timed wait); when yield_others_idle last looked and what it found
     _Atomic uint64_t ypoll_until;   // this thread waits in a run of yields (or a spin gate) until about then: yield_others_idle does not count it as busy
     uint64_t lw_sig, lw_end, lw_per[4], lw_paced; unsigned lw_n;   // the last wait of 1 ms or more at a yield: its registers, when it ended, the last periods between such waits with the same registers (lw_n of them), the run last paced (yield_wait)
+    // PEANUTS: clock-poll spin back-off state (dm_cntpct_spin, e.g. Xenoblade 3's cntpct_el0 frame-wait loop at main+0x124fad8)
+    uint64_t crun_svc, cnt_gate, cnt_gate2, crun_t0, cnt_sig, cnt_sig2, cnt_ret; unsigned cnt_run; int cnt_sig_ok;
+    uint64_t clw_sig, clw_end, clw_per[4], clw_paced; unsigned clw_n;
     plat_thread_t mport;       // Host thread (to get CPU time, to stop it for a dump)
     _Atomic int qos_pending;   // SetThreadPriority from another thread changed prio: the thread applies the new class at its next SVC (only a thread can set its own QoS)
     uint32_t qos;
@@ -1557,6 +1560,67 @@ void dm_spin_wait(uint64_t gate, uint64_t site) {
     if (on && now - me->srun_t0 >= poll_ns) { me->nyield++; yield_for(me, now - me->srun_t0); }
     me->spin_ret = now_ns();
     atomic_store_explicit(&me->ypoll_until, me->spin_ret - me->srun_t0 >= YIELD_IDLE_NS ? me->spin_ret + SPIN_GAP_NS : 0, memory_order_relaxed);   // a waiting spin is not busy (yield_others_idle)
+}
+// PEANUTS: Clock-polling spin-wait back-off (G_CNTPCT / G_CNTVCT in hle.c): catches pure userspace cntpct_el0 frame-wait
+// loops that do not call YieldThread/SleepThread and contain indirect calls (e.g. Xenoblade Chronicles 3 main+0x124fad8).
+// Uses the same x19-x28 progress guard, idle-early back-off, and learned-period pacing as thr_yield().
+static void cntpct_learn(thr_t *me) {
+    if (me->cnt_sig_ok && me->cnt_ret >= me->crun_t0 + YIELD_LEARN_NS) {
+        uint64_t p = me->cnt_ret - me->clw_end;
+        if (me->cnt_sig == me->clw_sig && me->clw_end && me->cnt_ret > me->clw_end && p >= 2000000 && p <= 100000000)
+            me->clw_per[me->clw_n++ & 3] = p;
+        else me->clw_n = 0;
+        me->clw_sig = me->cnt_sig; me->clw_end = me->cnt_ret;
+    }
+}
+void dm_cntpct_spin(uint64_t ret_addr, uint64_t site, const uint64_t *regs) {
+    static int on = -1;
+    if (on < 0) { spin_env(); on = !g_spincfg.gate_off; }
+    if (!on || dm_detclock_enabled()) return;
+    thr_t *me = pthread_getspecific(g_keythr);
+    if (!me) return;
+    if (me->crun_svc != me->nsvc || (ret_addr != me->cnt_gate && ret_addr != me->cnt_gate2)) {
+        cntpct_learn(me);
+        me->crun_svc = me->nsvc; me->cnt_gate2 = me->cnt_gate; me->cnt_gate = ret_addr;
+        me->cnt_run = 0; me->cnt_sig_ok = 0;
+        return;
+    }
+    if (++me->cnt_run < 64) return;
+    uint64_t now = now_ns(), sig = 0xcbf29ce484222325ull;
+    for (int i = 19; i <= 28; i++) sig = (sig ^ regs[i]) * 0x100000001b3ull;
+    if (me->cnt_sig_ok && now - me->cnt_ret > SPIN_GAP_NS) {
+        cntpct_learn(me);
+        me->cnt_run = 0; me->cnt_sig_ok = 0;
+        return;
+    }
+    int moved = me->cnt_sig_ok && sig != me->cnt_sig && sig != me->cnt_sig2;
+    if (!me->cnt_sig_ok || moved) {
+        me->crun_t0 = now; me->cnt_sig2 = me->cnt_sig; me->cnt_sig = sig; me->cnt_sig_ok = 1;
+        me->cnt_ret = now;
+        return;
+    }
+    me->cnt_sig2 = me->cnt_sig; me->cnt_sig = sig;
+    uint64_t run = now - me->crun_t0, bo = yield_backoff_ns(run);
+    if (g_yb_cap && yield_pace_on()) {
+        if (!bo && run >= YIELD_IDLE_NS && yield_others_idle(me, now)) { bo = yield_sleep_ns(run); atomic_fetch_add_explicit(&g_y_early, 1, memory_order_relaxed); }
+        if (bo && me->clw_n >= 3 && sig == me->clw_sig) {
+            uint64_t per = me->clw_per[0];
+            for (unsigned i = 1; i < (me->clw_n < 4 ? me->clw_n : 4); i++) if (me->clw_per[i] < per) per = me->clw_per[i];
+            uint64_t dl = me->clw_end + per;
+            if (now + YIELD_PACE_GUARD_NS < dl) { if (now + bo + YIELD_PACE_GUARD_NS > dl) bo = dl - YIELD_PACE_GUARD_NS - now; }
+            else if (now < dl + YIELD_PACE_GUARD_NS) bo = 0;
+            if (me->clw_paced != me->crun_t0) { me->clw_paced = me->crun_t0; atomic_fetch_add_explicit(&g_y_paced, 1, memory_order_relaxed); atomic_store_explicit(&g_y_per, per, memory_order_relaxed); }
+        }
+    }
+    if (bo) {
+        me->nyield++; atomic_fetch_add_explicit(&g_y_n, 1, memory_order_relaxed);
+        if (site != me->spin_site || !me->spin_mod) { const module_t *m = module_of((void *)ret_addr); me->spin_mod = m ? m->name : "?"; me->spin_site = site; }
+        me->nspin++;
+        yield_sleep(me, bo);
+    }
+    me->cnt_ret = now_ns();
+    atomic_store_explicit(&me->ypoll_until, me->cnt_ret - me->crun_t0 >= YIELD_IDLE_NS ? me->cnt_ret + SPIN_GAP_NS : 0, memory_order_relaxed);
+    yield_report(me->cnt_ret);
 }
 // Short timed waits as polls. A wait with a timeout under 20 µs (a condition variable, WaitSynchronization or WaitForAddress) that times out is a poll, as a SleepThread that short is
 // (case 0x0B): Hyrule Warriors: Definitive Edition (KTGL, SDK 3.5.1) waits out its frames in two such loops, its main thread with TimedWaitEvent(30 ns) and SleepThread(1 µs) in turn

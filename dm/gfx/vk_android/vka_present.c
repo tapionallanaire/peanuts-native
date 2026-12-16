@@ -1055,8 +1055,9 @@ static int present_one(const pq_item *it) {
     // PEANUTS begin (upstream-candidate): the content-rate hint follows the effective cap; frame generation keeps its output rate.
     double vote_period = it->period;
     if (!g_fg_on) {
-        int nxhost_fps_limit_get(void) __attribute__((weak));
+        int nxhost_fps_limit_get(void) __attribute__((weak)), dm_fps_owned_rate(void) __attribute__((weak));
         int lim = &nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0;
+        if (!lim && &dm_fps_owned_rate) lim = dm_fps_owned_rate();
         if (lim > 0 && vote_period < 1.0 / lim) vote_period = 1.0 / lim;
         vote_period = vkpanel_cap_vote(vote_period, lim, g_refresh_ns);   // a cap the panel has no mode for: 120 Hz (vka_panel.h)
     }

@@ -146,7 +146,9 @@ uint64_t gate_dispatch(uint64_t ret_addr, uint64_t *regs) {
         const gate_t *g = &g_gate[i];
         if (g->ret == ret_addr) switch (g->kind) {
             case G_CNTPCT: case G_CNTVCT: {
+                void dm_cntpct_spin(uint64_t, uint64_t, const uint64_t *) __attribute__((weak));
                 guest_clock_read_wait();
+                if (&dm_cntpct_spin) dm_cntpct_spin(ret_addr, g->orig, regs);
                 uint64_t t = guest_ticks();    // the system counter (19.2 / 31.25 MHz); original instruction mrs xN, cntpct_el0, arg = N
                 regs[g->arg] = t;
                 return t;

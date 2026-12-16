@@ -520,7 +520,8 @@ final class Ondevice {
             if (!"done".equals(j.state()) || j.apkChanged()) return false;
             try {
                 Pack p = Pack.read(j.pack());
-                return Pack.libraryProblem(j.pack(), j.titleId()) == null && p.unfinishedModule() == null && p.titleId.equals(j.titleId());
+                boolean libOk = Pack.libraryProblem(j.pack(), j.titleId()) == null || !j.keptLibrary().isEmpty() && j.keptLibraryFile() != null;
+                return libOk && p.unfinishedModule() == null && p.titleId.equals(j.titleId());
             } catch (IOException e) {
                 return false;
             }
@@ -631,8 +632,17 @@ final class Ondevice {
                 File pd = f.packDir;
                 String lp = PackCheck.shaders(pd, r.titleId);
                 boolean code = f.build != null || again && !Boolean.TRUE.equals(f.code), shaders = lp != null;
-                if (!code && !shaders) { adopt(r, pd, false, false); return; }
-                Runnable redo = () -> adopt(r, pd, code, shaders);
+                // PEANUTS: automatic code-only update (autoCodeUpdate: card && again) keeps an older playable shader library
+                // instead of starting a full shader rebuild when no delta manifest covers it.
+                String keptLib = null;
+                if (card && again && code && shaders && deltaShaders(pd, r.titleId) < 0) {
+                    File kept = Pack.playableLibrary(pd, r.titleId);
+                    if (kept == null) kept = Pack.legacyLibrary(pd, r.titleId);
+                    if (kept != null) { keptLib = kept.getParentFile().getName(); shaders = false; }
+                }
+                if (!code && !shaders) { adopt(r, pd, false, false, null); return; }
+                boolean doShaders = shaders; String keep = keptLib;
+                Runnable redo = () -> adopt(r, pd, code, doShaders, keep);
                 if (start) { redo.run(); return; }
                 int delta = shaders ? deltaShaders(pd, r.titleId) : -1;
                 String what = code && shaders ? (delta >= 0 ? "Converting the game's code takes a few minutes. " + shadersText(pd, r.titleId)   // PEANUTS: build text in the player's words (0.1.8)
@@ -688,9 +698,10 @@ final class Ondevice {
         }
 
         /** A pack that is already there (PackCheck): ready (a done job pointing at it, the game added to the list), or a job that redoes its code, its shaders or both */
-        void adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders) {
+        void adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders, String keptLib) {
             try {
                 Job j = Job.adopt(r, packDir, code, shaders);
+                if (keptLib != null) j.keepLibrary(keptLib);
                 j.save();
                 Job.remember(a, j.file);
                 job = j;

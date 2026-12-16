@@ -370,6 +370,24 @@ int main(void) {
     assert(fabsf(val(0x7b4)-1.95f)<.00001f && fabsf(val(0x7b8)-1.7f)<.00001f); // the game's own budget at 30
     assert(fpw_apply(&r,base,120,read_guest,write_guest)==2 && fabsf(val(0x7b4)-.4875f)<.00001f);
     assert(fpw_parse("9fe60a212cff9b9a3656ab63d4f882e5,inverse_f32,0x108/0x8/0x8/0x8/0x8/0x8,1,30:1",bid,&r)==-1); // five: refused
+    // PEANUTS: Game-owned read-only vsync cadence observation (fpw_observed_vsync_rate).
+    const char *obs = "9fe60a212cff9b9a3656ab63d4f882e5,vsync_u32,@0x400,2,0;"
+                      "9fe60a212cff9b9a3656ab63d4f882e5,inverse_f32,0x108/0x80,1,1:1";
+    memset(mem,0,sizeof mem);
+    assert(fpw_parse(obs,bid,&r)==2);
+    assert(fpw_observed_vsync_rate(&r,base,0,read_guest)==0); // uninitialized 0 ignored
+    count=2;memcpy(mem+0x400,&count,4);
+    assert(fpw_observed_vsync_rate(&r,base,0,read_guest)==30);
+    count=1;memcpy(mem+0x400,&count,4);
+    assert(fpw_observed_vsync_rate(&r,base,0,read_guest)==60);
+    count=5;memcpy(mem+0x400,&count,4);
+    assert(fpw_observed_vsync_rate(&r,base,0,read_guest)==0); // out-of-range divisor ignored
+    const char *obs_idx = "9fe60a212cff9b9a3656ab63d4f882e5,vsync_index_u32,@0x404,1,0";
+    assert(fpw_parse(obs_idx,bid,&r)==1);
+    count=1;memcpy(mem+0x404,&count,4);
+    assert(fpw_observed_vsync_rate(&r,base,0,read_guest)==30);
+    count=0;memcpy(mem+0x404,&count,4);
+    assert(fpw_observed_vsync_rate(&r,base,0,read_guest)==60);
     return 0;
 }
 '''

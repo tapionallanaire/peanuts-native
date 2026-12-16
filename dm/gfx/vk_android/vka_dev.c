@@ -1260,7 +1260,9 @@ _Atomic int64_t vka_period_min_ns;   // the shortest present period the game ask
 // PEANUTS: a period no shorter than the active frame cap's (hle_fpslock.c dm_fps_cap_get, else the frame limit): the GPU floor's period here and the ADPF target (vka_perf.c), one rule
 int64_t vka_cap_period_clamp(int64_t ns) {
     int dm_fps_cap_get(void) __attribute__((weak)), nxhost_fps_limit_get(void) __attribute__((weak));
+    int dm_fps_owned_rate(void) __attribute__((weak));
     int cap = &dm_fps_cap_get ? dm_fps_cap_get() : (&nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0);
+    if (!cap && &dm_fps_owned_rate) cap = dm_fps_owned_rate();
     if (cap > 0) {
         int64_t cap_ns = 1000000000ll / cap;
         if (cap_ns > ns) return cap_ns;

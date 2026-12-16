@@ -23,6 +23,9 @@ class FloorAuto(unittest.TestCase):
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+static int setenv(const char *k, const char *v, int overwrite) { (void)overwrite; return _putenv_s(k, v); }
+#endif
 
 static struct { int perf_hint; } V = {0};
 static int g_lim = 60;

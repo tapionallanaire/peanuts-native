@@ -30,12 +30,14 @@ class FloorPeriod(unittest.TestCase):
 static double g_env_period;
 static double VKA_ENVF(const char *k, double d) { (void)k; return g_env_period > 0 ? g_env_period : d; }
 
-static int g_lim, g_elapsed, g_tgt, g_lock_eng, g_lock_floor;
+static int g_lim, g_elapsed, g_tgt, g_lock_eng, g_lock_floor, g_owned_rate;
 static uint8_t g_state_buf[64];
 uint8_t *dm_fps_state = NULL;
 int nxhost_fps_limit_get(void) __attribute__((weak));
 int dm_fps_cap_get(void) __attribute__((weak));
+int dm_fps_owned_rate(void) __attribute__((weak));
 int nxhost_fps_limit_get(void) { return g_lim; }
+int dm_fps_owned_rate(void) { return g_owned_rate; }
 static int dm_fps_elapsed_step(void) { return g_elapsed; }
 int dm_fps_target(void) { return g_tgt; }
 int dm_fps_lock_engine(void) { return g_lock_eng; }
@@ -89,6 +91,15 @@ int main(void) {
     // 8. Explicit DM_VK_GPU_FLOOR_PERIOD overrides everything.
     g_env_period = 20.0; g_lim = 30; g_lock_eng = 1;
     assert(vka_floor_period_ns() == 20000000);
+
+    // 9. Game-owned observed native cadence (vsync_u32 = 2 -> 30 fps) clamps period when uncapped.
+    g_env_period = 0; g_lim = 0; g_tgt = 0; g_lock_eng = 0; g_lock_floor = 0; dm_fps_state = NULL;
+    atomic_store(&vka_period_min_ns, 16666667);
+    g_owned_rate = 30;
+    assert(vka_floor_period_ns() == 1000000000ll / 30);
+    g_owned_rate = 60;
+    assert(vka_floor_period_ns() == 16666667);
+    g_owned_rate = 0;
     return 0;
 }
 '''
