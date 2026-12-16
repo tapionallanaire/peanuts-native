@@ -58,6 +58,7 @@ public final class MainActivity extends Activity {
     private dev.peanuts.ui.PagePlace libraryPlace;   // PEANUTS: touch scroll of the library under a game page
     private String libraryCover;   // controller focus returns to this game, even if its cover moved
     private boolean merged;   // the list's duplicates were merged (Game.collapse) since this activity started
+    private boolean autoCodeChecking;   // PEANUTS: single-flight background check for stale own-app code packs on Home
     private File pendingGame;   // a game folder (or .nup) waiting for its pack folder
     private String pendingId;
     private File pendingPackPick;   // the pack folder the user just picked (remembered in Prefs once it is accepted)
@@ -654,6 +655,38 @@ public final class MainActivity extends Activity {
         }
         gameBox.removeAllViews();
         dev.peanuts.ui.Library.fill(this, gameBox, games, Ondevice.cardView(), Ondevice::shows, this::gameCard, this::manage, this::refresh);   // PEANUTS: the library is Home's game list (the cover grid, the Building filter with the build card and the progress card)
+        checkAutoCodeUpdates();   // PEANUTS: Library.fill replaces gameCard(), so run upstream's background code-only update check for stale own-app packs here
+    }
+
+    /** PEANUTS: background check for playable own-app packs whose code was built by an older rewriter/profile, starting Ondevice.autoCodeUpdate one game at a time. */
+    private void checkAutoCodeUpdates() {
+        if (games.isEmpty() || autoCodeChecking || dev.peanuts.build.BuildPipeline.busy() || Ondevice.busy(this)) return;
+        autoCodeChecking = true;
+        List<Game> snap = new ArrayList<>(games);
+        new Thread(() -> {
+            List<Game> due = new ArrayList<>();
+            try {
+                for (Game card : snap) {
+                    if (isFinishing() || dev.peanuts.build.BuildPipeline.busy() || Ondevice.busy(this)) break;
+                    Game g = Folders.repack(this, card);
+                    File pd = new File(g.packDir), gd = new File(g.gameDir);
+                    dev.peanuts.build.ShaderUpgrade.cleanStale(pd, BuildConfig.NX_DMSH_VK_CHAIN, System.currentTimeMillis());
+                    Pack.restamp(pd, g.titleId);
+                    Problem problem = problem(g);
+                    if (problem != null && !problem.playable && !problem.legacy) continue;
+                    if (dev.peanuts.build.ModdedBuild.isVariantPack(pd)) continue;
+                    Boolean ok = null;
+                    try { ok = PackCheck.code(this, Pack.read(pd), gd); } catch (IOException e) { ok = null; }
+                    if (Boolean.FALSE.equals(ok) && Ondevice.ownPack(gd, pd, g.titleId)) due.add(g);
+                }
+            } finally {
+                runOnUiThread(() -> {
+                    autoCodeChecking = false;
+                    if (isFinishing() || dev.peanuts.build.BuildPipeline.busy() || Ondevice.busy(this)) return;
+                    for (Game g : due) if (Ondevice.autoCodeUpdate(this, new File(g.gameDir), new File(g.packDir))) break;
+                });
+            }
+        }, "nx-auto-code").start();
     }
 
     /** No game yet: the banana, the three steps, and Add game */
@@ -850,7 +883,7 @@ public final class MainActivity extends Activity {
             if (restamped != null) android.util.Log.i("nxnative", g.titleId + ": shader library v-" + restamped + " taken over as v-" + BuildConfig.NX_DMSH_VK_CHAIN + " (restamp)");
             Problem problem = problem(g);
             Boolean ok = null;
-            if (problem == null) try { ok = PackCheck.code(this, Pack.read(new File(g.packDir)), new File(g.gameDir)); } catch (IOException e) { ok = null; }
+            if (problem == null || problem.playable || problem.legacy) try { ok = PackCheck.code(this, Pack.read(new File(g.packDir)), new File(g.gameDir)); } catch (IOException e) { ok = null; }
             Boolean code = ok;
             boolean variant = dev.peanuts.build.ModdedBuild.isVariantPack(new File(g.packDir));   // PEANUTS: a build with code mods (a variant's pack): only its own build remakes it (dev.peanuts.build.Prepare.runModded); upstream's background jobs would rewrite it as the game's own pack, without the mods
             boolean own = !variant && Boolean.FALSE.equals(ok) && Ondevice.ownPack(new File(g.gameDir), new File(g.packDir), g.titleId);   // the app's own pack, its code from older tools   // PEANUTS: !variant
