@@ -129,6 +129,25 @@ int main(void) {
         CHECK(wb(&fk), "mode %d: a texture tex_flush_upload marked after its first use is written back, as mode 0 with the key", mode);
     }
 
+    // Block-linear render-target write-back eligibility (vka_tiled_wb_eligible):
+    // 1. Tracked legacy path (Tears of the Kingdom terrain tiles): uncompressed, non-IMAGE, CPU-accessible pool.
+    unsigned cp_comp = CP | NVN_MEMORY_POOL_FLAGS_COMPRESSIBLE;
+    CHECK(vka_tiled_wb_eligible(1, 0, CP, 0, 0), "tracked non-IMAGE target in CPU-accessible pool");
+    CHECK(!vka_tiled_wb_eligible(1, NVN_TEXTURE_FLAGS_IMAGE, CP, 0, 1), "tracked IMAGE target stays off without compressible-RT pool signal");
+    CHECK(!vka_tiled_wb_eligible(1, NVN_TEXTURE_FLAGS_COMPRESSIBLE, cp_comp, 1, 1), "COMPRESSIBLE target never written back");
+    CHECK(!vka_tiled_wb_eligible(1, NVN_TEXTURE_FLAGS_LINEAR, cp_comp, 1, 1), "LINEAR target handled by linear write-back");
+    CHECK(!vka_tiled_wb_eligible(1, NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET, cp_comp, 1, 1), "LINEAR_RENDER_TARGET handled by linear write-back");
+    CHECK(!vka_tiled_wb_eligible(1, NVN_TEXTURE_FLAGS_SPARSE, cp_comp, 1, 1), "SPARSE target never written back");
+    CHECK(!vka_tiled_wb_eligible(1, 0, NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_COMPRESSIBLE, 1, 1), "CPU_NO_ACCESS pool never written back");
+    CHECK(!vka_tiled_wb_eligible(1, 0, cp_comp | NVN_MEMORY_POOL_FLAGS_VIRTUAL, 1, 1), "VIRTUAL pool never written back");
+    // 2. Uncompressed CPU-read render target (Xenoblade Chronicles 3 320x180 save thumbnail: flags=IMAGE, pool=0xa4, placed, pool has COMPRESSIBLE RTs).
+    CHECK(vka_tiled_wb_eligible(0, NVN_TEXTURE_FLAGS_IMAGE, cp_comp, 1, 1), "uncompressed IMAGE target in placed compressible-RT pool");
+    CHECK(vka_tiled_wb_eligible(0, 0, cp_comp, 1, 1), "uncompressed plain target in placed compressible-RT pool");
+    CHECK(!vka_tiled_wb_eligible(0, NVN_TEXTURE_FLAGS_IMAGE | NVN_TEXTURE_FLAGS_COMPRESSIBLE, cp_comp, 1, 1), "normal XC3 COMPRESSIBLE|IMAGE target not written back");
+    CHECK(!vka_tiled_wb_eligible(0, NVN_TEXTURE_FLAGS_IMAGE, cp_comp, 0, 1), "compressible pool without any COMPRESSIBLE RT writes stays off (e.g. FFT)");
+    CHECK(!vka_tiled_wb_eligible(0, NVN_TEXTURE_FLAGS_IMAGE, CP, 1, 1), "non-compressible pool stays off");
+    CHECK(!vka_tiled_wb_eligible(0, NVN_TEXTURE_FLAGS_IMAGE, cp_comp, 1, 0), "unplaced storage stays off (avoids RED write-back failure)");
+
     printf("t_android_texfollow: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

@@ -2865,10 +2865,12 @@ void vka_tex_drop(vka_img *im) {
 }
 vka_img *vka_tex_ref(vka_img *im) { if (im) { pthread_mutex_lock(&g_tmu); im->refs++; im->holds++; im->last_fence = vka_fence_last(); pthread_mutex_unlock(&g_tmu); } return im; }
 static void wb_cancel_locked(vka_img *im);
+static void comp_rt_pool_drop_locked(const void *pool);
 static void rw_cancel_locked(vka_img *im, int drop_refs);   // PEANUTS(upstream-candidate): (below, with the region writes' queue)
 void vka_tex_drop_pool(const void *pool) {
     if (!pool) return;
     pthread_mutex_lock(&g_tmu);
+    comp_rt_pool_drop_locked(pool);
     int ndrop = 0;
     uint64_t bytes_dropped = 0;
     for (int i = 0; i < g_nlive; ) {
@@ -3282,19 +3284,51 @@ static void wb_cancel_locked(vka_img *im) {
     im->tiled_wb_levels = 0;
 }
 
+// PEANUTS: pools that have received at least one COMPRESSIBLE colour render-target write (under g_tmu).
+// Omitting NVN_TEXTURE_FLAGS_COMPRESSIBLE on another colour render target in the same COMPRESSIBLE CPU-accessible pool
+// signals that the engine opted that target out of framebuffer compression so the CPU can read its block-linear storage directly.
+static struct { const void *pool; uint64_t pgen; } g_comp_rt_pools[32];
+static int g_ncomp_rt_pools;
+static void comp_rt_pool_add_locked(const void *pool, uint64_t pgen) {
+    if (!pool || !pgen) return;
+    for (int i = 0; i < g_ncomp_rt_pools; i++)
+        if (g_comp_rt_pools[i].pool == pool && g_comp_rt_pools[i].pgen == pgen) return;
+    if (g_ncomp_rt_pools < (int)(sizeof g_comp_rt_pools / sizeof *g_comp_rt_pools))
+        g_comp_rt_pools[g_ncomp_rt_pools++] = (typeof(g_comp_rt_pools[0])){pool, pgen};
+}
+static int comp_rt_pool_has_locked(const void *pool, uint64_t pgen) {
+    if (!pool || !pgen) return 0;
+    for (int i = 0; i < g_ncomp_rt_pools; i++)
+        if (g_comp_rt_pools[i].pool == pool && g_comp_rt_pools[i].pgen == pgen) return 1;
+    return 0;
+}
+static void comp_rt_pool_drop_locked(const void *pool) {
+    for (int i = 0; i < g_ncomp_rt_pools; ) {
+        if (g_comp_rt_pools[i].pool == pool) g_comp_rt_pools[i] = g_comp_rt_pools[--g_ncomp_rt_pools];
+        else i++;
+    }
+}
+
 static int tiled_wb_kind(const vka_img *im) {
     unsigned pf;
     int sparse;
     unsigned flags = im->d.flags;
+    if (!im->mem || im->samples != 1 || im->layers != 1
+        || im->d.target != NVN_TEXTURE_TARGET_2D || im->w != im->d.width || im->h != im->d.height
+        || im->f.kind >= 3 || im->f.bw != 1 || im->f.bh != 1
+        || !im->f.bpb || (im->f.bpb & (im->f.bpb - 1))
+        || (flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET
+                     | NVN_TEXTURE_FLAGS_SPARSE | NVN_TEXTURE_FLAGS_COMPRESSIBLE))
+        || !im->pgen || nvn_pool_live(im->pool, &pf, &sparse) != im->pgen || sparse
+        || (pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL)))
+        return 0;
     // (tracked as mode 0 tracks it: texture follow never adds or takes away a write-back, vka_tf_wb_tracked)
-    return vka_tf_wb_tracked(im->track, im->tf, im->tf_key) && im->mem && im->samples == 1 && im->layers == 1
-        && im->d.target == NVN_TEXTURE_TARGET_2D && im->w == im->d.width && im->h == im->d.height
-        && im->f.kind < 3 && im->f.bw == 1 && im->f.bh == 1
-        && im->f.bpb && !(im->f.bpb & (im->f.bpb - 1))
-        && !(flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET
-                      | NVN_TEXTURE_FLAGS_SPARSE | NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_IMAGE))
-        && im->pgen && nvn_pool_live(im->pool, &pf, &sparse) == im->pgen
-        && !sparse && !(pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL));
+    int wb_tracked = vka_tf_wb_tracked(im->track, im->tf, im->tf_key);
+    int comp_rt_pool = !wb_tracked && (pf & NVN_MEMORY_POOL_FLAGS_COMPRESSIBLE)
+        && comp_rt_pool_has_locked(im->pool, im->pgen);
+    VkDeviceSize dst_off = 0;
+    int placed = comp_rt_pool && vka_addr((uintptr_t)im->mem, im->L.size, NULL, &dst_off, NULL) && !(dst_off % 4);
+    return vka_tiled_wb_eligible(wb_tracked, flags, pf, comp_rt_pool, placed);
 }
 
 static VkPipeline g_tiled_wb_pipe;
@@ -3500,6 +3534,8 @@ static void img_written_core(vka_img *im, int color_level, int bc_mode, const bc
     if (img_wb_kind(im)) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 32)   // which GPU writes a copied-back linear texture takes (the copy-back covers the whole image)
         VLOG("linear texture serial %llu %ux%u format %#x: GPU write at frame %llu (%s:%d)%s", (unsigned long long)im->serial, im->w, im->h, im->d.format,
              (unsigned long long)vka_frame(), file, line, im->wb_pending ? ", a copy-back already queued" : ""); }
+    if (color_level >= 0 && (im->d.flags & NVN_TEXTURE_FLAGS_COMPRESSIBLE) && im->pool && im->pgen)
+        comp_rt_pool_add_locked(im->pool, im->pgen);
     if (img_wb_kind(im)) wb_queue_locked(im);   // PEANUTS: a linear copy-back, or below the render-written mips of a block-linear texture
     else if (color_level >= 0 && color_level < 32 && V.push_desc
              && VKA_ENV("DM_VK_TILED_WB", 1) && tiled_wb_kind(im)) {

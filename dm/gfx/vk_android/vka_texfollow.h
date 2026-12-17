@@ -50,6 +50,25 @@ static inline int vka_tf_takes(int tracked, int base_tracked, int rule_first, in
 static inline int vka_tf_flush_takes(int tracked) { return !tracked; }
 static inline int vka_tf_wb_tracked(int track, int tf, int tf_key) { return (track && !tf) || tf_key; }
 
+// Whether a block-linear 2D colour render target's rendered mips are written back into its CPU-accessible storage (vka_tex.c tiled_wb_kind).
+// Two cases:
+//   - tracked (wb_tracked from vka_tf_wb_tracked): the legacy tracked-texture path (e.g. Tears of the Kingdom's terrain tiles, without IMAGE);
+//   - uncompressed CPU-read target: an explicitly uncompressed colour render target (!COMPRESSIBLE, allowing IMAGE) in a COMPRESSIBLE
+//     CPU-accessible pool where the game has already rendered to COMPRESSIBLE colour targets (pool_has_comp_rt) and whose storage is already
+//     placed in guest RAM (placed). On Tegra/NVN, omitting COMPRESSIBLE on a render target inside a COMPRESSIBLE CPU-accessible pool is how
+//     engines (e.g. Monolith's Xenoblade Chronicles 3 save thumbnail) opt it out of framebuffer compression so the CPU can read its block-linear
+//     bytes directly from the pool.
+static inline int vka_tiled_wb_eligible(int wb_tracked, unsigned texflags, unsigned poolflags, int pool_has_comp_rt, int placed) {
+    if (texflags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET
+                    | NVN_TEXTURE_FLAGS_SPARSE | NVN_TEXTURE_FLAGS_COMPRESSIBLE))
+        return 0;
+    if (poolflags & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL))
+        return 0;
+    if (wb_tracked && !(texflags & NVN_TEXTURE_FLAGS_IMAGE))
+        return 1;
+    return (poolflags & NVN_MEMORY_POOL_FLAGS_COMPRESSIBLE) && pool_has_comp_rt && placed;
+}
+
 // GPU-written ranges: [lo, hi) per owner (an image), sorted by lo. The epoch of an owner is asked through a callback at each query, so a write updates only the image's own
 // counter (a draw's cost), and the callback says 0 for an owner that does not count (the image asking about itself, a finalized pool's image). maxlen bounds the scan back
 // from the query's end (the longest range ever added; it does not shrink on a drop, which keeps it a bound)
